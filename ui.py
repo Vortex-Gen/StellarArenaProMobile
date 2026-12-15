@@ -406,7 +406,8 @@ def hangar_select(screen, canvas, viewport, clock, assets, stars, db, sfx, setti
 
         draw_button(canvas, fonts, target_btn, f"SELECTING: {editing_target.upper()}", CYAN if editing_target == "p1" else MAGENTA, font_key="small")
         draw_button(canvas, fonts, mode_btn, f"MODE: {modes[mode_idx]}", GREEN, font_key="small")
-        draw_button(canvas, fonts, round_btn, f"FIRST TO: {rounds_to_win} WINS", YELLOW, font_key="small")
+        is_wave_m = modes[mode_idx].startswith("WAVE")
+        draw_button(canvas, fonts, round_btn, "MODE: ENDLESS" if is_wave_m else f"FIRST TO: {rounds_to_win} WINS", GRAY if is_wave_m else YELLOW, font_key="small")
         draw_button(canvas, fonts, arena_btn, f"ARENA: {arena_mode.upper()}", ORANGE, font_key="small")
         draw_button(canvas, fonts, bg_btn, f"SECTOR: {bg_name[:10].upper()}", PURPLE, font_key="small")
         draw_button(canvas, fonts, back_btn, "< BACK", RED)
@@ -442,7 +443,7 @@ def hangar_select(screen, canvas, viewport, clock, assets, stars, db, sfx, setti
             elif mode_btn.collidepoint(tx, ty):
                 mode_idx = (mode_idx + 1) % len(modes)
                 sfx.play("click")
-            elif round_btn.collidepoint(tx, ty):
+            elif round_btn.collidepoint(tx, ty) and not modes[mode_idx].startswith("WAVE"):
                 rounds_to_win = (rounds_to_win % 3) + 1
                 sfx.play("click")
             elif arena_btn.collidepoint(tx, ty):

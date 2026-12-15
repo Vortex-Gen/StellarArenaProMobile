@@ -501,7 +501,7 @@ def run_wave_survival(screen, canvas, viewport, clock, assets, stars, fx, sfx, d
     fonts = assets["fonts"]
     _, bg_surf = assets["bgs"][cfg["bg_idx"]]
     coop = cfg["mode"] == "WAVE_2P"
-    arena_mode = campaign_sector["arena_mode"] if campaign_sector else cfg["arena_mode"]
+    arena_mode = campaign_sector.get("arena_mode", cfg["arena_mode"]) if campaign_sector else cfg["arena_mode"]
 
     fx.clear()
     touch_ui.reset_active()
@@ -532,13 +532,13 @@ def run_wave_survival(screen, canvas, viewport, clock, assets, stars, fx, sfx, d
         nonlocal boss
         enemies.clear()
         boss = None
-        is_boss_wave = (campaign_sector and campaign_sector["boss"]) or (not campaign_sector and w_num % 5 == 0)
+        is_boss_wave = (campaign_sector and campaign_sector.get("boss", False)) or (not campaign_sector and w_num % 5 == 0)
         if is_boss_wave:
             boss = BossShip(assets["ships"], w_num if not campaign_sector else 5)
             enemies.append(boss)
             sfx.play("boss")
             fx.add_text(ARENA_W // 2, 160, f"WARNING: {boss.name}!", RED)
-        cnt = campaign_sector["enemies"] if campaign_sector else (min(5, 1 + w_num // 2) if boss is None else 1)
+        cnt = campaign_sector.get("enemies", 3) if campaign_sector else (min(5, 1 + w_num // 2) if boss is None else 1)
         for _ in range(cnt):
             ek = random.choice(ship_keys)
             e = Spaceship(assets["ships"], random.randint(140, ARENA_W - 140), random.randint(130, 260), ek, "right")
@@ -759,13 +759,13 @@ def run_wave_survival(screen, canvas, viewport, clock, assets, stars, fx, sfx, d
                     save_db(db)
                     sfx.play("win")
                     lines = [
-                        f"{campaign_sector['name'].upper()} CLEARED!  [{'*' * stars_earned}]",
+                        f"{campaign_sector.get('name', 'SECTOR').upper()} CLEARED!  [{'*' * stars_earned}]",
                         f"SHARDS EARNED: +{total_rew}  (TOTAL: {db['shards']})",
                         f"SCORE: {score}  |  DAMAGE DEALT: {p1.damage_dealt}",
                     ]
                     return round_or_match_overlay(
                         screen, canvas, viewport, clock, fonts,
-                        "SECTOR COMPLETE!", f"{campaign_sector['name'].upper()}", lines, is_match_end=True,
+                        "SECTOR COMPLETE!", f"{campaign_sector.get('name', 'SECTOR').upper()}", lines, is_match_end=True,
                     )
 
                 wave += 1
@@ -811,7 +811,7 @@ def run_wave_survival(screen, canvas, viewport, clock, assets, stars, fx, sfx, d
         if p1.health > 0 and p1.health / p1.max_hp < 0.25:
             fx.draw_low_hp_edge(canvas, p1.health / p1.max_hp)
 
-        w_lbl = f"{campaign_sector['name'][:12]} | PTS:{score}" if campaign_sector else f"WAVE {wave} | PTS:{score}"
+        w_lbl = f"{campaign_sector.get('name', 'SECTOR')[:12]} | PTS:{score}" if campaign_sector else f"WAVE {wave} | PTS:{score}"
         pause_rect, auto_rect = draw_hud(
             canvas, fonts, p1, p2, 0, 0, 1, "CO-OP", arena_mode, sfx.muted,
             wave_info=w_lbl, boss=boss, shards=db.get("shards", 0) + earned_shards,
@@ -896,7 +896,7 @@ def main():
             if sector:
                 while True:
                     res = run_wave_survival(screen, canvas, viewport, clock, assets, stars, fx, sfx, db, settings, touch_ui, last_cfg, campaign_sector=sector)
-                    if res == "rematch":
+                    if res in ("rematch", "restart"):
                         continue
                     if res == "quit":
                         pygame.quit()
@@ -912,7 +912,7 @@ def main():
             cfg["mode"] = "1P_PRO"
             while True:
                 res = run_versus_match(screen, canvas, viewport, clock, assets, stars, fx, sfx, db, settings, touch_ui, cfg)
-                if res == "rematch":
+                if res in ("rematch", "restart"):
                     continue
                 if res == "quit":
                     pygame.quit()
@@ -949,7 +949,7 @@ def main():
                         res = run_wave_survival(screen, canvas, viewport, clock, assets, stars, fx, sfx, db, settings, touch_ui, cfg)
                     else:
                         res = run_versus_match(screen, canvas, viewport, clock, assets, stars, fx, sfx, db, settings, touch_ui, cfg)
-                    if res == "rematch":
+                    if res in ("rematch", "restart"):
                         continue
                     elif res == "quit":
                         pygame.quit()
