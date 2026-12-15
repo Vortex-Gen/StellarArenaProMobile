@@ -1,0 +1,24 @@
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+venv/
+.venv/
+
+# PyInstaller build outputs
+build/
+dist/
+*.spec
+
+# Runtime user saves & local DB
+data/
+stellar_database.json
+stellar_settings.json
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
