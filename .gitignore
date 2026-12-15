@@ -1,5 +1,12 @@
-data/
-__pycache__/
+pycache/
 *.pyc
+*.pyo
 .buildozer/
 bin/
+build/
+dist/
+data/
+*.apk
+*.aab
+*.tmp
+.DS_Store
