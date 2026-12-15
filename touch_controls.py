@@ -37,6 +37,7 @@ class TouchController:
         self.joystick_type = "FLOATING"
         self.control_mode = "JOYSTICK"
         self.gamepads = []
+        self._btn_font_cache = {}
         self._init_gamepads()
         self.apply_settings(settings)
 
@@ -307,7 +308,10 @@ class TouchController:
         if progress < 1.0:
             rect = pygame.Rect(cx - r + 3, cy - r + 3, (r - 3) * 2, (r - 3) * 2)
             pygame.draw.arc(surface, color, rect, math.pi * 0.5, math.pi * 0.5 + math.pi * 2 * progress, 3)
-        f = pygame.font.Font(None, max(16, int(20 * self.scale)))
+        f_sz = max(16, int(20 * self.scale))
+        if f_sz not in self._btn_font_cache:
+            self._btn_font_cache[f_sz] = pygame.font.Font(None, f_sz)
+        f = self._btn_font_cache[f_sz]
         t = f.render(label, True, WHITE if active else color)
         surface.blit(t, (cx - t.get_width() // 2, cy - t.get_height() // 2))
 

@@ -21,9 +21,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            openjdk-17-jdk autoconf automake libtool pkg-config \
+            git openjdk-17-jdk autoconf automake autopoint gettext libtool pkg-config \
             zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo6 \
-            cmake libffi-dev libssl-dev unzip zip ccache lbzip2 patch wget
+            cmake libffi-dev libssl-dev unzip zip ccache lbzip2 patch wget lld python3-setuptools
 
       - name: Install Buildozer & Cython
         run: |

@@ -5,6 +5,7 @@ import pygame
 from config import WIDTH, HEIGHT, ARENA_W, ARENA_H, FPS, CYAN, MAGENTA, YELLOW, RED, GREEN
 from entities import PowerUp, AnimatedAsteroid, Spaceship, resolve_asteroid_collisions
 from fx import wrapped_delta
+from camera import Camera2D
 from ui import draw_bullet, draw_hud, round_or_match_overlay
 
 
@@ -124,6 +125,7 @@ def run_lan_match(screen, canvas, viewport, clock, assets, stars, fx, sfx, db, s
     asteroids = [AnimatedAsteroid(assets["ast_large"], assets["ast_small"], size_tier="large") for _ in range(3)]
     bullets = []
     p1_rounds, p2_rounds = 0, 0
+    cam = Camera2D(ARENA_W, ARENA_H, WIDTH, HEIGHT)
 
     try:
         while room.connected and p1_rounds < 2 and p2_rounds < 2:
@@ -205,15 +207,17 @@ def run_lan_match(screen, canvas, viewport, clock, assets, stars, fx, sfx, db, s
                             asteroids[idx].x, asteroids[idx].y = ax, ay
 
             fx.update()
+            cam.update(my_ship.x, my_ship.y, settings.get("camera_mode", "FOLLOW"))
             canvas.blit(bg_surf, (-15, -15))
             stars.update_and_draw(canvas, 0.2, 0.1)
             for ast in asteroids:
-                ast.draw(canvas, arena_mode)
+                ast.draw(canvas, arena_mode, cam.x, cam.y)
             for b in bullets:
-                draw_bullet(canvas, b)
-            p1.draw(canvas, arena_mode)
-            p2.draw(canvas, arena_mode)
-            fx.draw(canvas)
+                draw_bullet(canvas, b, cam.x, cam.y)
+            p1.draw(canvas, arena_mode, cam.x, cam.y)
+            p2.draw(canvas, arena_mode, cam.x, cam.y)
+            fx.draw(canvas, cam.x, cam.y)
+            cam.draw_radar_arrows(canvas, fonts, [opp_ship], MAGENTA if is_host else CYAN)
             draw_hud(canvas, fonts, p1, p2, p1_rounds, p2_rounds, 2, "LAN P2", arena_mode, sfx.muted, auto_fire=settings["auto_fire"])
             touch_ui.draw(canvas, my_ship, settings)
             viewport.present(screen, canvas)
