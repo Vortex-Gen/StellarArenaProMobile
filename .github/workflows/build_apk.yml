@@ -12,6 +12,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -23,12 +29,12 @@ jobs:
           sudo apt-get install -y \
             git openjdk-17-jdk autoconf automake autopoint gettext libtool pkg-config \
             zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo6 \
-            cmake libffi-dev libssl-dev unzip zip ccache lbzip2 patch wget lld python3-setuptools
+            cmake libffi-dev libssl-dev unzip zip ccache lbzip2 patch wget lld
 
       - name: Install Buildozer & Cython
         run: |
           pip install --upgrade pip
-          pip install buildozer cython==0.29.36 virtualenv
+          pip install buildozer cython==0.29.36 "setuptools<71.0.0" virtualenv
 
       - name: Cache Buildozer global & local artifacts
         uses: actions/cache@v4
@@ -36,13 +42,27 @@ jobs:
           path: |
             .buildozer
             ~/.buildozer
-          key: buildozer-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
+          key: buildozer-sdk34-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
           restore-keys: |
-            buildozer-${{ runner.os }}-
+            buildozer-sdk34-${{ runner.os }}-
+
+      - name: Pre-install stable Android SDK 34, Build-Tools 34.0.0 & NDK 25b
+        run: |
+          SDK_DIR="$HOME/.buildozer/android/platform/android-sdk"
+          if [ ! -d "$SDK_DIR/build-tools/34.0.0" ] || [ ! -d "$SDK_DIR/platforms/android-34" ] || [ ! -d "$SDK_DIR/ndk/25.2.9519653" ]; then
+            mkdir -p "$SDK_DIR"
+            if [ ! -f "$SDK_DIR/tools/bin/sdkmanager" ]; then
+              wget -q https://dl.google.com/android/repository/commandlinetools-linux-6514223_latest.zip -O /tmp/cmdline.zip
+              unzip -q -o /tmp/cmdline.zip -d "$SDK_DIR"
+              rm -f /tmp/cmdline.zip
+            fi
+            yes | "$SDK_DIR/tools/bin/sdkmanager" --sdk_root="$SDK_DIR" --licenses > /dev/null || true
+            "$SDK_DIR/tools/bin/sdkmanager" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;25.2.9519653"
+          fi
 
       - name: Build Debug APK
         run: |
-          yes | buildozer -v android debug
+          buildozer -v android debug
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4

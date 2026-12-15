@@ -20,6 +20,7 @@ android.minapi = 24
 android.ndk_api = 24
 android.ndk = 25b
 android.archs = arm64-v8a,armeabi-v7a
+android.skip_update = True
 android.accept_sdk_license = True
 android.release_artifact = aab
 
