@@ -7,17 +7,35 @@ from config import WIDTH, HEIGHT, DARK_BLUE, CYAN, SHIP_CONFIG
 RESAMPLE_LANCZOS = getattr(getattr(Image, "Resampling", Image), "LANCZOS", Image.BICUBIC)
 
 
+def _load_font(font_file, size):
+    p = resolve_asset("fonts", font_file)
+    if p:
+        try:
+            return pygame.font.Font(p, size)
+        except Exception:
+            pass
+    return pygame.font.Font(None, int(size * 1.15))
+
+
 def load_fonts():
     return {
-        "title": pygame.font.SysFont("Impact", 54),
-        "h1": pygame.font.SysFont("Impact", 38),
-        "h2": pygame.font.SysFont("Impact", 26),
-        "ui_bold": pygame.font.SysFont("Courier New", 17, bold=True),
-        "hud": pygame.font.SysFont("Courier New", 15, bold=True),
-        "small": pygame.font.SysFont("Courier New", 13, bold=True),
-        "tiny": pygame.font.SysFont("Courier New", 11, bold=True),
-        "dmg": pygame.font.SysFont("Impact", 18),
+        "title": _load_font("Orbitron-Bold.ttf", 48),
+        "h1": _load_font("Orbitron-Bold.ttf", 34),
+        "h2": _load_font("Orbitron-Bold.ttf", 23),
+        "ui_bold": _load_font("JetBrainsMono-Bold.ttf", 17),
+        "hud": _load_font("JetBrainsMono-Bold.ttf", 15),
+        "small": _load_font("JetBrainsMono-Bold.ttf", 13),
+        "tiny": _load_font("JetBrainsMono-Bold.ttf", 11),
+        "dmg": _load_font("Orbitron-Bold.ttf", 17),
     }
+
+
+def _build_rot_cache(hi_surf, flash_surf, step=4):
+    rot_hi, rot_fl = {}, {}
+    for deg in range(0, 360, step):
+        rot_hi[deg] = pygame.transform.rotozoom(hi_surf, deg - 90, 0.5)
+        rot_fl[deg] = pygame.transform.rotozoom(flash_surf, deg - 90, 0.5)
+    return rot_hi, rot_fl
 
 
 def _clean_pil_background(pil_img, bg_mode="white"):
@@ -83,7 +101,6 @@ def _clean_pil_background(pil_img, bg_mode="white"):
 
 
 def _make_white_silhouette(pil_rgba):
-    """Creates a crisp pure-white silhouette preserving exact alpha for hit-flashes."""
     white = Image.new("RGBA", pil_rgba.size, (255, 255, 255, 255))
     alpha = pil_rgba.getchannel("A")
     white.putalpha(alpha)
@@ -95,6 +112,19 @@ def _pil_to_pg(pil_img):
 
 
 def _load_ship_pack(filename):
+    stem = filename.rsplit(".", 1)[0]
+    baked_hi = resolve_asset("ships", f"{stem}_hi.png")
+    if baked_hi and "baked" in baked_hi:
+        try:
+            hi_pg = pygame.image.load(baked_hi).convert_alpha()
+            fl_pg = pygame.image.load(resolve_asset("ships", f"{stem}_fl.png")).convert_alpha()
+            pr_pg = pygame.transform.smoothscale(hi_pg, (104, 104))
+            hd_pg = pygame.transform.smoothscale(hi_pg, (36, 36))
+            rot_hi, rot_fl = _build_rot_cache(hi_pg, fl_pg)
+            return hi_pg, fl_pg, pr_pg, hd_pg, rot_hi, rot_fl
+        except Exception:
+            pass
+
     path = resolve_asset("ships", filename)
     if not path:
         return None
@@ -103,9 +133,11 @@ def _load_ship_pack(filename):
         clean = _clean_pil_background(raw, bg_mode="white")
         hi_pil = clean.resize((136, 136), RESAMPLE_LANCZOS)
         flash_pil = _make_white_silhouette(hi_pil)
-        prev_pil = clean.resize((112, 112), RESAMPLE_LANCZOS)
-        hud_pil = clean.resize((38, 38), RESAMPLE_LANCZOS)
-        return _pil_to_pg(hi_pil), _pil_to_pg(flash_pil), _pil_to_pg(prev_pil), _pil_to_pg(hud_pil)
+        prev_pil = clean.resize((104, 104), RESAMPLE_LANCZOS)
+        hud_pil = clean.resize((36, 36), RESAMPLE_LANCZOS)
+        hi_pg, fl_pg = _pil_to_pg(hi_pil), _pil_to_pg(flash_pil)
+        rot_hi, rot_fl = _build_rot_cache(hi_pg, fl_pg)
+        return hi_pg, fl_pg, _pil_to_pg(prev_pil), _pil_to_pg(hud_pil), rot_hi, rot_fl
     except Exception:
         return None
 
@@ -179,11 +211,14 @@ def load_all_assets():
         pygame.draw.polygon(fb_hi, CYAN, [(68, 8), (16, 124), (68, 98), (120, 124)])
         fb_fl = pygame.Surface((136, 136), pygame.SRCALPHA)
         pygame.draw.polygon(fb_fl, (255, 255, 255), [(68, 8), (16, 124), (68, 98), (120, 124)])
+        rot_hi, rot_fl = _build_rot_cache(fb_hi, fb_fl)
         ships["default.png"] = (
             fb_hi,
             fb_fl,
-            pygame.transform.smoothscale(fb_hi, (112, 112)),
-            pygame.transform.smoothscale(fb_hi, (38, 38)),
+            pygame.transform.smoothscale(fb_hi, (104, 104)),
+            pygame.transform.smoothscale(fb_hi, (36, 36)),
+            rot_hi,
+            rot_fl,
         )
         SHIP_CONFIG["default.png"] = {
             "name": "Standard Fighter",

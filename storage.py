@@ -8,6 +8,16 @@ DB_PATH = os.path.join(get_user_data_dir(), "stellar_database.json")
 SETTINGS_PATH = os.path.join(get_user_data_dir(), "stellar_settings.json")
 
 
+def _atomic_write(path, data):
+    tmp_path = path + ".tmp"
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=4)
+        os.replace(tmp_path, path)
+    except Exception:
+        pass
+
+
 def load_db():
     default_data = {
         "matches": 0,
@@ -17,9 +27,15 @@ def load_db():
         "p1_streak": 0,
         "best_streak": 0,
         "best_wave": 0,
+        "best_combo": 0,
         "asteroids_destroyed": 0,
         "total_damage": 0,
+        "shards": 150,
         "ship_wins": {},
+        "ship_upgrades": {},
+        "unlocked_skins": [],
+        "campaign_stars": {},
+        "daily_missions": {"date": "", "tasks": []},
         "achievements": [],
     }
     if not os.path.exists(DB_PATH):
@@ -37,11 +53,7 @@ def load_db():
 
 
 def save_db(data):
-    try:
-        with open(DB_PATH, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=4)
-    except Exception:
-        pass
+    _atomic_write(DB_PATH, data)
 
 
 def load_settings():
@@ -59,6 +71,8 @@ def load_settings():
                         for act, def_key in DEFAULT_CONTROLS[p].items():
                             val = v[p].get(act, def_key)
                             data["controls"][p][act] = int(val) if isinstance(val, int) else def_key
+            elif k == "custom_hud" and isinstance(v, dict):
+                data["custom_hud"] = dict(v)
             elif k in data:
                 data[k] = v
         return data
@@ -67,11 +81,7 @@ def load_settings():
 
 
 def save_settings(settings):
-    try:
-        with open(SETTINGS_PATH, "w", encoding="utf-8") as f:
-            json.dump(settings, f, indent=4)
-    except Exception:
-        pass
+    _atomic_write(SETTINGS_PATH, settings)
 
 
 def unlock_achievement(db, ach_id, on_unlock=None):
@@ -82,4 +92,4 @@ def unlock_achievement(db, ach_id, on_unlock=None):
         if on_unlock:
             on_unlock(ach_id)
         return True
-    return False 
+    return False

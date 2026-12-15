@@ -1,10 +1,12 @@
 import pygame
 
-WIDTH, HEIGHT = 1200, 800
+WIDTH, HEIGHT = 1280, 720
+ARENA_W, ARENA_H = 1440, 860
+SAFE_MARGIN_X = 44
+SAFE_MARGIN_Y = 12
 FPS = 60
-APP_TITLE = "Stellar Arena: Neo-Overdrive Pro"
+APP_TITLE = "Stellar Arena: Neo-Overdrive Mobile"
 
-# Color Palette
 BLACK = (4, 6, 14)
 DARK_BLUE = (8, 12, 26)
 PANEL_BG = (12, 18, 34)
@@ -51,16 +53,46 @@ ACTION_LABELS = [
 ]
 
 DEFAULT_SETTINGS = {
-    "fullscreen": False,
+    "fullscreen": True,
     "sfx_volume": 0.75,
     "muted": False,
     "show_fps": False,
     "arena_events": True,
-    "particles": "HIGH",  # "HIGH" or "LOW"
+    "particles": "HIGH",
+    "gfx_quality": "HIGH",
+    "control_mode": "JOYSTICK",
+    "joystick_type": "FLOATING",
+    "auto_fire": True,
+    "aim_assist": True,
+    "camera_mode": "FOLLOW",
+    "haptics": True,
+    "hud_scale": 1.0,
+    "hud_opacity": 0.78,
+    "custom_hud": {},
     "controls": {
         "p1": dict(DEFAULT_CONTROLS["p1"]),
         "p2": dict(DEFAULT_CONTROLS["p2"]),
     },
+}
+
+UPGRADE_CONFIG = {
+    "max_level": 5,
+    "base_cost": 100,
+    "cost_step": 120,
+    "bonuses": {
+        "hp": 14,
+        "shield": 10,
+        "speed": 0.035,
+        "cd": 18,
+    },
+}
+
+SHARD_REWARDS = {
+    "match_win": 120,
+    "match_loss": 40,
+    "wave_clear": 35,
+    "boss_kill": 250,
+    "asteroid": 8,
 }
 
 SHIP_CONFIG = {
@@ -189,7 +221,7 @@ ACHIEVEMENTS = {
     },
     "streak_3": {
         "title": "ACE PILOT",
-        "desc": "Reach a 3-match win streak.",
+        "desc": "Reach a 3-win streak.",
         "color": YELLOW,
     },
     "asteroid_miner": {
@@ -205,30 +237,28 @@ ACHIEVEMENTS = {
 }
 
 MANUAL_SECTIONS = [
-    ("COMBAT BASICS", CYAN, [
-        "1. Destroy the enemy ship's Shield (Blue/Pink) then Hull HP (Green).",
-        "2. Use Air-Brake to tighten turns and dodge incoming missile salvos.",
-        "3. Ramming into enemies deals velocity-based impact damage.",
-        "4. Large asteroids split into 2 fast mini-asteroids & drop Power-Ups!",
+    ("MOBILE CONTROLS", CYAN, [
+        "1. LEFT THUMB (Joystick): Drag anywhere on left side to steer & thrust.",
+        "2. RIGHT THUMB: Hold FIRE (or enable AUTO-FIRE in HUD/Settings).",
+        "3. ABILITY (4s CD) & MISSILE: Tap top-right arc buttons when charged.",
+        "4. BRAKE/DRIFT: Tap brake button to tighten U-turns & dodge missiles.",
     ]),
-    ("WEAPONS & MISSILES", YELLOW, [
-        "TWIN: Dual parallel plasma bolts. Balanced accuracy & DPS.",
-        "RAPID: High-cadence micro-bolts. Best for aggressive dogfighting.",
-        "SPREAD: 3-way fan shot. Shreds close-range targets & asteroids.",
-        "HEAVY: High-impact plasma orb. Massive burst per shot.",
-        "HOMING MISSILE: Locks onto target & curves around obstacles!",
+    ("WEAPONS & UPGRADES", YELLOW, [
+        "TWIN / RAPID / SPREAD / HEAVY: Unique per warplane + Star Shard upgrades!",
+        "HOMING MISSILE: Locks onto nearest target & curves around asteroids.",
+        "STAR SHARDS: Earn shards from matches, waves & daily missions.",
+        "HANGAR UPGRADES: Boost Hull, Shield, Thrusters & Cooldown up to Lv.5!",
     ]),
-    ("SPECIAL ABILITIES (4s CD)", GREEN, [
+    ("SPECIAL ABILITIES", GREEN, [
         "PHASE DASH: High-speed invulnerable blink leaving ghost clones.",
         "EMP PULSE: Clears enemy bullets, knocks back & jams enemy thrust.",
         "AEGIS OVERCHARGE: Restores Shield+HP & reflects bullets for 2s!",
         "SOLAR NOVA: Fires a 12-way radial blaze of solar plasma.",
     ]),
-    ("POWER-UPS & ARENA HAZARDS", MAGENTA, [
-        "[S] SHIELD (+35)  |  [+] REPAIR (+28 HP)  |  [OD] OVERDRIVE (Speed+DMG)",
-        "[M] +2 MISSILES   |  [D] DEFENSE DRONE (Orbits & auto-fires 12s)",
-        "BLACK HOLE: Pulls ships & curves bullets near arena center.",
-        "WORMHOLES: Linked portals that teleport ships & projectiles!",
-        "ION NEBULA: Glowing zone that rapidly recharges shields.",
+    ("POWER-UPS & HAZARDS", MAGENTA, [
+        "[S] Shield  [+] Repair  [OD] Overdrive  [M] +2 Missiles  [D] Drone",
+        "[T] CHRONO SLOW (Slows enemies) | [G] MAGNET | [N] NOVA NUKE",
+        "HAZARDS: Black Hole, Wormholes, Ion Nebula, Solar Flare & Mines!",
+        "2P MODES: Tabletop Split-Screen (1 Phone) or Local Wi-Fi/Hotspot!",
     ]),
 ]

@@ -14,7 +14,10 @@ class SoundBank:
         self.last_played = {}
         try:
             if not pygame.mixer.get_init():
-                pygame.mixer.init(22050, -16, 1, 512)
+                try:
+                    pygame.mixer.init(44100, -16, 1, 1024)
+                except Exception:
+                    pygame.mixer.init(22050, -16, 1, 1024)
             pygame.mixer.set_num_channels(16)
             self.enabled = True
             self.sounds["laser"] = self._synth_sweep(920, 260, 0.085, 0.16, "soft_sq")
@@ -31,6 +34,9 @@ class SoundBank:
             self.sounds["win"] = self._synth_arpeggio([440, 554, 659, 880], 0.10, 0.22)
             self.sounds["boss"] = self._synth_arpeggio([180, 145, 110], 0.14, 0.26)
             self.sounds["achievement"] = self._synth_arpeggio([587, 740, 880, 1175], 0.065, 0.22)
+            self.sounds["upgrade"] = self._synth_arpeggio([440, 660, 880, 1100], 0.045, 0.20)
+            self.sounds["nuke"] = self._synth_noise_sweep(180, 45, 0.45, 0.32)
+            self.sounds["error"] = self._synth_sweep(260, 140, 0.10, 0.16, "soft_sq")
             self.set_volume(self.volume)
         except Exception:
             self.enabled = False
@@ -105,6 +111,20 @@ class SoundBank:
         if self.enabled:
             for snd in self.sounds.values():
                 snd.set_volume(self.volume)
+
+    def pause_all(self):
+        if self.enabled:
+            try:
+                pygame.mixer.pause()
+            except Exception:
+                pass
+
+    def resume_all(self):
+        if self.enabled:
+            try:
+                pygame.mixer.unpause()
+            except Exception:
+                pass
 
     def play(self, name, min_gap=0.035):
         if not self.enabled or self.muted or name not in self.sounds:
