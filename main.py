@@ -3,32 +3,79 @@ import math
 import random
 import pygame
 
-from config import WIDTH, HEIGHT, FPS, APP_TITLE, WHITE, CYAN, MAGENTA, GREEN, YELLOW, GRAY, ORANGE, RED
+from config import (
+    WIDTH, HEIGHT, ARENA_W, ARENA_H, FPS, APP_TITLE, SHARD_REWARDS,
+    WHITE, CYAN, MAGENTA, GREEN, YELLOW, GRAY, ORANGE, RED,
+)
+from paths import is_android
+from platform_android import init_android, vibrate
 from storage import load_db, save_db, load_settings, save_settings, unlock_achievement
+from progression import (
+    get_ship_upgrades, ensure_daily_missions, advance_daily_mission,
+)
 from audio import SoundBank
 from assets_loader import load_all_assets
-from fx import ParallaxStarfield, FXManager, wrapped_delta, wrapped_dist
+from fx import ParallaxStarfield, FXManager, wrapped_delta
+from camera import Camera2D
+from touch_controls import TouchController
 from entities import (
     PowerUp, AnimatedAsteroid, resolve_asteroid_collisions,
     ArenaHazards, Spaceship, BossShip,
 )
 from ai import AIController
+import net_lan
 from ui import (
-    draw_bullet, draw_hud, main_menu, hangar_select,
+    draw_bullet, draw_hud, iter_ui_taps, main_menu, hangar_select,
     manual_and_controls_screen, stats_and_achievements_screen,
-    settings_screen, pause_overlay, match_summary_screen,
+    settings_and_hud_screen, daily_missions_screen, campaign_screen,
+    lan_lobby_screen, pause_overlay, round_or_match_overlay,
 )
 
-pygame.mixer.pre_init(22050, -16, 1, 512)
+pygame.mixer.pre_init(44100, -16, 1, 1024)
 pygame.init()
 
 
+class ViewportScaler:
+    """Har mobile screen ratio par crisp scale + exact touch mapping."""
+    def __init__(self, screen_w, screen_h):
+        self.sw, self.sh = max(1, screen_w), max(1, screen_h)
+        scale = min(self.sw / WIDTH, self.sh / HEIGHT)
+        self.dw = int(WIDTH * scale)
+        self.dh = int(HEIGHT * scale)
+        self.ox = (self.sw - self.dw) // 2
+        self.oy = (self.sh - self.dh) // 2
+        self.scale = scale
+
+    def screen_to_logical(self, sx, sy):
+        lx = (sx - self.ox) / max(0.001, self.scale)
+        ly = (sy - self.oy) / max(0.001, self.scale)
+        return max(0.0, min(float(WIDTH), lx)), max(0.0, min(float(HEIGHT), ly))
+
+    def norm_to_logical(self, nx, ny):
+        return self.screen_to_logical(nx * self.sw, ny * self.sh)
+
+    def present(self, physical_screen, logical_canvas):
+        physical_screen.fill((4, 6, 14))
+        if (self.dw, self.dh) == (WIDTH, HEIGHT):
+            physical_screen.blit(logical_canvas, (self.ox, self.oy))
+        else:
+            scaled = pygame.transform.smoothscale(logical_canvas, (self.dw, self.dh))
+            physical_screen.blit(scaled, (self.ox, self.oy))
+        pygame.display.flip()
+
+
 def apply_display(fullscreen):
-    flags = pygame.FULLSCREEN | pygame.SCALED if fullscreen else 0
-    return pygame.display.set_mode((WIDTH, HEIGHT), flags)
+    if is_android():
+        info = pygame.display.Info()
+        scr = pygame.display.set_mode((info.current_w or WIDTH, info.current_h or HEIGHT), pygame.FULLSCREEN)
+    else:
+        flags = pygame.FULLSCREEN if fullscreen else 0
+        scr = pygame.display.set_mode((WIDTH, HEIGHT), flags)
+    sw, sh = scr.get_size()
+    return scr, ViewportScaler(sw, sh)
 
 
-def handle_ship_pair_collision(a, b, arena_mode, fx, sfx):
+def handle_ship_pair_collision(a, b, arena_mode, fx, sfx, settings):
     dx, dy = wrapped_delta(a.x, a.y, b.x, b.y, arena_mode)
     dist = math.hypot(dx, dy)
     min_d = a.radius + b.radius
@@ -39,23 +86,22 @@ def handle_ship_pair_collision(a, b, arena_mode, fx, sfx):
         a.y -= ny * ov
         b.x += nx * ov
         b.y += ny * ov
-
         rel_spd = math.hypot(b.vx - a.vx, b.vy - a.vy)
         imp = max(4.5, rel_spd * 0.75)
         a.vx -= nx * imp
         a.vy -= ny * imp
         b.vx += nx * imp
         b.vy += ny * imp
-
         ram = min(14.0, max(4.0, rel_spd * 0.9))
         a.take_damage(ram, fx, sfx, source_ship=b)
         b.take_damage(ram, fx, sfx, source_ship=a)
-        fx.add_particles((a.x + b.x) / 2, (a.y + b.y) / 2, YELLOW, 16, (2, 6))
+        fx.add_particles((a.x + b.x) / 2, (a.y + b.y) / 2, YELLOW, 14, (2, 6))
         fx.trigger_shake(5, 2)
         sfx.play("hit")
+        vibrate(25, settings["haptics"])
 
 
-def apply_powerup(pu, ship, fx, sfx):
+def apply_powerup(pu, ship, enemies, bullets, fx, sfx, settings):
     if pu.kind == "shield":
         ship.shield = min(ship.max_shield, ship.shield + 35)
         fx.add_text(ship.x, ship.y - 22, "+SHIELD", CYAN)
@@ -71,64 +117,90 @@ def apply_powerup(pu, ship, fx, sfx):
     elif pu.kind == "drone":
         ship.grant_drone()
         fx.add_text(ship.x, ship.y - 22, "DRONE ONLINE!", YELLOW)
-    fx.add_particles(pu.x, pu.y, pu.color, 16, (1.5, 4.5))
+    elif pu.kind == "chrono":
+        for e in enemies:
+            e.chrono_timer = 300
+        fx.add_text(ship.x, ship.y - 22, "CHRONO SLOW!", CYAN)
+    elif pu.kind == "magnet":
+        ship.magnet_timer = 420
+        fx.add_text(ship.x, ship.y - 22, "MAGNET ON!", MAGENTA)
+    elif pu.kind == "nuke":
+        for b in bullets[:]:
+            if b["side"] != ship.side:
+                bullets.remove(b)
+        for e in enemies:
+            if e.health > 0:
+                e.take_damage(28, fx, sfx, source_ship=ship)
+        fx.add_shockwave(ship.x, ship.y, RED, 280)
+        fx.trigger_shake(12, 4)
+        sfx.play("nuke")
+        vibrate(75, settings["haptics"])
+        return
+    fx.add_particles(pu.x, pu.y, pu.color, 14, (1.5, 4.5))
     sfx.play("powerup")
+    vibrate(15, settings["haptics"])
 
 
-def run_versus_match(screen, clock, assets, stars, fx, sfx, db, settings, cfg):
+def run_versus_match(screen, canvas, viewport, clock, assets, stars, fx, sfx, db, settings, touch_ui, cfg):
     fonts = assets["fonts"]
     _, bg_surf = assets["bgs"][cfg["bg_idx"]]
     is_ai = cfg["mode"].startswith("1P")
+    is_tabletop = cfg["mode"] == "2P_TABLETOP"
     ai_bot = AIController("PRO" if cfg["mode"] == "1P_PRO" else "NORMAL") if is_ai else None
     rounds_to_win = cfg["rounds_to_win"]
     arena_mode = cfg["arena_mode"]
-    c1 = settings["controls"]["p1"]
-    c2 = settings["controls"]["p2"]
 
     p1_rounds, p2_rounds, round_num = 0, 0, 1
     total_p1_dmg, total_p2_dmg = 0, 0
     hazards = ArenaHazards()
+    cam = Camera2D(ARENA_W, ARENA_H, WIDTH, HEIGHT)
+    pause_rect = pygame.Rect(0, 0, 1, 1)
+    auto_rect = pygame.Rect(0, 0, 1, 1)
+    bg_ox, bg_oy = -int(WIDTH * 0.025), -int(HEIGHT * 0.025)
 
     while p1_rounds < rounds_to_win and p2_rounds < rounds_to_win:
         fx.clear()
         hazards.reset()
-        p1 = Spaceship(assets["ships"], 220, HEIGHT // 2, cfg["p1"], "left")
-        p2 = Spaceship(assets["ships"], WIDTH - 220, HEIGHT // 2, cfg["p2"], "right")
+        touch_ui.reset_active()
+        p1_upg = get_ship_upgrades(db, cfg["p1"])
+        p1 = Spaceship(assets["ships"], 220, ARENA_H // 2, cfg["p1"], "left", upgrades=p1_upg)
+        p2 = Spaceship(assets["ships"], ARENA_W - 220, ARENA_H // 2, cfg["p2"], "right")
         asteroids = [AnimatedAsteroid(assets["ast_large"], assets["ast_small"], size_tier="large") for _ in range(4)]
         powerups, bullets, missiles = [], [], []
-        pu_timer = 340
-        countdown = 105
+        pu_timer = 320
+        countdown = 95
         round_active = True
         end_delay = 0
         round_winner = None
 
         while True:
-            for event in pygame.event.get():
+            events = pygame.event.get()
+            for event in events:
                 if event.type == pygame.QUIT:
                     return "quit"
-                if event.type == pygame.KEYDOWN:
-                    if event.key == pygame.K_m:
-                        settings["muted"] = not settings["muted"]
-                        sfx.muted = settings["muted"]
+                if event.type in (pygame.APP_WILLENTERBACKGROUND, pygame.APP_DIDENTERBACKGROUND):
+                    sfx.pause_all()
+                    save_db(db)
+                    act = pause_overlay(screen, canvas, viewport, clock, fonts, sfx, settings)
+                    sfx.resume_all()
+                    if act in ("restart", "menu", "quit"):
+                        return act
+                if event.type == pygame.KEYDOWN and event.key in (pygame.K_ESCAPE, pygame.K_AC_BACK) and countdown <= 0:
+                    act = pause_overlay(screen, canvas, viewport, clock, fonts, sfx, settings)
+                    if act in ("restart", "menu", "quit"):
+                        return act
+                touch_ui.handle_event(event, viewport, countdown <= 0 and round_active, tabletop=is_tabletop)
+
+            for kind, tx, ty in iter_ui_taps(events, viewport):
+                if kind == "up":
+                    if pause_rect.collidepoint(tx, ty) and countdown <= 0:
+                        act = pause_overlay(screen, canvas, viewport, clock, fonts, sfx, settings)
+                        if act in ("restart", "menu", "quit"):
+                            return act
+                    elif auto_rect.collidepoint(tx, ty):
+                        settings["auto_fire"] = not settings["auto_fire"]
                         save_settings(settings)
-                    elif event.key == pygame.K_F11:
-                        settings["fullscreen"] = not settings["fullscreen"]
-                        screen = apply_display(settings["fullscreen"])
-                        save_settings(settings)
-                    elif event.key == pygame.K_ESCAPE and countdown <= 0:
-                        action = pause_overlay(screen, clock, fonts, screen.copy(), sfx, settings)
-                        if action in ("restart", "hangar", "menu", "quit"):
-                            return action
-                    elif countdown <= 0 and round_active:
-                        if event.key == c1["ability"]:
-                            p1.activate_ability(bullets, [p2], fx, sfx, arena_mode)
-                        elif event.key == c1["missile"]:
-                            p1.shoot_missile(missiles, [p2], fx, sfx, arena_mode)
-                        if not is_ai:
-                            if event.key == c2["ability"]:
-                                p2.activate_ability(bullets, [p1], fx, sfx, arena_mode)
-                            elif event.key == c2["missile"]:
-                                p2.shoot_missile(missiles, [p1], fx, sfx, arena_mode)
+                        sfx.play("click")
 
             if countdown > 0:
                 countdown -= 1
@@ -137,14 +209,23 @@ def run_versus_match(screen, clock, assets, stars, fx, sfx, db, settings, cfg):
                 fx.update()
             else:
                 if round_active:
-                    keys = pygame.key.get_pressed()
-                    p1.move(keys[c1["thrust"]], keys[c1["brake"]], keys[c1["left"]] - keys[c1["right"]], arena_mode, fx)
-                    if keys[c1["fire"]]:
+                    c1 = touch_ui.sample_controls(p1, [p2], asteroids, arena_mode, settings)
+                    if c1["target_angle"] is not None:
+                        p1.steer_toward(c1["target_angle"], c1["thrust"], c1["brake"], arena_mode, fx)
+                    else:
+                        p1.move(c1["thrust"], c1["brake"], c1["turn"], arena_mode, fx)
+                    if c1["fire"]:
                         p1.shoot(bullets, fx, sfx)
+                    if c1["ability"]:
+                        p1.activate_ability(bullets, [p2], fx, sfx, arena_mode)
+                        vibrate(25, settings["haptics"])
+                    if c1["missile"]:
+                        p1.shoot_missile(missiles, [p2], fx, sfx, arena_mode)
 
                     if is_ai:
-                        t, brk, trn, sht, abl, msl = ai_bot.decide(p2, [p1], asteroids, powerups, bullets, arena_mode)
-                        p2.move(t, brk, trn, arena_mode, fx)
+                        t, brk, trn, sht, abl, msl = ai_bot.decide(p2, [p1], asteroids, powerups, bullets, arena_mode, hazards)
+                        slow = 0.5 if p2.chrono_timer > 0 else 1.0
+                        p2.move(t * slow, brk, trn * slow, arena_mode, fx)
                         if sht:
                             p2.shoot(bullets, fx, sfx)
                         if abl:
@@ -152,31 +233,46 @@ def run_versus_match(screen, clock, assets, stars, fx, sfx, db, settings, cfg):
                         if msl:
                             p2.shoot_missile(missiles, [p1], fx, sfx, arena_mode)
                     else:
-                        p2.move(keys[c2["thrust"]], keys[c2["brake"]], keys[c2["left"]] - keys[c2["right"]], arena_mode, fx)
-                        if keys[c2["fire"]]:
+                        c2 = touch_ui.sample_p2_tabletop(p2, arena_mode)
+                        if c2["target_angle"] is not None:
+                            p2.steer_toward(c2["target_angle"], c2["thrust"], c2["brake"], arena_mode, fx)
+                        else:
+                            p2.move(c2["thrust"], c2["brake"], c2["turn"], arena_mode, fx)
+                        if c2["fire"]:
                             p2.shoot(bullets, fx, sfx)
+                        if c2["ability"]:
+                            p2.activate_ability(bullets, [p1], fx, sfx, arena_mode)
+                        if c2["missile"]:
+                            p2.shoot_missile(missiles, [p1], fx, sfx, arena_mode)
 
                     if p1.drone:
                         p1.drone.update([p2], bullets, arena_mode, sfx)
                     if p2.drone:
                         p2.drone.update([p1], bullets, arena_mode, sfx)
 
-                    handle_ship_pair_collision(p1, p2, arena_mode, fx, sfx)
+                    handle_ship_pair_collision(p1, p2, arena_mode, fx, sfx, settings)
                     if settings["arena_events"]:
                         hazards.update([p1, p2], bullets, missiles, arena_mode, fx, sfx)
 
                     pu_timer -= 1
                     if pu_timer <= 0 and len(powerups) < 3:
                         powerups.append(PowerUp(fonts))
-                        pu_timer = random.randint(340, 520)
+                        pu_timer = random.randint(320, 480)
 
                     for pu in powerups[:]:
                         if not pu.update():
                             powerups.remove(pu)
                             continue
                         for ship in (p1, p2):
+                            if ship.magnet_timer > 0:
+                                dx, dy = wrapped_delta(pu.x, pu.y, ship.x, ship.y, arena_mode)
+                                d = math.hypot(dx, dy)
+                                if 10 < d < 320:
+                                    pu.x += (dx / d) * 4.5
+                                    pu.y += (dy / d) * 4.5
                             if ship.hits_point(pu.x, pu.y, pu.radius, arena_mode):
-                                apply_powerup(pu, ship, fx, sfx)
+                                enemies_for_s = [p2] if ship is p1 else [p1]
+                                apply_powerup(pu, ship, enemies_for_s, bullets, fx, sfx, settings)
                                 powerups.remove(pu)
                                 break
 
@@ -185,13 +281,13 @@ def run_versus_match(screen, clock, assets, stars, fx, sfx, db, settings, cfg):
                         for ship in (p1, p2):
                             if ast.hits_point(ship.x, ship.y, ship.radius - 4, arena_mode):
                                 ship.take_damage(11 if ast.size_tier == "large" else 6, fx, sfx)
+                                if ship is p1:
+                                    vibrate(25, settings["haptics"])
                                 dx, dy = wrapped_delta(ast.x, ast.y, ship.x, ship.y, arena_mode)
                                 d = math.hypot(dx, dy) or 1.0
                                 ship.vx += (dx / d) * 6.5
                                 ship.vy += (dy / d) * 6.5
-                                ast.vx -= (dx / d) * 1.4
-                                ast.vy -= (dy / d) * 1.4
-                                fx.add_particles(ship.x, ship.y, ORANGE, 12, (2, 5))
+                                fx.add_particles(ship.x, ship.y, ORANGE, 10, (2, 5))
                                 fx.trigger_shake(4)
                                 sfx.play("hit")
                     resolve_asteroid_collisions(asteroids, arena_mode)
@@ -205,9 +301,10 @@ def run_versus_match(screen, clock, assets, stars, fx, sfx, db, settings, cfg):
                         if target.hits_point(m.x, m.y, m.radius, arena_mode):
                             target.take_damage(m.damage, fx, sfx, source_ship=shooter)
                             fx.add_shockwave(m.x, m.y, ORANGE, 80)
-                            fx.add_particles(m.x, m.y, ORANGE, 22, (2, 6))
+                            fx.add_particles(m.x, m.y, ORANGE, 20, (2, 6))
                             fx.trigger_shake(7, 2)
                             sfx.play("explosion")
+                            vibrate(45, settings["haptics"])
                             if shooter is p1:
                                 unlock_achievement(db, "missile_ace", lambda a: (fx.add_achievement_toast(a), sfx.play("achievement")))
                             missiles.remove(m)
@@ -215,6 +312,7 @@ def run_versus_match(screen, clock, assets, stars, fx, sfx, db, settings, cfg):
                         for ast in asteroids[:]:
                             if ast.hits_point(m.x, m.y, m.radius, arena_mode):
                                 ast.hp -= m.damage
+                                ast.hit_flash = 4
                                 fx.add_shockwave(m.x, m.y, ORANGE, 60)
                                 sfx.play("explosion")
                                 missiles.remove(m)
@@ -224,10 +322,9 @@ def run_versus_match(screen, clock, assets, stars, fx, sfx, db, settings, cfg):
                         b["x"] += b["vx"]
                         b["y"] += b["vy"]
                         b["life"] -= 1
-                        if b["x"] < -24 or b["x"] > WIDTH + 24 or b["y"] < -24 or b["y"] > HEIGHT + 24:
+                        if b["x"] < -24 or b["x"] > ARENA_W + 24 or b["y"] < -24 or b["y"] > ARENA_H + 24:
                             bullets.remove(b)
                             continue
-
                         hit = False
                         target = p2 if b["side"] == "left" else p1
                         shooter = p1 if b["side"] == "left" else p2
@@ -238,14 +335,14 @@ def run_versus_match(screen, clock, assets, stars, fx, sfx, db, settings, cfg):
                                 b["vx"], b["vy"] = -b["vx"], -b["vy"]
                                 b["color"] = GREEN
                                 b["life"] = 45
-                                fx.add_particles(b["x"], b["y"], GREEN, 8, (1.5, 4.0))
                                 sfx.play("shield")
                                 if target is p1:
                                     unlock_achievement(db, "reflect_master", lambda a: (fx.add_achievement_toast(a), sfx.play("achievement")))
                                 continue
                             target.take_damage(b["damage"], fx, sfx, source_ship=shooter)
-                            fx.add_particles(b["x"], b["y"], b["color"], 9, (1.5, 4.5))
-                            fx.trigger_shake(2.5)
+                            if target is p1:
+                                vibrate(15, settings["haptics"])
+                            fx.add_particles(b["x"], b["y"], b["color"], 8, (1.5, 4.5))
                             sfx.play("hit")
                             hit = True
 
@@ -254,43 +351,36 @@ def run_versus_match(screen, clock, assets, stars, fx, sfx, db, settings, cfg):
                                 if ast.hits_point(b["x"], b["y"], b["radius"], arena_mode):
                                     ast.hp -= b["damage"]
                                     ast.hit_flash = 4
-                                    fx.add_particles(b["x"], b["y"], GRAY, 6, (1, 3.2))
                                     hit = True
                                     if ast.hp <= 0:
                                         db["asteroids_destroyed"] += 1
+                                        db["shards"] = db.get("shards", 0) + SHARD_REWARDS["asteroid"]
+                                        advance_daily_mission(db, "asteroids", 1)
                                         if db["asteroids_destroyed"] >= 10:
                                             unlock_achievement(db, "asteroid_miner", lambda a: (fx.add_achievement_toast(a), sfx.play("achievement")))
-                                        fx.add_particles(ast.x, ast.y, ORANGE, 22, (2.0, 6.2), life=28)
-                                        fx.add_shockwave(ast.x, ast.y, ORANGE, 75 if ast.size_tier == "large" else 42)
-                                        fx.trigger_shake(5 if ast.size_tier == "large" else 2.5)
+                                        fx.add_particles(ast.x, ast.y, ORANGE, 18, (2.0, 6.2), life=26)
+                                        fx.add_shockwave(ast.x, ast.y, ORANGE, 70 if ast.size_tier == "large" else 40)
                                         sfx.play("explosion")
                                         if random.random() < (0.55 if ast.size_tier == "large" else 0.25):
                                             powerups.append(PowerUp(fonts, ast.x, ast.y))
                                         asteroids.remove(ast)
                                         if ast.size_tier == "large":
                                             for sgn in (-1, 1):
-                                                asteroids.append(
-                                                    AnimatedAsteroid(
-                                                        assets["ast_large"], assets["ast_small"],
-                                                        ast.x + sgn * 14, ast.y - sgn * 10, "small",
-                                                        ast.vx + sgn * random.uniform(1.0, 2.0),
-                                                        ast.vy - sgn * random.uniform(1.0, 2.0),
-                                                    )
-                                                )
+                                                asteroids.append(AnimatedAsteroid(assets["ast_large"], assets["ast_small"], ast.x + sgn * 14, ast.y - sgn * 10, "small", ast.vx + sgn * 1.5, ast.vy - sgn * 1.5))
                                         elif len([a for a in asteroids if a.size_tier == "large"]) < 3:
                                             asteroids.append(AnimatedAsteroid(assets["ast_large"], assets["ast_small"], size_tier="large"))
                                     break
-
                         if hit or b["life"] <= 0:
                             bullets.remove(b)
 
                     if p1.health <= 0 or p2.health <= 0:
                         round_active = False
-                        end_delay = 100
+                        end_delay = 95
                         total_p1_dmg += p1.damage_dealt
                         total_p2_dmg += p2.damage_dealt
                         sfx.play("explosion")
                         fx.trigger_shake(14, 5)
+                        vibrate(80, settings["haptics"])
                         if p1.health <= 0 and p2.health <= 0:
                             round_winner = "draw"
                         elif p2.health <= 0:
@@ -298,13 +388,11 @@ def run_versus_match(screen, clock, assets, stars, fx, sfx, db, settings, cfg):
                             p1_rounds += 1
                             if p1.health >= p1.max_hp:
                                 unlock_achievement(db, "untouchable", lambda a: (fx.add_achievement_toast(a), sfx.play("achievement")))
-                            fx.add_shockwave(p2.x, p2.y, CYAN, 200)
-                            fx.add_particles(p2.x, p2.y, MAGENTA, 45, (2.0, 8.5), life=40)
+                            fx.add_shockwave(p2.x, p2.y, CYAN, 190)
                         else:
                             round_winner = "p2"
                             p2_rounds += 1
-                            fx.add_shockwave(p1.x, p1.y, MAGENTA, 200)
-                            fx.add_particles(p1.x, p1.y, CYAN, 45, (2.0, 8.5), life=40)
+                            fx.add_shockwave(p1.x, p1.y, MAGENTA, 190)
                 else:
                     end_delay -= 1
                     if end_delay <= 0:
@@ -312,67 +400,81 @@ def run_versus_match(screen, clock, assets, stars, fx, sfx, db, settings, cfg):
                         break
                 fx.update()
 
+            cam_mode = "FIT" if is_tabletop else settings["camera_mode"]
             ox = int(random.uniform(-fx.shake, fx.shake)) if fx.shake > 0 else 0
             oy = int(random.uniform(-fx.shake, fx.shake)) if fx.shake > 0 else 0
-            screen.blit(bg_surf, (-int(WIDTH * 0.025) + ox, -int(HEIGHT * 0.025) + oy))
-            stars.update_and_draw(screen, (p1.vx + p2.vx) * 0.3, (p1.vy + p2.vy) * 0.3)
+            cam.update(p1.x, p1.y, cam_mode, ox, oy)
+
+            canvas.blit(bg_surf, (bg_ox + ox, bg_oy + oy))
+            stars.update_and_draw(canvas, (p1.vx + p2.vx) * 0.25, (p1.vy + p2.vy) * 0.25)
 
             if arena_mode == "cage":
-                pygame.draw.rect(screen, (0, 175, 230), (3, 3, WIDTH - 6, HEIGHT - 6), width=3)
+                pygame.draw.rect(canvas, (0, 175, 230), (-cam.x, -cam.y, ARENA_W, ARENA_H), width=3)
 
-            hazards.draw(screen)
+            hazards.draw(canvas, cam.x, cam.y)
             for pu in powerups:
-                pu.draw(screen)
+                pu.draw(canvas, cam.x, cam.y)
             for ast in asteroids:
-                ast.draw(screen, arena_mode)
+                ast.draw(canvas, arena_mode, cam.x, cam.y)
             for b in bullets:
-                draw_bullet(screen, b)
+                draw_bullet(canvas, b, cam.x, cam.y)
             for m in missiles:
-                m.draw(screen)
+                m.draw(canvas, cam.x, cam.y)
             if p1.health > 0:
-                p1.draw(screen, arena_mode)
+                p1.draw(canvas, arena_mode, cam.x, cam.y)
             if p2.health > 0:
-                p2.draw(screen, arena_mode)
+                p2.draw(canvas, arena_mode, cam.x, cam.y)
 
-            fx.draw(screen)
-            draw_hud(screen, fonts, p1, p2, p1_rounds, p2_rounds, rounds_to_win, "AI" if is_ai else "P2", arena_mode, sfx.muted)
-            fx.draw_toast(screen)
+            fx.draw(canvas, cam.x, cam.y)
+            if cam_mode == "FOLLOW":
+                cam.draw_radar_arrows(canvas, fonts, [p2], MAGENTA)
+                cam.draw_radar_arrows(canvas, fonts, powerups, YELLOW)
+
+            if p1.health > 0 and p1.health / p1.max_hp < 0.25:
+                fx.draw_low_hp_edge(canvas, p1.health / p1.max_hp)
+
+            pause_rect, auto_rect = draw_hud(
+                canvas, fonts, p1, p2, p1_rounds, p2_rounds, rounds_to_win,
+                "AI" if is_ai else "P2", arena_mode, sfx.muted,
+                shards=db.get("shards", 0), auto_fire=settings["auto_fire"],
+            )
+            touch_ui.draw(canvas, p1, settings, p2_ship=(p2 if is_tabletop else None))
+            fx.draw_toast(canvas)
 
             if settings["show_fps"]:
-                fps_t = fonts["tiny"].render(f"FPS: {int(clock.get_fps())}", True, GREEN)
-                screen.blit(fps_t, (18, HEIGHT - 24))
+                canvas.blit(fonts["tiny"].render(f"FPS: {int(clock.get_fps())}", True, GREEN), (48, HEIGHT - 24))
 
             if countdown > 0:
-                sec = countdown // 35 + 1
-                txt = f"ROUND {round_num} // {sec}" if countdown > 18 else "ENGAGE!"
-                cs = fonts["title"].render(txt, True, YELLOW if countdown > 18 else GREEN)
-                screen.blit(cs, (WIDTH // 2 - cs.get_width() // 2, HEIGHT // 2 - 40))
+                sec = countdown // 32 + 1
+                txt = f"ROUND {round_num} // {sec}" if countdown > 16 else "ENGAGE!"
+                cs = fonts["title"].render(txt, True, YELLOW if countdown > 16 else GREEN)
+                canvas.blit(cs, (WIDTH // 2 - cs.get_width() // 2, HEIGHT // 2 - 40))
 
             if not round_active:
-                if round_winner == "draw":
-                    rs, rc = "ROUND DRAW!", YELLOW
-                elif round_winner == "p1":
-                    rs, rc = f"ROUND {round_num}: PLAYER 1 WINS!", CYAN
-                else:
-                    rs, rc = f"ROUND {round_num}: {'AI' if is_ai else 'PLAYER 2'} WINS!", MAGENTA
+                rs = "ROUND DRAW!" if round_winner == "draw" else (f"ROUND {round_num}: P1 WINS!" if round_winner == "p1" else f"ROUND {round_num}: {'AI' if is_ai else 'P2'} WINS!")
+                rc = YELLOW if round_winner == "draw" else (CYAN if round_winner == "p1" else MAGENTA)
                 r_surf = fonts["h1"].render(rs, True, rc)
-                screen.blit(r_surf, (WIDTH // 2 - r_surf.get_width() // 2, HEIGHT // 2 - 30))
+                canvas.blit(r_surf, (WIDTH // 2 - r_surf.get_width() // 2, HEIGHT // 2 - 30))
 
-            pygame.display.flip()
-            clock.tick(FPS)
+            viewport.present(screen, canvas)
+            clock.tick(30 if settings["gfx_quality"] == "BATTERY" else FPS)
 
     db["matches"] += 1
     db["total_damage"] += total_p1_dmg + total_p2_dmg
+    earned = SHARD_REWARDS["match_win"] if p1_rounds > p2_rounds else SHARD_REWARDS["match_loss"]
+    db["shards"] = db.get("shards", 0) + earned
+
     if p1_rounds > p2_rounds:
         db["p1_wins"] += 1
         db["p1_streak"] += 1
         db["best_streak"] = max(db["best_streak"], db["p1_streak"])
         sw = db.setdefault("ship_wins", {})
         sw[p1.name] = sw.get(p1.name, 0) + 1
+        advance_daily_mission(db, "wins", 1)
         unlock_achievement(db, "first_blood")
         if db["p1_streak"] >= 3:
             unlock_achievement(db, "streak_3")
-        w_lbl, w_col = f"VICTORY: PLAYER 1 ({p1.name.upper()})", CYAN
+        w_lbl = f"VICTORY: P1 ({p1.name.upper()})"
     else:
         db["p1_streak"] = 0
         if is_ai:
@@ -380,30 +482,31 @@ def run_versus_match(screen, clock, assets, stars, fx, sfx, db, settings, cfg):
             w_lbl = f"DEFEAT: AI ({p2.name.upper()}) WINS"
         else:
             db["p2_wins"] += 1
-            w_lbl = f"VICTORY: PLAYER 2 ({p2.name.upper()}) WINS"
-        w_col = MAGENTA
+            w_lbl = f"VICTORY: P2 ({p2.name.upper()}) WINS"
 
     save_db(db)
     sfx.play("win")
     lines = [
-        (f"P1 ({p1.name}) DAMAGE DEALT: {total_p1_dmg}", CYAN),
-        (f"{'AI' if is_ai else 'P2'} ({p2.name}) DAMAGE DEALT: {total_p2_dmg}", MAGENTA),
-        (f"CAREER MATCHES: {db['matches']}  |  P1 WINS: {db['p1_wins']}  |  STREAK: {db['p1_streak']} (BEST {db['best_streak']})", WHITE),
-        (f"ACHIEVEMENTS UNLOCKED: {len(db['achievements'])}", YELLOW),
+        f"SHARDS EARNED: +{earned}  (TOTAL: {db['shards']})",
+        f"P1 DAMAGE DEALT: {total_p1_dmg}   |   {'AI' if is_ai else 'P2'} DAMAGE: {total_p2_dmg}",
+        f"STREAK: {db['p1_streak']} (BEST {db['best_streak']})  |  ACHIEVEMENTS: {len(db['achievements'])}",
     ]
-    return match_summary_screen(screen, clock, fonts, w_lbl, w_col, lines, bg_surf, db, sfx)
+    return round_or_match_overlay(
+        screen, canvas, viewport, clock, fonts,
+        w_lbl, f"FINAL SCORE  {p1_rounds} - {p2_rounds}", lines, is_match_end=True,
+    )
 
-def run_wave_survival(screen, clock, assets, stars, fx, sfx, db, settings, cfg):
-    """Endless Wave Survival (1P Solo or 2P Co-op) with Mothership Boss every 5 waves!"""
+
+def run_wave_survival(screen, canvas, viewport, clock, assets, stars, fx, sfx, db, settings, touch_ui, cfg, campaign_sector=None):
     fonts = assets["fonts"]
     _, bg_surf = assets["bgs"][cfg["bg_idx"]]
     coop = cfg["mode"] == "WAVE_2P"
-    arena_mode = cfg["arena_mode"]
-    c1, c2 = settings["controls"]["p1"], settings["controls"]["p2"]
+    arena_mode = campaign_sector["arena_mode"] if campaign_sector else cfg["arena_mode"]
 
     fx.clear()
-    p1 = Spaceship(assets["ships"], 320 if coop else WIDTH // 2, HEIGHT - 150, cfg["p1"], "left")
-    p2 = Spaceship(assets["ships"], WIDTH - 320, HEIGHT - 150, cfg["p2"], "left") if coop else None
+    touch_ui.reset_active()
+    p1 = Spaceship(assets["ships"], ARENA_W // 2, ARENA_H - 150, cfg["p1"], "left", upgrades=get_ship_upgrades(db, cfg["p1"]))
+    p2 = Spaceship(assets["ships"], ARENA_W // 2 + 120, ARENA_H - 150, cfg["p2"], "left") if coop else None
     if p2:
         p2.team_color = GREEN
 
@@ -413,26 +516,32 @@ def run_wave_survival(screen, clock, assets, stars, fx, sfx, db, settings, cfg):
     ship_keys = list(assets["ships"].keys())
 
     wave = 1
-    wave_banner = 110
+    wave_banner = 95
     boss = None
     score = 0
-    pu_timer = 320
+    combo = 1
+    combo_timer = 0
+    earned_shards = 0
+    pu_timer = 300
+    cam = Camera2D(ARENA_W, ARENA_H, WIDTH, HEIGHT)
+    pause_rect = pygame.Rect(0, 0, 1, 1)
+    auto_rect = pygame.Rect(0, 0, 1, 1)
+    bg_ox, bg_oy = -int(WIDTH * 0.025), -int(HEIGHT * 0.025)
 
     def spawn_wave(w_num):
         nonlocal boss
         enemies.clear()
         boss = None
-        if w_num % 5 == 0:
-            boss = BossShip(assets["ships"], w_num)
+        is_boss_wave = (campaign_sector and campaign_sector["boss"]) or (not campaign_sector and w_num % 5 == 0)
+        if is_boss_wave:
+            boss = BossShip(assets["ships"], w_num if not campaign_sector else 5)
             enemies.append(boss)
             sfx.play("boss")
-            fx.add_text(WIDTH // 2, 160, f"WARNING: {boss.name}!", RED)
-        count = min(5, 1 + w_num // 2) if boss is None else 1
-        for i in range(count):
+            fx.add_text(ARENA_W // 2, 160, f"WARNING: {boss.name}!", RED)
+        cnt = campaign_sector["enemies"] if campaign_sector else (min(5, 1 + w_num // 2) if boss is None else 1)
+        for _ in range(cnt):
             ek = random.choice(ship_keys)
-            ex = random.randint(140, WIDTH - 140)
-            ey = random.randint(130, 260)
-            e = Spaceship(assets["ships"], ex, ey, ek, "right")
+            e = Spaceship(assets["ships"], random.randint(140, ARENA_W - 140), random.randint(130, 260), ek, "right")
             e.max_hp *= 0.65 + w_num * 0.06
             e.health = e.max_hp
             e.max_shield *= 0.6 + w_num * 0.05
@@ -440,48 +549,73 @@ def run_wave_survival(screen, clock, assets, stars, fx, sfx, db, settings, cfg):
             enemies.append(e)
 
     spawn_wave(wave)
-    ai_bot = AIController("NORMAL")
+    ai_bot = AIController("NORMAL", personality=(campaign_sector.get("personality", "BALANCED") if campaign_sector else "BALANCED"))
 
     while any(p.health > 0 for p in players):
-        for event in pygame.event.get():
+        events = pygame.event.get()
+        for event in events:
             if event.type == pygame.QUIT:
                 return "quit"
-            if event.type == pygame.KEYDOWN:
-                if event.key == pygame.K_m:
-                    settings["muted"] = not settings["muted"]
-                    sfx.muted = settings["muted"]
-                    save_settings(settings)
-                elif event.key == pygame.K_ESCAPE:
-                    act = pause_overlay(screen, clock, fonts, screen.copy(), sfx, settings)
-                    if act in ("restart", "hangar", "menu", "quit"):
+            if event.type in (pygame.APP_WILLENTERBACKGROUND, pygame.APP_DIDENTERBACKGROUND):
+                sfx.pause_all()
+                save_db(db)
+                act = pause_overlay(screen, canvas, viewport, clock, fonts, sfx, settings)
+                sfx.resume_all()
+                if act in ("restart", "menu", "quit"):
+                    return act
+            if event.type == pygame.KEYDOWN and event.key in (pygame.K_ESCAPE, pygame.K_AC_BACK):
+                act = pause_overlay(screen, canvas, viewport, clock, fonts, sfx, settings)
+                if act in ("restart", "menu", "quit"):
+                    return act
+            touch_ui.handle_event(event, viewport, True, tabletop=coop)
+
+        for kind, tx, ty in iter_ui_taps(events, viewport):
+            if kind == "up":
+                if pause_rect.collidepoint(tx, ty):
+                    act = pause_overlay(screen, canvas, viewport, clock, fonts, sfx, settings)
+                    if act in ("restart", "menu", "quit"):
                         return act
-                if p1.health > 0:
-                    if event.key == c1["ability"]:
-                        p1.activate_ability(bullets, enemies, fx, sfx, arena_mode)
-                    elif event.key == c1["missile"]:
-                        p1.shoot_missile(missiles, enemies, fx, sfx, arena_mode)
-                if p2 and p2.health > 0:
-                    if event.key == c2["ability"]:
-                        p2.activate_ability(bullets, enemies, fx, sfx, arena_mode)
-                    elif event.key == c2["missile"]:
-                        p2.shoot_missile(missiles, enemies, fx, sfx, arena_mode)
+                elif auto_rect.collidepoint(tx, ty):
+                    settings["auto_fire"] = not settings["auto_fire"]
+                    save_settings(settings)
+                    sfx.play("click")
 
         if fx.hitstop > 0:
             fx.hitstop -= 1
             fx.update()
         else:
-            keys = pygame.key.get_pressed()
+            if combo_timer > 0:
+                combo_timer -= 1
+            else:
+                combo = 1
+
             if p1.health > 0:
-                p1.move(keys[c1["thrust"]], keys[c1["brake"]], keys[c1["left"]] - keys[c1["right"]], arena_mode, fx)
-                if keys[c1["fire"]]:
+                c1 = touch_ui.sample_controls(p1, enemies, asteroids, arena_mode, settings)
+                if c1["target_angle"] is not None:
+                    p1.steer_toward(c1["target_angle"], c1["thrust"], c1["brake"], arena_mode, fx)
+                else:
+                    p1.move(c1["thrust"], c1["brake"], c1["turn"], arena_mode, fx)
+                if c1["fire"]:
                     p1.shoot(bullets, fx, sfx)
+                if c1["ability"]:
+                    p1.activate_ability(bullets, enemies, fx, sfx, arena_mode)
+                if c1["missile"]:
+                    p1.shoot_missile(missiles, enemies, fx, sfx, arena_mode)
                 if p1.drone:
                     p1.drone.update(enemies, bullets, arena_mode, sfx)
 
             if p2 and p2.health > 0:
-                p2.move(keys[c2["thrust"]], keys[c2["brake"]], keys[c2["left"]] - keys[c2["right"]], arena_mode, fx)
-                if keys[c2["fire"]]:
+                c2 = touch_ui.sample_p2_tabletop(p2, arena_mode)
+                if c2["target_angle"] is not None:
+                    p2.steer_toward(c2["target_angle"], c2["thrust"], c2["brake"], arena_mode, fx)
+                else:
+                    p2.move(c2["thrust"], c2["brake"], c2["turn"], arena_mode, fx)
+                if c2["fire"]:
                     p2.shoot(bullets, fx, sfx)
+                if c2["ability"]:
+                    p2.activate_ability(bullets, enemies, fx, sfx, arena_mode)
+                if c2["missile"]:
+                    p2.shoot_missile(missiles, enemies, fx, sfx, arena_mode)
                 if p2.drone:
                     p2.drone.update(enemies, bullets, arena_mode, sfx)
 
@@ -493,8 +627,9 @@ def run_wave_survival(screen, clock, assets, stars, fx, sfx, db, settings, cfg):
                     e.update_boss(players, bullets, fx, sfx)
                 else:
                     t, brk, trn, sht, abl, _ = ai_bot.decide(e, players, asteroids, powerups, bullets, arena_mode)
-                    e.move(t, brk, trn, arena_mode, fx)
-                    if sht:
+                    slow = 0.5 if e.chrono_timer > 0 else 1.0
+                    e.move(t * slow, brk, trn * slow, arena_mode, fx)
+                    if sht and (e.chrono_timer == 0 or random.random() < 0.5):
                         e.shoot(bullets, fx, sfx)
                     if abl:
                         e.activate_ability(bullets, players, fx, sfx, arena_mode)
@@ -502,15 +637,21 @@ def run_wave_survival(screen, clock, assets, stars, fx, sfx, db, settings, cfg):
             pu_timer -= 1
             if pu_timer <= 0 and len(powerups) < 4:
                 powerups.append(PowerUp(fonts))
-                pu_timer = random.randint(280, 440)
+                pu_timer = random.randint(260, 420)
 
             for pu in powerups[:]:
                 if not pu.update():
                     powerups.remove(pu)
                     continue
                 for p in players:
+                    if p.health > 0 and p.magnet_timer > 0:
+                        dx, dy = wrapped_delta(pu.x, pu.y, p.x, p.y, arena_mode)
+                        d = math.hypot(dx, dy)
+                        if 10 < d < 360:
+                            pu.x += (dx / d) * 4.8
+                            pu.y += (dy / d) * 4.8
                     if p.health > 0 and p.hits_point(pu.x, pu.y, pu.radius, arena_mode):
-                        apply_powerup(pu, p, fx, sfx)
+                        apply_powerup(pu, p, enemies, bullets, fx, sfx, settings)
                         powerups.remove(pu)
                         break
 
@@ -520,7 +661,27 @@ def run_wave_survival(screen, clock, assets, stars, fx, sfx, db, settings, cfg):
                     if p.health > 0 and ast.hits_point(p.x, p.y, p.radius - 4, arena_mode):
                         p.take_damage(8, fx, sfx)
                         sfx.play("hit")
+                        vibrate(20, settings["haptics"])
             resolve_asteroid_collisions(asteroids, arena_mode)
+
+            def on_enemy_killed(e_obj):
+                nonlocal score, combo, combo_timer, boss, earned_shards
+                combo = min(5, combo + 1)
+                combo_timer = 240
+                db["best_combo"] = max(db.get("best_combo", 1), combo)
+                is_b = isinstance(e_obj, BossShip)
+                score += (500 if is_b else 100) * combo
+                earned_shards += SHARD_REWARDS["boss_kill"] if is_b else 15
+                advance_daily_mission(db, "kills", 1)
+                fx.add_shockwave(e_obj.x, e_obj.y, CYAN, 150 if is_b else 90)
+                fx.add_particles(e_obj.x, e_obj.y, ORANGE, 28, (2, 7.5))
+                sfx.play("explosion")
+                vibrate(60 if is_b else 25, settings["haptics"])
+                powerups.append(PowerUp(fonts, e_obj.x, e_obj.y))
+                if is_b:
+                    advance_daily_mission(db, "boss", 1)
+                    unlock_achievement(db, "wave_5", lambda a: (fx.add_achievement_toast(a), sfx.play("achievement")))
+                    boss = None
 
             for m in missiles[:]:
                 if not m.update(arena_mode, fx):
@@ -532,13 +693,7 @@ def run_wave_survival(screen, clock, assets, stars, fx, sfx, db, settings, cfg):
                         fx.add_shockwave(m.x, m.y, ORANGE, 75)
                         sfx.play("explosion")
                         if e.health <= 0:
-                            score += 500 if isinstance(e, BossShip) else 100
-                            fx.add_shockwave(e.x, e.y, CYAN, 160 if isinstance(e, BossShip) else 95)
-                            fx.add_particles(e.x, e.y, ORANGE, 34, (2, 8))
-                            powerups.append(PowerUp(fonts, e.x, e.y))
-                            if isinstance(e, BossShip):
-                                unlock_achievement(db, "wave_5", lambda a: (fx.add_achievement_toast(a), sfx.play("achievement")))
-                                boss = None
+                            on_enemy_killed(e)
                             enemies.remove(e)
                         missiles.remove(m)
                         break
@@ -547,38 +702,31 @@ def run_wave_survival(screen, clock, assets, stars, fx, sfx, db, settings, cfg):
                 b["x"] += b["vx"]
                 b["y"] += b["vy"]
                 b["life"] -= 1
-                if b["x"] < -24 or b["x"] > WIDTH + 24 or b["y"] < -24 or b["y"] > HEIGHT + 24:
+                if b["x"] < -24 or b["x"] > ARENA_W + 24 or b["y"] < -24 or b["y"] > ARENA_H + 24:
                     bullets.remove(b)
                     continue
-
                 hit = False
                 if b["side"] == "left":
                     for e in enemies[:]:
                         if e.hits_point(b["x"], b["y"], b["radius"], arena_mode):
                             e.take_damage(b["damage"], fx, sfx, source_ship=p1)
-                            fx.add_particles(b["x"], b["y"], b["color"], 8, (1.5, 4.5))
+                            fx.add_particles(b["x"], b["y"], b["color"], 7, (1.5, 4.5))
                             sfx.play("hit")
                             hit = True
                             if e.health <= 0:
-                                score += 500 if isinstance(e, BossShip) else 100
-                                fx.add_shockwave(e.x, e.y, CYAN, 160 if isinstance(e, BossShip) else 95)
-                                fx.add_particles(e.x, e.y, ORANGE, 34, (2, 8))
-                                sfx.play("explosion")
-                                powerups.append(PowerUp(fonts, e.x, e.y))
-                                if isinstance(e, BossShip):
-                                    unlock_achievement(db, "wave_5", lambda a: (fx.add_achievement_toast(a), sfx.play("achievement")))
-                                    boss = None
+                                on_enemy_killed(e)
                                 enemies.remove(e)
                             break
                 else:
                     for p in players:
                         if p.health > 0 and p.hits_point(b["x"], b["y"], b["radius"], arena_mode):
                             p.take_damage(b["damage"], fx, sfx)
-                            fx.add_particles(b["x"], b["y"], b["color"], 8, (1.5, 4.5))
+                            if p is p1:
+                                vibrate(15, settings["haptics"])
+                            fx.add_particles(b["x"], b["y"], b["color"], 7, (1.5, 4.5))
                             sfx.play("hit")
                             hit = True
                             break
-
                 if not hit:
                     for ast in asteroids[:]:
                         if ast.hits_point(b["x"], b["y"], b["radius"], arena_mode):
@@ -586,7 +734,10 @@ def run_wave_survival(screen, clock, assets, stars, fx, sfx, db, settings, cfg):
                             ast.hit_flash = 4
                             hit = True
                             if ast.hp <= 0:
-                                fx.add_particles(ast.x, ast.y, ORANGE, 18, (2, 5.5))
+                                db["asteroids_destroyed"] += 1
+                                earned_shards += SHARD_REWARDS["asteroid"]
+                                advance_daily_mission(db, "asteroids", 1)
+                                fx.add_particles(ast.x, ast.y, ORANGE, 16, (2, 5.5))
                                 sfx.play("explosion")
                                 if random.random() < 0.5:
                                     powerups.append(PowerUp(fonts, ast.x, ast.y))
@@ -597,8 +748,29 @@ def run_wave_survival(screen, clock, assets, stars, fx, sfx, db, settings, cfg):
                     bullets.remove(b)
 
             if not enemies:
+                if campaign_sector:
+                    hp_ratio = p1.health / p1.max_hp
+                    stars_earned = 3 if hp_ratio >= 0.75 else (2 if hp_ratio >= 0.40 else 1)
+                    cs = db.setdefault("campaign_stars", {})
+                    sid = str(campaign_sector["id"])
+                    cs[sid] = max(int(cs.get(sid, 0)), stars_earned)
+                    total_rew = campaign_sector.get("reward_shards", campaign_sector.get("reward", 120)) + earned_shards
+                    db["shards"] = db.get("shards", 0) + total_rew
+                    save_db(db)
+                    sfx.play("win")
+                    lines = [
+                        f"{campaign_sector['name'].upper()} CLEARED!  [{'*' * stars_earned}]",
+                        f"SHARDS EARNED: +{total_rew}  (TOTAL: {db['shards']})",
+                        f"SCORE: {score}  |  DAMAGE DEALT: {p1.damage_dealt}",
+                    ]
+                    return round_or_match_overlay(
+                        screen, canvas, viewport, clock, fonts,
+                        "SECTOR COMPLETE!", f"{campaign_sector['name'].upper()}", lines, is_match_end=True,
+                    )
+
                 wave += 1
-                wave_banner = 110
+                earned_shards += SHARD_REWARDS["wave_clear"]
+                wave_banner = 95
                 for p in players:
                     if p.health > 0:
                         p.health = min(p.max_hp, p.health + 22)
@@ -609,55 +781,78 @@ def run_wave_survival(screen, clock, assets, stars, fx, sfx, db, settings, cfg):
                 wave_banner -= 1
             fx.update()
 
+        cam_mode = "FIT" if coop else settings["camera_mode"]
         ox = int(random.uniform(-fx.shake, fx.shake)) if fx.shake > 0 else 0
         oy = int(random.uniform(-fx.shake, fx.shake)) if fx.shake > 0 else 0
-        screen.blit(bg_surf, (-int(WIDTH * 0.025) + ox, -int(HEIGHT * 0.025) + oy))
-        stars.update_and_draw(screen, p1.vx * 0.3, p1.vy * 0.3)
+        cam.update(p1.x, p1.y, cam_mode, ox, oy)
+
+        canvas.blit(bg_surf, (bg_ox + ox, bg_oy + oy))
+        stars.update_and_draw(canvas, p1.vx * 0.25, p1.vy * 0.25)
 
         for pu in powerups:
-            pu.draw(screen)
+            pu.draw(canvas, cam.x, cam.y)
         for ast in asteroids:
-            ast.draw(screen, arena_mode)
+            ast.draw(canvas, arena_mode, cam.x, cam.y)
         for b in bullets:
-            draw_bullet(screen, b)
+            draw_bullet(canvas, b, cam.x, cam.y)
         for m in missiles:
-            m.draw(screen)
+            m.draw(canvas, cam.x, cam.y)
         for e in enemies:
-            e.draw(screen, arena_mode)
+            e.draw(canvas, arena_mode, cam.x, cam.y)
         for p in players:
             if p.health > 0:
-                p.draw(screen, arena_mode)
+                p.draw(canvas, arena_mode, cam.x, cam.y)
 
-        fx.draw(screen)
-        draw_hud(screen, fonts, p1, p2, 0, 0, 1, "CO-OP", arena_mode, sfx.muted, wave_info=f"WAVE {wave} | PTS:{score}", boss=boss)
-        fx.draw_toast(screen)
+        fx.draw(canvas, cam.x, cam.y)
+        if cam_mode == "FOLLOW":
+            cam.draw_radar_arrows(canvas, fonts, enemies, RED)
+            cam.draw_radar_arrows(canvas, fonts, powerups, YELLOW)
+
+        if p1.health > 0 and p1.health / p1.max_hp < 0.25:
+            fx.draw_low_hp_edge(canvas, p1.health / p1.max_hp)
+
+        w_lbl = f"{campaign_sector['name'][:12]} | PTS:{score}" if campaign_sector else f"WAVE {wave} | PTS:{score}"
+        pause_rect, auto_rect = draw_hud(
+            canvas, fonts, p1, p2, 0, 0, 1, "CO-OP", arena_mode, sfx.muted,
+            wave_info=w_lbl, boss=boss, shards=db.get("shards", 0) + earned_shards,
+            combo=combo, auto_fire=settings["auto_fire"],
+        )
+        touch_ui.draw(canvas, p1, settings, p2_ship=(p2 if coop else None))
+        fx.draw_toast(canvas)
 
         if wave_banner > 0:
             ws = fonts["title"].render(f"WAVE {wave}" + (" // BOSS!" if boss else ""), True, RED if boss else YELLOW)
-            screen.blit(ws, (WIDTH // 2 - ws.get_width() // 2, HEIGHT // 2 - 40))
+            canvas.blit(ws, (WIDTH // 2 - ws.get_width() // 2, HEIGHT // 2 - 40))
 
-        pygame.display.flip()
-        clock.tick(FPS)
+        viewport.present(screen, canvas)
+        clock.tick(30 if settings["gfx_quality"] == "BATTERY" else FPS)
 
     db["matches"] += 1
     db["best_wave"] = max(db["best_wave"], wave)
     db["total_damage"] += p1.damage_dealt + (p2.damage_dealt if p2 else 0)
+    db["shards"] = db.get("shards", 0) + earned_shards
     save_db(db)
     sfx.play("explosion")
 
     lines = [
-        (f"WAVE REACHED: WAVE {wave}   |   FINAL SCORE: {score}", YELLOW),
-        (f"ALL-TIME BEST WAVE: WAVE {db['best_wave']}", CYAN),
-        (f"TOTAL DAMAGE DEALT: {p1.damage_dealt + (p2.damage_dealt if p2 else 0)}", GREEN),
-        (f"ACHIEVEMENTS UNLOCKED: {len(db['achievements'])}", WHITE),
+        f"WAVE REACHED: WAVE {wave}   |   SCORE: {score}",
+        f"SHARDS EARNED: +{earned_shards}  (TOTAL: {db['shards']})",
+        f"BEST WAVE: WAVE {db['best_wave']}   |   BEST COMBO: x{db.get('best_combo', 1)}",
     ]
-    return match_summary_screen(screen, clock, fonts, "FLEET DESTROYED // GAME OVER", RED, lines, bg_surf, db, sfx)
+    return round_or_match_overlay(
+        screen, canvas, viewport, clock, fonts,
+        "FLEET DESTROYED", f"GAME OVER ON WAVE {wave}", lines, is_match_end=True,
+    )
 
 
 def main():
+    init_android()
     settings = load_settings()
     db = load_db()
-    screen = apply_display(settings["fullscreen"])
+    ensure_daily_missions(db)
+
+    screen, viewport = apply_display(settings["fullscreen"])
+    canvas = pygame.Surface((WIDTH, HEIGHT))
     pygame.display.set_caption(APP_TITLE)
     clock = pygame.time.Clock()
 
@@ -667,8 +862,9 @@ def main():
 
     sfx = SoundBank(volume=settings["sfx_volume"], muted=settings["muted"])
     fx = FXManager(assets["fonts"])
-    fx.quality = settings["particles"]
+    fx.quality = settings.get("gfx_quality", "HIGH")
     stars = ParallaxStarfield()
+    touch_ui = TouchController(settings)
 
     ship_keys = list(assets["ships"].keys())
     last_cfg = {
@@ -681,54 +877,89 @@ def main():
     }
 
     while True:
-        choice = main_menu(screen, clock, assets, stars, db, sfx)
+        choice = main_menu(screen, canvas, viewport, clock, assets, stars, db, sfx, settings)
         if choice == "quit":
             break
         elif choice == "manual":
-            manual_and_controls_screen(screen, clock, assets, stars, sfx, settings)
+            manual_and_controls_screen(screen, canvas, viewport, clock, assets, stars, sfx, settings)
+            touch_ui.apply_settings(settings)
         elif choice == "stats":
-            stats_and_achievements_screen(screen, clock, assets, stars, db, sfx)
+            stats_and_achievements_screen(screen, canvas, viewport, clock, assets, stars, db, sfx)
+        elif choice == "daily":
+            daily_missions_screen(screen, canvas, viewport, clock, assets, stars, db, sfx)
         elif choice == "settings":
-            screen = settings_screen(screen, clock, assets, stars, settings, sfx, fx, apply_display)
+            settings_and_hud_screen(screen, canvas, viewport, clock, assets, stars, sfx, settings, touch_hud=touch_ui)
+            fx.quality = settings.get("gfx_quality", "HIGH")
+            touch_ui.apply_settings(settings)
+        elif choice == "campaign":
+            sector = campaign_screen(screen, canvas, viewport, clock, assets, stars, db, sfx, settings)
+            if sector:
+                while True:
+                    res = run_wave_survival(screen, canvas, viewport, clock, assets, stars, fx, sfx, db, settings, touch_ui, last_cfg, campaign_sector=sector)
+                    if res == "rematch":
+                        continue
+                    if res == "quit":
+                        pygame.quit()
+                        sys.exit()
+                    break
+        elif choice == "lan":
+            room = lan_lobby_screen(screen, canvas, viewport, clock, assets, stars, db, sfx, settings)
+            if room is not None:
+                role = "host" if getattr(room, "is_host", True) else "client"
+                net_lan.run_lan_match(screen, canvas, viewport, clock, assets, stars, fx, sfx, db, settings, touch_ui, last_cfg, role, room)
         elif choice == "quick":
             cfg = dict(last_cfg)
             cfg["mode"] = "1P_PRO"
             while True:
-                res = run_versus_match(screen, clock, assets, stars, fx, sfx, db, settings, cfg)
+                res = run_versus_match(screen, canvas, viewport, clock, assets, stars, fx, sfx, db, settings, touch_ui, cfg)
                 if res == "rematch":
                     continue
-                if res == "hangar":
-                    choice = "ai"
-                    break
                 if res == "quit":
                     pygame.quit()
                     sys.exit()
                 break
-        if choice in ("ai", "2p", "wave"):
-            mode_map = {"ai": "1P_PRO", "2p": "2P", "wave": "WAVE_1P"}
+
+        if choice in ("ai", "wave"):
+            mode_map = {"ai": "1P_PRO", "wave": "WAVE_1P"}
             while True:
-                cfg = hangar_select(screen, clock, assets, stars, sfx, settings, initial_mode=mode_map[choice], bg_idx=last_cfg["bg_idx"])
-                if cfg is None:
+                sel = hangar_select(
+                    screen, canvas, viewport, clock, assets, stars, db, sfx, settings,
+                    initial_mode=mode_map[choice], bg_idx=last_cfg["bg_idx"],
+                )
+                if sel is None:
                     break
+                p1_k, p2_k, sel_mode, r_win, a_mode, b_idx = sel
+                cfg = {
+                    "p1": p1_k,
+                    "p2": p2_k,
+                    "mode": sel_mode,
+                    "rounds_to_win": r_win,
+                    "arena_mode": a_mode,
+                    "bg_idx": b_idx,
+                }
                 last_cfg = dict(cfg)
+                if cfg["mode"] == "2P_LAN":
+                    room = lan_lobby_screen(screen, canvas, viewport, clock, assets, stars, db, sfx, settings)
+                    if room is not None:
+                        role = "host" if getattr(room, "is_host", True) else "client"
+                        net_lan.run_lan_match(screen, canvas, viewport, clock, assets, stars, fx, sfx, db, settings, touch_ui, cfg, role, room)
+                    break
                 while True:
                     if cfg["mode"].startswith("WAVE"):
-                        res = run_wave_survival(screen, clock, assets, stars, fx, sfx, db, settings, cfg)
+                        res = run_wave_survival(screen, canvas, viewport, clock, assets, stars, fx, sfx, db, settings, touch_ui, cfg)
                     else:
-                        res = run_versus_match(screen, clock, assets, stars, fx, sfx, db, settings, cfg)
+                        res = run_versus_match(screen, canvas, viewport, clock, assets, stars, fx, sfx, db, settings, touch_ui, cfg)
                     if res == "rematch":
                         continue
-                    elif res == "hangar":
-                        break
                     elif res == "quit":
                         pygame.quit()
                         sys.exit()
                     else:
-                        cfg = None
                         break
-                if cfg is None:
-                    break
+                break
 
+    save_db(db)
+    save_settings(settings)
     pygame.quit()
     sys.exit()
 

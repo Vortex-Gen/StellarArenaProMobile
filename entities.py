@@ -3,7 +3,8 @@ import random
 from collections import deque
 import pygame
 from config import (
-    WIDTH, HEIGHT, SHIP_CONFIG, UPGRADE_CONFIG, WHITE, CYAN, MAGENTA, GREEN, YELLOW,
+    ARENA_W, ARENA_H,
+    ARENA_W, ARENA_H, SHIP_CONFIG, UPGRADE_CONFIG, WHITE, CYAN, MAGENTA, GREEN, YELLOW,
     GRAY, DARK_GRAY, ORANGE, RED, PURPLE,
 )
 from fx import wrapped_delta, wrapped_dist, get_wrapped_positions
@@ -14,8 +15,8 @@ class PowerUp:
 
     def __init__(self, fonts, x=None, y=None, kind=None):
         if x is None or y is None:
-            self.x = float(random.randint(130, WIDTH - 130))
-            self.y = float(random.randint(155, HEIGHT - 110))
+            self.x = float(random.randint(130, ARENA_W - 130))
+            self.y = float(random.randint(155, ARENA_H - 110))
         else:
             self.x = float(x)
             self.y = float(y)
@@ -60,8 +61,8 @@ class AnimatedAsteroid:
         self.frames = ast_large if size_tier == "large" else ast_small
         self.size_tier = size_tier
         if x is None or y is None:
-            self.x = float(random.choice([random.randint(70, 310), random.randint(WIDTH - 310, WIDTH - 70)]))
-            self.y = float(random.randint(145, HEIGHT - 100))
+            self.x = float(random.choice([random.randint(70, 310), random.randint(ARENA_W - 310, ARENA_W - 70)]))
+            self.y = float(random.randint(145, ARENA_H - 100))
         else:
             self.x = float(x)
             self.y = float(y)
@@ -82,20 +83,20 @@ class AnimatedAsteroid:
         self.x += self.vx
         self.y += self.vy
         if arena_mode == "warp":
-            self.x %= WIDTH
-            self.y %= HEIGHT
+            self.x %= ARENA_W
+            self.y %= ARENA_H
         else:
             if self.x < self.radius:
                 self.x = self.radius
                 self.vx = abs(self.vx)
-            elif self.x > WIDTH - self.radius:
-                self.x = WIDTH - self.radius
+            elif self.x > ARENA_W - self.radius:
+                self.x = ARENA_W - self.radius
                 self.vx = -abs(self.vx)
             if self.y < self.radius:
                 self.y = self.radius
                 self.vy = abs(self.vy)
-            elif self.y > HEIGHT - self.radius:
-                self.y = HEIGHT - self.radius
+            elif self.y > ARENA_H - self.radius:
+                self.y = ARENA_H - self.radius
                 self.vy = -abs(self.vy)
 
         self.frame_idx += 0.32
@@ -169,9 +170,9 @@ class HomingMissile:
         self.y -= math.sin(rad) * self.speed
 
         if arena_mode == "warp":
-            self.x %= WIDTH
-            self.y %= HEIGHT
-        elif self.x < 0 or self.x > WIDTH or self.y < 0 or self.y > HEIGHT:
+            self.x %= ARENA_W
+            self.y %= ARENA_H
+        elif self.x < 0 or self.x > ARENA_W or self.y < 0 or self.y > ARENA_H:
             return False
 
         if self.life % 2 == 0:
@@ -241,9 +242,9 @@ class ArenaHazards:
         self.active_kind = None
         self.timer = 0
         self.cooldown = 360
-        self.pos1 = (WIDTH // 2, HEIGHT // 2)
-        self.pos2 = (WIDTH // 2, HEIGHT // 2)
-        self.flare_y = HEIGHT // 2
+        self.pos1 = (ARENA_W // 2, ARENA_H // 2)
+        self.pos2 = (ARENA_W // 2, ARENA_H // 2)
+        self.flare_y = ARENA_H // 2
         self.mines = []
         self.pulse = 0.0
         self.warp_lock = {}
@@ -268,26 +269,26 @@ class ArenaHazards:
                 self.active_kind = random.choice(["black_hole", "wormholes", "ion_nebula", "solar_flare", "mines"])
                 self.timer = 480
                 if self.active_kind == "black_hole":
-                    self.pos1 = (WIDTH // 2 + random.randint(-120, 120), HEIGHT // 2 + random.randint(-80, 80))
+                    self.pos1 = (ARENA_W // 2 + random.randint(-120, 120), ARENA_H // 2 + random.randint(-80, 80))
                     fx.add_text(self.pos1[0], self.pos1[1] - 30, "GRAVITY SINGULARITY!", PURPLE)
                 elif self.active_kind == "wormholes":
-                    self.pos1 = (random.randint(200, 440), random.randint(180, HEIGHT - 150))
-                    self.pos2 = (random.randint(WIDTH - 440, WIDTH - 200), random.randint(180, HEIGHT - 150))
-                    fx.add_text(WIDTH // 2, 140, "WORMHOLES OPENED!", CYAN)
+                    self.pos1 = (random.randint(200, 440), random.randint(180, ARENA_H - 150))
+                    self.pos2 = (random.randint(ARENA_W - 440, ARENA_W - 200), random.randint(180, ARENA_H - 150))
+                    fx.add_text(ARENA_W // 2, 140, "WORMHOLES OPENED!", CYAN)
                 elif self.active_kind == "ion_nebula":
-                    self.pos1 = (WIDTH // 2 + random.randint(-140, 140), HEIGHT // 2 + random.randint(-80, 80))
+                    self.pos1 = (ARENA_W // 2 + random.randint(-140, 140), ARENA_H // 2 + random.randint(-80, 80))
                     fx.add_text(self.pos1[0], self.pos1[1] - 30, "ION NEBULA!", GREEN)
                 elif self.active_kind == "solar_flare":
                     self.timer = 155
-                    self.flare_y = random.randint(170, HEIGHT - 150)
-                    fx.add_text(WIDTH // 2, self.flare_y - 26, "SOLAR FLARE INCOMING!", ORANGE)
+                    self.flare_y = random.randint(170, ARENA_H - 150)
+                    fx.add_text(ARENA_W // 2, self.flare_y - 26, "SOLAR FLARE INCOMING!", ORANGE)
                 elif self.active_kind == "mines":
                     self.timer = 540
                     self.mines = [
-                        [random.randint(240, WIDTH - 240), random.randint(170, HEIGHT - 140), 45]
+                        [random.randint(240, ARENA_W - 240), random.randint(170, ARENA_H - 140), 45]
                         for _ in range(3)
                     ]
-                    fx.add_text(WIDTH // 2, 145, "PROXIMITY MINES DEPLOYED!", RED)
+                    fx.add_text(ARENA_W // 2, 145, "PROXIMITY MINES DEPLOYED!", RED)
             return
 
         self.timer -= 1
@@ -395,11 +396,11 @@ class ArenaHazards:
             fy = int(self.flare_y - cam_y)
             if self.timer > 65:
                 if (self.timer // 5) % 2 == 0:
-                    pygame.draw.line(surface, RED, (0, fy - 36), (WIDTH, fy - 36), 2)
-                    pygame.draw.line(surface, RED, (0, fy + 36), (WIDTH, fy + 36), 2)
+                    pygame.draw.line(surface, RED, (0, fy - 36), (ARENA_W, fy - 36), 2)
+                    pygame.draw.line(surface, RED, (0, fy + 36), (ARENA_W, fy + 36), 2)
             else:
-                pygame.draw.rect(surface, ORANGE, (0, fy - 36, WIDTH, 72))
-                pygame.draw.rect(surface, YELLOW, (0, fy - 14, WIDTH, 28))
+                pygame.draw.rect(surface, ORANGE, (0, fy - 36, ARENA_W, 72))
+                pygame.draw.rect(surface, YELLOW, (0, fy - 14, ARENA_W, 28))
         elif self.active_kind == "mines":
             for mx, my, arm in self.mines:
                 sx, sy = int(mx - cam_x), int(my - cam_y)
@@ -625,16 +626,16 @@ class Spaceship:
         if arena_mode == "warp":
             wrapped = False
             if self.x < 0:
-                self.x += WIDTH
+                self.x += ARENA_W
                 wrapped = True
-            elif self.x >= WIDTH:
-                self.x -= WIDTH
+            elif self.x >= ARENA_W:
+                self.x -= ARENA_W
                 wrapped = True
             if self.y < 0:
-                self.y += HEIGHT
+                self.y += ARENA_H
                 wrapped = True
-            elif self.y >= HEIGHT:
-                self.y -= HEIGHT
+            elif self.y >= ARENA_H:
+                self.y -= ARENA_H
                 wrapped = True
             if wrapped:
                 self.trail.clear()
@@ -642,14 +643,14 @@ class Spaceship:
             if self.x < self.radius:
                 self.x = self.radius
                 self.vx = abs(self.vx) * 0.75
-            elif self.x > WIDTH - self.radius:
-                self.x = WIDTH - self.radius
+            elif self.x > ARENA_W - self.radius:
+                self.x = ARENA_W - self.radius
                 self.vx = -abs(self.vx) * 0.75
             if self.y < self.radius:
                 self.y = self.radius
                 self.vy = abs(self.vy) * 0.75
-            elif self.y > HEIGHT - self.radius:
-                self.y = HEIGHT - self.radius
+            elif self.y > ARENA_H - self.radius:
+                self.y = ARENA_H - self.radius
                 self.vy = -abs(self.vy) * 0.75
 
         self.trail.append((self.x - math.cos(rad) * 22, self.y + math.sin(rad) * 22))
@@ -785,7 +786,7 @@ class BossShip(Spaceship):
     """Giant Mothership Boss for Wave Survival every 5 waves."""
     def __init__(self, ship_assets, wave_num):
         key = "suyg-removebg-preview.png" if "suyg-removebg-preview.png" in ship_assets else next(iter(ship_assets))
-        super().__init__(ship_assets, WIDTH // 2, 170, key, "right")
+        super().__init__(ship_assets, ARENA_W // 2, 170, key, "right")
         self.name = f"MOTHERSHIP MK-{wave_num // 5}"
         self.max_hp = float(280 + wave_num * 45)
         self.max_shield = float(120 + wave_num * 20)
@@ -809,7 +810,7 @@ class BossShip(Spaceship):
         diff = (desired - self.angle + 180) % 360 - 180
         self.angle = (self.angle + max(-2.6, min(2.6, diff))) % 360
 
-        self.x = max(110, min(WIDTH - 110, self.x + math.sin(self.phase_timer * 0.025) * 2.8))
+        self.x = max(110, min(ARENA_W - 110, self.x + math.sin(self.phase_timer * 0.025) * 2.8))
         self.y = max(145, min(260, self.y + math.cos(self.phase_timer * 0.03) * 1.4))
 
         for attr in ("cooldown", "hit_flash", "invuln_timer", "jam_timer"):

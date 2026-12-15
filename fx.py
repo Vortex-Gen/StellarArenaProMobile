@@ -1,10 +1,10 @@
 import math
 import random
 import pygame
-from config import WIDTH, HEIGHT, WHITE, YELLOW, CYAN, RED, PANEL_BG, ACHIEVEMENTS
+from config import ARENA_W, ARENA_H, WIDTH, HEIGHT, WHITE, YELLOW, CYAN, RED, PANEL_BG, ACHIEVEMENTS
 
 
-def wrapped_delta(x1, y1, x2, y2, arena_mode, w=WIDTH, h=HEIGHT):
+def wrapped_delta(x1, y1, x2, y2, arena_mode, w=ARENA_W, h=ARENA_H):
     dx = x2 - x1
     dy = y2 - y1
     if arena_mode == "warp":
@@ -15,12 +15,12 @@ def wrapped_delta(x1, y1, x2, y2, arena_mode, w=WIDTH, h=HEIGHT):
     return dx, dy
 
 
-def wrapped_dist(x1, y1, x2, y2, arena_mode, w=WIDTH, h=HEIGHT):
+def wrapped_dist(x1, y1, x2, y2, arena_mode, w=ARENA_W, h=ARENA_H):
     dx, dy = wrapped_delta(x1, y1, x2, y2, arena_mode, w, h)
     return math.hypot(dx, dy)
 
 
-def get_wrapped_positions(x, y, margin, arena_mode, w=WIDTH, h=HEIGHT):
+def get_wrapped_positions(x, y, margin, arena_mode, w=ARENA_W, h=ARENA_H):
     if arena_mode != "warp":
         return [(x, y)]
     xs = [x]
