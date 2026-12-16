@@ -211,7 +211,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
         opp_ship = enemies[0]
 
     sfx.play_bgm("boss" if any(isinstance(e, BossShip) for e in enemies) else "battle")
-    bullets, missiles, powerups, lan_ast_snap = [], [], [], []
+    bullets, missiles, powerups, lan_ast_snap, lan_msl_snap, lan_pu_snap = [], [], [], [], [], []
     asteroids = [AnimatedAsteroid(assets["ast_large"], assets["ast_small"]) for _ in range(4)]
     arena_surf = pygame.Surface((ARENA_W, ARENA_H)).convert()
     pu_timer, accum, step_dt = 300, 0.0, 1.0 / 60.0
@@ -307,6 +307,8 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                             shp.reflect_timer = sd.get("rf", 0)
                     bullets = st.get("b", [])
                     lan_ast_snap = st.get("ast", [])
+                    lan_msl_snap = st.get("msl", [])
+                    lan_pu_snap = st.get("pu", [])
                 fx.update()
             else:
                 if p1.health > 0:
@@ -472,6 +474,8 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                         "p2": {"x": p2.x, "y": p2.y, "a": p2.angle, "hp": p2.health, "sh": p2.shield, "od": p2.overdrive_timer, "rf": p2.reflect_timer} if p2 else None,
                         "b": bullets[:40],
                         "ast": [{"x": round(a.x, 1), "y": round(a.y, 1), "r": int(a.radius)} for a in asteroids[:8]],
+                        "msl": [{"x": round(m.x, 1), "y": round(m.y, 1)} for m in missiles[:10]],
+                        "pu": [{"x": round(p.x, 1), "y": round(p.y, 1)} for p in powerups[:5]],
                     })
                 fx.update()
 
@@ -567,12 +571,20 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
         else:
             for ast in asteroids:
                 ast.draw(world_target, arena_mode, cam_x, cam_y)
-        for pu in powerups:
-            pu.draw(world_target, cam_x, cam_y)
+        if is_lan_client:
+            for p in lan_pu_snap:
+                pygame.draw.circle(world_target, GOLD, (int(p["x"] - cam_x), int(p["y"] - cam_y)), 14, 2)
+        else:
+            for pu in powerups:
+                pu.draw(world_target, cam_x, cam_y)
         for b in bullets:
             pygame.draw.circle(world_target, b["color"], (int(b["x"] - cam_x), int(b["y"] - cam_y)), int(b["radius"]))
-        for m in missiles:
-            m.draw(world_target, cam_x, cam_y)
+        if is_lan_client:
+            for m in lan_msl_snap:
+                pygame.draw.circle(world_target, ORANGE, (int(m["x"] - cam_x), int(m["y"] - cam_y)), 6)
+        else:
+            for m in missiles:
+                m.draw(world_target, cam_x, cam_y)
         for en in enemies:
             if en.health > 0:
                 en.draw(world_target, arena_mode, cam_x, cam_y)
