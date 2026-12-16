@@ -193,6 +193,8 @@ class LanSession:
                         self.peer_meta = pkt.get("d", {})
         except BlockingIOError:
             pass
+        except (BlockingIOError, InterruptedError):
+            pass
         except Exception:
             self.connected = False
 
@@ -202,6 +204,8 @@ class LanSession:
         try:
             raw = (json.dumps(obj, separators=(",", ":")) + "\n").encode("utf-8")
             self.conn_sock.sendall(raw)
+        except (BlockingIOError, InterruptedError):
+            pass
         except Exception:
             self.connected = False
 

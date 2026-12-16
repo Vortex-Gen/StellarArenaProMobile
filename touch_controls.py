@@ -10,6 +10,8 @@ class TouchControls:
         self.viewport = viewport
         self.settings = settings
         self.fingers = {}
+        self._tap_ability = False
+        self._tap_missile = False
         self.joy_origin = (175.0, float(HEIGHT - 165))
         self.joy_vec = (0.0, 0.0)
         self.joy_mag = 0.0

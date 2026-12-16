@@ -6,7 +6,7 @@ from config import (
     SHIP_CONFIG, UPGRADE_CONFIG, SKINS_CONFIG,
 )
 from paths import is_android
-from storage import save_settings
+from storage import save_settings, save_db
 from assets_loader import get_tinted_ship_pack
 from progression import (
     is_ship_unlocked, unlock_ship, get_ship_upgrades,
@@ -23,17 +23,17 @@ def draw_btn(surf, rect, text, font, border_col, bg_col=(18, 28, 52), text_col=W
     surf.blit(ts, (rect.centerx - ts.get_width() // 2, rect.centery - ts.get_height() // 2))
 
 
-def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings):
+def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_diff=1, init_arena=0, init_bg=0):
     fonts = assets["fonts"]
     bgs = assets["bgs"]
     ships = assets["ships"]
     sfx.play_bgm("menu")
 
     ai_diffs = ["EASY", "NORMAL", "HARD", "INSANE"]
-    diff_idx = 1
+    diff_idx = init_diff
     arenas = ["walls", "warp"]
-    arena_idx = 0
-    bg_idx = 0
+    arena_idx = init_arena
+    bg_idx = init_bg
     pulse = 0.0
 
     modes = [
@@ -116,7 +116,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings):
         clicked = None
         for ev in pygame.event.get():
             if ev.type == pygame.QUIT:
-                return "QUIT", None, None, bg_idx
+                return "QUIT", diff_idx, arena_idx, bg_idx
             if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
                 clicked = viewport.screen_to_logical(*ev.pos)
             elif ev.type == pygame.FINGERUP:
@@ -142,15 +142,15 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings):
                 store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, next(iter(ships)), "PASS & DAILY" if can_daily else "STORE")
             elif missions_rect.collidepoint(lx, ly):
                 sfx.play("click")
-                return "MISSIONS", None, None, bg_idx
+                return "MISSIONS", diff_idx, arena_idx, bg_idx
             elif records_rect.collidepoint(lx, ly):
                 sfx.play("click")
-                return "RECORDS", None, None, bg_idx
+                return "RECORDS", diff_idx, arena_idx, bg_idx
             elif settings_rect.collidepoint(lx, ly):
                 sfx.play("click")
-                return "SETTINGS", None, None, bg_idx
+                return "SETTINGS", diff_idx, arena_idx, bg_idx
             elif not is_android() and quit_rect.collidepoint(lx, ly):
-                return "QUIT", None, None, bg_idx
+                return "QUIT", diff_idx, arena_idx, bg_idx
         clock.tick(60)
 
 
@@ -303,6 +303,7 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
                 unlocked_s = db.get("unlocked_skins", ["default"])
                 if unlocked_s:
                     db["equipped_skin"] = unlocked_s[(unlocked_s.index(eq_skin) + 1) % len(unlocked_s)] if eq_skin in unlocked_s else "default"
+                    save_db(db)
                     sfx.play("click")
             elif launch_rect.collidepoint(lx, ly) and p1_ok and p2_ok:
                 sfx.play("win")

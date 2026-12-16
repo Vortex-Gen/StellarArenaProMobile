@@ -1,92 +1,136 @@
-import math
 import time
 import pygame
-from config import (
-    WIDTH, HEIGHT, PANEL_BG, CYAN, YELLOW, GREEN,
-    MAGENTA, WHITE, GRAY, GOLD, RED,
-)
+from config import WIDTH, HEIGHT, PANEL_BG, CYAN, GOLD, GREEN, MAGENTA, WHITE, GRAY, RED
 from paths import is_android
 from storage import save_db
 
 ADMOB_APP_ID = "ca-app-pub-3940256099942544~3347511713"
-ADMOB_REWARDED_ID = "ca-app-pub-3940256099942544/5224354917"
-ADMOB_INTERSTITIAL_ID = "ca-app-pub-3940256099942544/1033173712"
+REWARDED_AD_UNIT = "ca-app-pub-3940256099942544/5224354917"
+INTERSTITIAL_AD_UNIT = "ca-app-pub-3940256099942544/1033173712"
 
 STORE_BUNDLES = [
-    {"id": "starter_boost", "title": "STARTER SUPPLY", "desc": "+400 SHARDS + 15 NOVA CORES", "cost_shards": 0, "cost_gems": 0, "ad_required": True, "shards": 120, "gems": 3, "color": GREEN},
-    {"id": "core_pack_s", "title": "NOVA CONVERTER", "desc": "CONVERT 600 SHARDS -> 25 CORES", "cost_shards": 600, "cost_gems": 0, "ad_required": False, "shards": 0, "gems": 25, "color": CYAN},
-    {"id": "shard_vault", "title": "SHARD OVERLOAD", "desc": "CONVERT 20 CORES -> 900 SHARDS", "cost_shards": 0, "cost_gems": 20, "ad_required": False, "shards": 900, "gems": 0, "color": YELLOW},
-    {"id": "vip_pass", "title": "ELITE VIP PASS", "desc": "NO POPUP ADS + 2X SHARDS & XP", "cost_shards": 0, "cost_gems": 120, "ad_required": False, "shards": 300, "gems": 0, "color": GOLD},
+    {
+        "id": "free_ad_pack",
+        "title": "SPONSORED SUPPLY DROP",
+        "desc": "Watch short ad for +150 Star Shards!",
+        "cost_shards": 0,
+        "cost_gems": 0,
+        "ad_required": True,
+        "shards": 150,
+        "gems": 0,
+        "color": CYAN,
+    },
+    {
+        "id": "starter_supply",
+        "title": "STARTER SUPPLY CACHE",
+        "desc": "+250 SHARDS + 5 NOVA CORES (15m CD)",
+        "cost_shards": 0,
+        "cost_gems": 0,
+        "ad_required": False,
+        "shards": 250,
+        "gems": 5,
+        "color": GREEN,
+    },
+    {
+        "id": "shard_vault",
+        "title": "HYPER SHARD VAULT",
+        "desc": "Convert 25 Nova Cores -> 1,500 Shards",
+        "cost_shards": 0,
+        "cost_gems": 25,
+        "ad_required": False,
+        "shards": 1500,
+        "gems": 0,
+        "color": GOLD,
+    },
+    {
+        "id": "vip_pass",
+        "title": "GALACTIC VIP PASS",
+        "desc": "Permanent No-Ads + 2X Shards & Pilot XP",
+        "cost_shards": 0,
+        "cost_gems": 90,
+        "ad_required": False,
+        "shards": 500,
+        "gems": 0,
+        "color": MAGENTA,
+    },
 ]
-
-FREE_CRATE_COOLDOWN = 1800
 
 
 def can_claim_free_crate(db):
-    last_ts = float(db.get("free_crate_ts", 0))
-    now = time.time()
-    rem = int(FREE_CRATE_COOLDOWN - (now - last_ts))
-    if rem <= 0:
-        return True, 0
-    return False, rem
+    last_ts = float(db.get("last_free_crate_ts", 0.0))
+    rem = int(max(0.0, 3600.0 - (time.time() - last_ts)))
+    return rem == 0, rem
 
 
 def mark_free_crate_claimed(db):
-    db["free_crate_ts"] = time.time()
+    db["last_free_crate_ts"] = time.time()
     save_db(db)
 
 
 def purchase_store_bundle(db, bundle_id):
-    bundle = next((b for b in STORE_BUNDLES if b["id"] == bundle_id), None)
-    if not bundle:
-        return False, "INVALID PACK"
+    b = next((x for x in STORE_BUNDLES if x["id"] == bundle_id), None)
+    if not b:
+        return False, "INVALID BUNDLE"
     if bundle_id == "vip_pass" and db.get("vip_pass", False):
         return False, "VIP PASS ALREADY ACTIVE"
-    if bundle["cost_shards"] > 0:
-        if db.get("shards", 0) < bundle["cost_shards"]:
-            return False, f"NEED {bundle['cost_shards']} SHARDS"
-        db["shards"] -= bundle["cost_shards"]
-    if bundle["cost_gems"] > 0:
-        if db.get("gems", 0) < bundle["cost_gems"]:
-            return False, f"NEED {bundle['cost_gems']} NOVA CORES"
-        db["gems"] -= bundle["cost_gems"]
+    if bundle_id == "starter_supply":
+        last_s = float(db.get("last_starter_ts", 0.0))
+        rem = int(max(0.0, 900.0 - (time.time() - last_s)))
+        if rem > 0:
+            return False, f"READY IN {rem // 60}M {rem % 60}S"
+        db["last_starter_ts"] = time.time()
+    if b["cost_shards"] > 0 and db.get("shards", 0) < b["cost_shards"]:
+        return False, "NOT ENOUGH STAR SHARDS"
+    if b["cost_gems"] > 0 and db.get("gems", 0) < b["cost_gems"]:
+        return False, "NOT ENOUGH NOVA CORES"
+
+    db["shards"] = db.get("shards", 0) - b["cost_shards"] + b["shards"]
+    db["gems"] = db.get("gems", 0) - b["cost_gems"] + b["gems"]
     if bundle_id == "vip_pass":
         db["vip_pass"] = True
-    db["shards"] = db.get("shards", 0) + bundle.get("shards", 0)
-    db["gems"] = db.get("gems", 0) + bundle.get("gems", 0)
     save_db(db)
-    return True, f"ACTIVATED: {bundle['title']}!"
+    return True, f"CLAIMED: {b['title']}!"
 
 
-class AdManager:
+class AdMobManager:
     def __init__(self):
-        self.sdk_ready = False
-        self.rewarded_ad = None
-        self.interstitial_ad = None
+        self.initialized = False
+        self.rewarded_ready = False
+        self.interstitial_ready = False
         self.reward_earned_flag = False
         self.ad_closed_flag = False
         self.matches_since_interstitial = 0
-        self.last_interstitial_ts = 0.0
-        self._callbacks = []
+        self._rewarded_ad = None
+        self._interstitial_ad = None
 
     def init(self):
-        if not is_android():
+        if self.initialized or not is_android():
             return
         try:
+            from android.runnable import run_on_ui_thread
             from jnius import autoclass
             PythonActivity = autoclass("org.kivy.android.PythonActivity")
             MobileAds = autoclass("com.google.android.gms.ads.MobileAds")
-            MobileAds.initialize(PythonActivity.mActivity)
-            self.sdk_ready = True
+
+            @run_on_ui_thread
+            def _init_ui():
+                try:
+                    MobileAds.initialize(PythonActivity.mActivity)
+                except Exception:
+                    pass
+
+            _init_ui()
+            self.initialized = True
             self.preload_rewarded()
             self.preload_interstitial()
         except Exception:
-            self.sdk_ready = False
+            self.initialized = False
 
     def preload_rewarded(self):
-        if not self.sdk_ready or not is_android():
+        if not is_android():
             return
         try:
+            from android.runnable import run_on_ui_thread
             from jnius import autoclass, PythonJavaClass, java_method
             PythonActivity = autoclass("org.kivy.android.PythonActivity")
             AdRequestBuilder = autoclass("com.google.android.gms.ads.AdRequest$Builder")
@@ -94,168 +138,212 @@ class AdManager:
             mgr = self
 
             class _LoadCb(PythonJavaClass):
-                __javainterfaces__ = ["com/google/android/gms/ads/rewarded/RewardedAdLoadCallback"]
+                __javabases__ = ["com/google/android/gms/ads/rewarded/RewardedAdLoadCallback"]
                 __javacontext__ = "app"
 
                 @java_method("(Lcom/google/android/gms/ads/rewarded/RewardedAd;)V")
                 def onAdLoaded(self, ad):
-                    mgr.rewarded_ad = ad
+                    mgr._rewarded_ad = ad
+                    mgr.rewarded_ready = True
 
                 @java_method("(Lcom/google/android/gms/ads/LoadAdError;)V")
                 def onAdFailedToLoad(self, err):
-                    mgr.rewarded_ad = None
+                    mgr._rewarded_ad = None
+                    mgr.rewarded_ready = False
 
-            cb = _LoadCb()
-            self._callbacks.append(cb)
-            req = AdRequestBuilder().build()
-            RewardedAd.load(PythonActivity.mActivity, ADMOB_REWARDED_ID, req, cb)
+            self._rew_cb = _LoadCb()
+
+            @run_on_ui_thread
+            def _load_ui():
+                try:
+                    req = AdRequestBuilder().build()
+                    RewardedAd.load(PythonActivity.mActivity, REWARDED_AD_UNIT, req, self._rew_cb)
+                except Exception:
+                    pass
+
+            _load_ui()
         except Exception:
-            self.rewarded_ad = None
+            self.rewarded_ready = False
 
     def preload_interstitial(self):
-        if not self.sdk_ready or not is_android():
+        if not is_android():
             return
         try:
+            from android.runnable import run_on_ui_thread
             from jnius import autoclass, PythonJavaClass, java_method
             PythonActivity = autoclass("org.kivy.android.PythonActivity")
             AdRequestBuilder = autoclass("com.google.android.gms.ads.AdRequest$Builder")
             InterstitialAd = autoclass("com.google.android.gms.ads.interstitial.InterstitialAd")
             mgr = self
 
-            class _InterCb(PythonJavaClass):
-                __javainterfaces__ = ["com/google/android/gms/ads/interstitial/InterstitialAdLoadCallback"]
+            class _IntCb(PythonJavaClass):
+                __javabases__ = ["com/google/android/gms/ads/interstitial/InterstitialAdLoadCallback"]
                 __javacontext__ = "app"
 
                 @java_method("(Lcom/google/android/gms/ads/interstitial/InterstitialAd;)V")
                 def onAdLoaded(self, ad):
-                    mgr.interstitial_ad = ad
+                    mgr._interstitial_ad = ad
+                    mgr.interstitial_ready = True
 
                 @java_method("(Lcom/google/android/gms/ads/LoadAdError;)V")
                 def onAdFailedToLoad(self, err):
-                    mgr.interstitial_ad = None
+                    mgr._interstitial_ad = None
+                    mgr.interstitial_ready = False
 
-            cb = _InterCb()
-            self._callbacks.append(cb)
-            req = AdRequestBuilder().build()
-            InterstitialAd.load(PythonActivity.mActivity, ADMOB_INTERSTITIAL_ID, req, cb)
+            self._int_cb = _IntCb()
+
+            @run_on_ui_thread
+            def _load_ui():
+                try:
+                    req = AdRequestBuilder().build()
+                    InterstitialAd.load(PythonActivity.mActivity, INTERSTITIAL_AD_UNIT, req, self._int_cb)
+                except Exception:
+                    pass
+
+            _load_ui()
         except Exception:
-            self.interstitial_ad = None
+            self.interstitial_ready = False
 
-    def _trigger_native_rewarded(self):
-        if not self.sdk_ready or self.rewarded_ad is None:
-            return False
-        try:
-            from jnius import autoclass, PythonJavaClass, java_method
-            PythonActivity = autoclass("org.kivy.android.PythonActivity")
-            mgr = self
-
-            class _RewardListener(PythonJavaClass):
-                __javainterfaces__ = ["com/google/android/gms/ads/OnUserEarnedRewardListener"]
-                __javacontext__ = "app"
-
-                @java_method("(Lcom/google/android/gms/ads/rewarded/RewardItem;)V")
-                def onUserEarnedReward(self, item):
-                    mgr.reward_earned_flag = True
-
-            listener = _RewardListener()
-            self._callbacks.append(listener)
-            ad_obj = self.rewarded_ad
-            self.rewarded_ad = None
-            ad_obj.show(PythonActivity.mActivity, listener)
-            self.preload_rewarded()
-            return True
-        except Exception:
-            self.rewarded_ad = None
-            return False
-
-    def show_rewarded(self, screen, canvas, viewport, clock, fonts, sfx, db, reward_label, on_reward=None):
+    def show_rewarded(self, screen, canvas, viewport, clock, fonts, sfx, db, reward_desc, on_reward=None):
         self.reward_earned_flag = False
-        native_started = self._trigger_native_rewarded()
-        sfx.pause_all()
-        total_frames = 180 if native_started else 240
-        frame = 0
-        box = pygame.Rect(WIDTH // 2 - 270, HEIGHT // 2 - 150, 540, 300)
-        skip_rect = pygame.Rect(box.centerx - 110, box.bottom - 58, 220, 42)
-        snapshot = canvas.copy()
+        self.ad_closed_flag = False
+        used_native = False
 
-        while frame < total_frames:
-            frame += 1
+        if is_android() and self._rewarded_ad is not None:
+            try:
+                from android.runnable import run_on_ui_thread
+                from jnius import autoclass, PythonJavaClass, java_method
+                PythonActivity = autoclass("org.kivy.android.PythonActivity")
+                mgr = self
+
+                class _EarnListener(PythonJavaClass):
+                    __javabases__ = ["com/google/android/gms/ads/OnUserEarnedRewardListener"]
+                    __javacontext__ = "app"
+
+                    @java_method("(Lcom/google/android/gms/ads/rewarded/RewardItem;)V")
+                    def onUserEarnedReward(self, item):
+                        mgr.reward_earned_flag = True
+
+                class _FsCb(PythonJavaClass):
+                    __javabases__ = ["com/google/android/gms/ads/FullScreenContentCallback"]
+                    __javacontext__ = "app"
+
+                    @java_method("()V")
+                    def onAdDismissedFullScreenContent(self):
+                        mgr.ad_closed_flag = True
+
+                    @java_method("(Lcom/google/android/gms/ads/AdError;)V")
+                    def onAdFailedToShowFullScreenContent(self, err):
+                        mgr.ad_closed_flag = True
+
+                self._earn_l = _EarnListener()
+                self._fs_cb = _FsCb()
+                ad_obj = self._rewarded_ad
+                self._rewarded_ad = None
+                self.rewarded_ready = False
+
+                @run_on_ui_thread
+                def _show_ui():
+                    try:
+                        ad_obj.setFullScreenContentCallback(self._fs_cb)
+                        ad_obj.show(PythonActivity.mActivity, self._earn_l)
+                    except Exception:
+                        mgr.ad_closed_flag = True
+
+                _show_ui()
+                used_native = True
+            except Exception:
+                used_native = False
+
+        start_t = time.time()
+        duration = 5.0
+        snapshot = canvas.copy()
+        cancel_r = pygame.Rect(WIDTH // 2 - 110, HEIGHT // 2 + 95, 220, 42)
+
+        while True:
+            elapsed = time.time() - start_t
+            if used_native and (self.ad_closed_flag or elapsed > 45.0):
+                break
+            if not used_native and elapsed >= duration:
+                self.reward_earned_flag = True
+                break
+
             canvas.blit(snapshot, (0, 0))
             dim = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
             dim.fill((4, 6, 14, 210))
             canvas.blit(dim, (0, 0))
+            box = pygame.Rect(WIDTH // 2 - 270, HEIGHT // 2 - 140, 540, 290)
+            pygame.draw.rect(canvas, PANEL_BG, box, border_radius=16)
+            pygame.draw.rect(canvas, GOLD, box, width=2, border_radius=16)
 
-            pygame.draw.rect(canvas, PANEL_BG, box, border_radius=14)
-            pygame.draw.rect(canvas, GOLD, box, width=2, border_radius=14)
-
-            t1 = fonts["h1"].render("SPONSORED TRANSMISSION", True, GOLD)
-            t2 = fonts["h2"].render(reward_label, True, CYAN)
-            sec_left = max(1, (total_frames - frame + 59) // 60)
-            t3 = fonts["hud"].render(f"VERIFYING REWARD IN {sec_left}s...", True, WHITE)
-            canvas.blit(t1, (box.centerx - t1.get_width() // 2, box.y + 24))
+            t1 = fonts["h2"].render("SPONSORED TRANSMISSION", True, GOLD)
+            t2 = fonts["hud"].render(reward_desc, True, CYAN)
+            rem = max(0, int(math.ceil(duration - elapsed))) if not used_native else 0
+            msg = "WATCH FULL AD TO CLAIM REWARD..." if used_native else f"COMPLETE BRIEFING IN {rem}S (DO NOT SKIP)"
+            t3 = fonts["small"].render(msg, True, WHITE)
+            canvas.blit(t1, (box.centerx - t1.get_width() // 2, box.y + 28))
             canvas.blit(t2, (box.centerx - t2.get_width() // 2, box.y + 78))
-            canvas.blit(t3, (box.centerx - t3.get_width() // 2, box.y + 124))
+            canvas.blit(t3, (box.centerx - t3.get_width() // 2, box.y + 128))
 
-            bar_w = 420
-            bx = box.centerx - bar_w // 2
-            by = box.y + 168
-            pygame.draw.rect(canvas, (22, 28, 48), (bx, by, bar_w, 16), border_radius=6)
-            fill_w = max(4, int(bar_w * (frame / float(total_frames))))
-            pygame.draw.rect(canvas, GREEN, (bx, by, fill_w, 16), border_radius=6)
-
-            pygame.draw.rect(canvas, (35, 20, 30), skip_rect, border_radius=8)
-            pygame.draw.rect(canvas, GRAY, skip_rect, width=1, border_radius=8)
-            st = fonts["small"].render("CANCEL", True, GRAY)
-            canvas.blit(st, (skip_rect.centerx - st.get_width() // 2, skip_rect.centery - st.get_height() // 2))
+            pygame.draw.rect(canvas, (30, 18, 24), cancel_r, border_radius=8)
+            pygame.draw.rect(canvas, RED, cancel_r, width=2, border_radius=8)
+            ct = fonts["small"].render("SKIP (NO REWARD)", True, RED)
+            canvas.blit(ct, (cancel_r.centerx - ct.get_width() // 2, cancel_r.centery - ct.get_height() // 2))
 
             viewport.present(screen, canvas)
+            clicked = None
             for ev in pygame.event.get():
                 if ev.type == pygame.QUIT:
-                    sfx.resume_all()
+                    self.preload_rewarded()
                     return False
                 if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
-                    lx, ly = viewport.screen_to_logical(*ev.pos)
-                    if skip_rect.collidepoint(lx, ly):
-                        sfx.resume_all()
-                        return False
+                    clicked = viewport.screen_to_logical(*ev.pos)
                 elif ev.type == pygame.FINGERUP:
-                    lx, ly = viewport.norm_to_logical(ev.x, ev.y)
-                    if skip_rect.collidepoint(lx, ly):
-                        sfx.resume_all()
-                        return False
+                    clicked = viewport.norm_to_logical(ev.x, ev.y)
+            if clicked and cancel_r.collidepoint(*clicked):
+                self.preload_rewarded()
+                return False
             clock.tick(60)
 
-        sfx.resume_all()
-        db["ads_watched"] = db.get("ads_watched", 0) + 1
-        save_db(db)
-        if on_reward:
-            on_reward()
-        sfx.play("achievement")
-        return True
+        self.preload_rewarded()
+        if self.reward_earned_flag:
+            if on_reward:
+                on_reward()
+            save_db(db)
+            sfx.play("achievement")
+            return True
+        return False
 
     def maybe_show_interstitial(self, screen, canvas, viewport, clock, fonts, sfx, db):
         if db.get("vip_pass", False):
             return
         self.matches_since_interstitial += 1
-        now = time.time()
-        if self.matches_since_interstitial < 3 or (now - self.last_interstitial_ts) < 120:
+        if self.matches_since_interstitial < 3:
             return
         self.matches_since_interstitial = 0
-        self.last_interstitial_ts = now
-        if self.sdk_ready and self.interstitial_ad is not None:
+        if is_android() and self._interstitial_ad is not None:
             try:
+                from android.runnable import run_on_ui_thread
                 from jnius import autoclass
                 PythonActivity = autoclass("org.kivy.android.PythonActivity")
-                ad_obj = self.interstitial_ad
-                self.interstitial_ad = None
-                ad_obj.show(PythonActivity.mActivity)
-                self.preload_interstitial()
-                return
+                ad_obj = self._interstitial_ad
+                self._interstitial_ad = None
+                self.interstitial_ready = False
+
+                @run_on_ui_thread
+                def _show_int():
+                    try:
+                        ad_obj.show(PythonActivity.mActivity)
+                    except Exception:
+                        pass
+
+                _show_int()
             except Exception:
-                self.interstitial_ad = None
+                pass
+        self.preload_interstitial()
 
 
-_AD_MGR = AdManager()
+_AD_MGR = AdMobManager()
 
 
 def get_ad_manager():

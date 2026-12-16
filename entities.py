@@ -347,7 +347,7 @@ class ArenaHazards:
 
 class Spaceship:
     def __init__(self, ship_assets, x, y, image_key, side, upgrades=None, skin_id="default", trail_id="default"):
-        cfg = SHIP_CONFIG[image_key]
+        cfg = SHIP_CONFIG.get(image_key, next(iter(SHIP_CONFIG.values())))
         upg = upgrades or {}
         bon = UPGRADE_CONFIG["bonuses"]
         self.x, self.y = float(x), float(y)
