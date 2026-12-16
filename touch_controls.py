@@ -86,7 +86,7 @@ class TouchControls:
 
     def _ev_pos(self, ev):
         if ev.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
-            fid = (ev.touch_id, ev.finger_id)
+            fid = (getattr(ev, "touch_id", 0), ev.finger_id)
             return fid, self.viewport.norm_to_logical(ev.x, ev.y)
         if ev.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEMOTION, pygame.MOUSEBUTTONUP):
             if getattr(ev, "touch", False):

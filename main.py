@@ -243,9 +243,15 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
             if ev.type == pygame.QUIT:
                 return "MENU", sector_idx
             if ev.type == pygame.APP_WILLENTERBACKGROUND:
-                pygame.mixer.pause()
+                if hasattr(sfx, "pause_all"):
+                    sfx.pause_all()
+                elif pygame.mixer.get_init():
+                    pygame.mixer.pause()
             elif ev.type == pygame.APP_DIDENTERFOREGROUND:
-                pygame.mixer.unpause()
+                if hasattr(sfx, "resume_all"):
+                    sfx.resume_all()
+                elif pygame.mixer.get_init():
+                    pygame.mixer.unpause()
             if ev.type == pygame.VIDEORESIZE and hasattr(viewport, "handle_resize"):
                 viewport.handle_resize(ev.w, ev.h)
             if ev.type == pygame.KEYDOWN and ev.key in (pygame.K_ESCAPE, pygame.K_p):
