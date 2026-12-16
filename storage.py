@@ -30,10 +30,24 @@ def load_db():
         "best_combo": 0,
         "asteroids_destroyed": 0,
         "total_damage": 0,
-        "shards": 150,
+        "shards": 250,
+        "gems": 25,
+        "xp": 0,
+        "level": 1,
+        "pilot_pass_xp": 0,
+        "claimed_pass_tiers": [],
+        "vip_pass": False,
+        "ads_watched": 0,
+        "free_crate_ts": 0,
+        "login_streak": 0,
+        "last_login_date": "",
+        "unlocked_ships": ["ship_first.png", "ship_blue.png"],
         "ship_wins": {},
         "ship_upgrades": {},
-        "unlocked_skins": [],
+        "unlocked_skins": ["default"],
+        "equipped_skin": "default",
+        "unlocked_trails": ["default"],
+        "equipped_trail": "default",
         "campaign_stars": {},
         "daily_missions": {"date": "", "tasks": []},
         "achievements": [],
@@ -47,6 +61,10 @@ def load_db():
         for k, v in default_data.items():
             if k not in data:
                 data[k] = deepcopy(v)
+        if "default" not in data["unlocked_skins"]:
+            data["unlocked_skins"].append("default")
+        if "default" not in data["unlocked_trails"]:
+            data["unlocked_trails"].append("default")
         return data
     except Exception:
         return default_data

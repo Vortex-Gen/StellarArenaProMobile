@@ -3,9 +3,10 @@ import random
 from collections import deque
 import pygame
 from config import (
-    ARENA_W, ARENA_H, SHIP_CONFIG, UPGRADE_CONFIG, WHITE, CYAN, MAGENTA, GREEN, YELLOW,
-    GRAY, DARK_GRAY, ORANGE, RED, PURPLE,
+    ARENA_W, ARENA_H, SHIP_CONFIG, UPGRADE_CONFIG, TRAILS_CONFIG,
+    WHITE, CYAN, MAGENTA, GREEN, YELLOW, GOLD, GRAY, DARK_GRAY, ORANGE, RED, PURPLE,
 )
+from assets_loader import get_tinted_ship_pack
 from fx import wrapped_delta, wrapped_dist, get_wrapped_positions
 
 
@@ -13,26 +14,16 @@ class PowerUp:
     TYPES = ["shield", "repair", "overdrive", "missile", "drone", "chrono", "magnet", "nuke"]
 
     def __init__(self, fonts, x=None, y=None, kind=None):
-        if x is None or y is None:
-            self.x = float(random.randint(130, ARENA_W - 130))
-            self.y = float(random.randint(155, ARENA_H - 110))
-        else:
-            self.x = float(x)
-            self.y = float(y)
+        self.x = float(random.randint(130, ARENA_W - 130) if x is None else x)
+        self.y = float(random.randint(155, ARENA_H - 110) if y is None else y)
         self.kind = kind if kind else random.choice(self.TYPES)
         self.radius = 17
         self.life = 660
         self.pulse = random.uniform(0, math.pi * 2)
-
         style = {
-            "shield": (CYAN, "S"),
-            "repair": (GREEN, "+"),
-            "overdrive": (YELLOW, "OD"),
-            "missile": (ORANGE, "M"),
-            "drone": (PURPLE, "D"),
-            "chrono": (CYAN, "T"),
-            "magnet": (MAGENTA, "G"),
-            "nuke": (RED, "N"),
+            "shield": (CYAN, "S"), "repair": (GREEN, "+"), "overdrive": (YELLOW, "OD"),
+            "missile": (ORANGE, "M"), "drone": (PURPLE, "D"), "chrono": (CYAN, "T"),
+            "magnet": (MAGENTA, "G"), "nuke": (RED, "N"),
         }
         self.color, label = style[self.kind]
         self.label_surf = fonts["small"].render(label, True, self.color)
@@ -49,23 +40,15 @@ class PowerUp:
         glow_r = self.radius + int(math.sin(self.pulse) * 3)
         pygame.draw.circle(surface, (14, 20, 38), (sx, sy), glow_r)
         pygame.draw.circle(surface, self.color, (sx, sy), glow_r, 2)
-        surface.blit(
-            self.label_surf,
-            (sx - self.label_surf.get_width() // 2, sy - self.label_surf.get_height() // 2),
-        )
+        surface.blit(self.label_surf, (sx - self.label_surf.get_width() // 2, sy - self.label_surf.get_height() // 2))
 
 
 class AnimatedAsteroid:
     def __init__(self, ast_large, ast_small, x=None, y=None, size_tier="large", vx=None, vy=None):
         self.frames = ast_large if size_tier == "large" else ast_small
         self.size_tier = size_tier
-        if x is None or y is None:
-            self.x = float(random.choice([random.randint(70, 310), random.randint(ARENA_W - 310, ARENA_W - 70)]))
-            self.y = float(random.randint(145, ARENA_H - 100))
-        else:
-            self.x = float(x)
-            self.y = float(y)
-
+        self.x = float(random.choice([random.randint(70, 310), random.randint(ARENA_W - 310, ARENA_W - 70)]) if x is None else x)
+        self.y = float(random.randint(145, ARENA_H - 100) if y is None else y)
         ang = random.uniform(0, math.pi * 2)
         spd = random.uniform(0.9, 1.9) if size_tier == "large" else random.uniform(1.8, 3.0)
         self.vx = vx if vx is not None else math.cos(ang) * spd
@@ -86,18 +69,13 @@ class AnimatedAsteroid:
             self.y %= ARENA_H
         else:
             if self.x < self.radius:
-                self.x = self.radius
-                self.vx = abs(self.vx)
+                self.x, self.vx = self.radius, abs(self.vx)
             elif self.x > ARENA_W - self.radius:
-                self.x = ARENA_W - self.radius
-                self.vx = -abs(self.vx)
+                self.x, self.vx = ARENA_W - self.radius, -abs(self.vx)
             if self.y < self.radius:
-                self.y = self.radius
-                self.vy = abs(self.vy)
+                self.y, self.vy = self.radius, abs(self.vy)
             elif self.y > ARENA_H - self.radius:
-                self.y = ARENA_H - self.radius
-                self.vy = -abs(self.vy)
-
+                self.y, self.vy = ARENA_H - self.radius, -abs(self.vy)
         self.frame_idx += 0.32
         if self.hit_flash > 0:
             self.hit_flash -= 1
@@ -107,13 +85,11 @@ class AnimatedAsteroid:
             sx, sy = int(px - cam_x), int(py - cam_y)
             if self.frames:
                 frame = self.frames[int(self.frame_idx) % len(self.frames)]
-                rect = frame.get_rect(center=(sx, sy))
-                surface.blit(frame, rect.topleft)
+                surface.blit(frame, frame.get_rect(center=(sx, sy)).topleft)
                 if self.hit_flash > 0:
                     pygame.draw.circle(surface, WHITE, (sx, sy), self.radius, 2)
             else:
-                col = WHITE if self.hit_flash > 0 else GRAY
-                pygame.draw.circle(surface, col, (sx, sy), self.radius)
+                pygame.draw.circle(surface, WHITE if self.hit_flash > 0 else GRAY, (sx, sy), self.radius)
                 pygame.draw.circle(surface, DARK_GRAY, (sx, sy), self.radius, 2)
 
 
@@ -131,9 +107,7 @@ def resolve_asteroid_collisions(asteroids, arena_mode):
                 a.y -= ny * ov
                 b.x += nx * ov
                 b.y += ny * ov
-                dvx = a.vx - b.vx
-                dvy = a.vy - b.vy
-                dot = dvx * nx + dvy * ny
+                dot = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny
                 if dot > 0:
                     a.vx -= dot * nx
                     a.vy -= dot * ny
@@ -142,18 +116,18 @@ def resolve_asteroid_collisions(asteroids, arena_mode):
 
 
 class HomingMissile:
-    def __init__(self, x, y, angle_deg, side, target_ship, color):
-        self.x = float(x)
-        self.y = float(y)
+    def __init__(self, x, y, angle_deg, side, target_ship, color, owner_ship=None):
+        self.x, self.y = float(x), float(y)
         self.angle = angle_deg
-        self.speed = 9.2
+        self.speed = 9.4
         self.side = side
         self.target = target_ship
+        self.owner = owner_ship
         self.color = color
         self.radius = 7
-        self.damage = 24.0
+        self.damage = 25.0
         self.life = 175
-        self.turn_speed = 4.6
+        self.turn_speed = 4.8
 
     def update(self, arena_mode, fx):
         self.life -= 1
@@ -161,19 +135,15 @@ class HomingMissile:
             dx, dy = wrapped_delta(self.x, self.y, self.target.x, self.target.y, arena_mode)
             desired = math.degrees(math.atan2(-dy, dx)) % 360
             diff = (desired - self.angle + 180) % 360 - 180
-            step = max(-self.turn_speed, min(self.turn_speed, diff))
-            self.angle = (self.angle + step) % 360
-
+            self.angle = (self.angle + max(-self.turn_speed, min(self.turn_speed, diff))) % 360
         rad = math.radians(self.angle)
         self.x += math.cos(rad) * self.speed
         self.y -= math.sin(rad) * self.speed
-
         if arena_mode == "warp":
             self.x %= ARENA_W
             self.y %= ARENA_H
         elif self.x < 0 or self.x > ARENA_W or self.y < 0 or self.y > ARENA_H:
             return False
-
         if self.life % 2 == 0:
             fx.add_particles(self.x - math.cos(rad) * 8, self.y + math.sin(rad) * 8, ORANGE, 1, (0.5, 1.5), 10, 2.2)
         return self.life > 0
@@ -182,9 +152,9 @@ class HomingMissile:
         sx, sy = self.x - cam_x, self.y - cam_y
         rad = math.radians(self.angle)
         tip = (int(sx + math.cos(rad) * 11), int(sy - math.sin(rad) * 11))
-        tail_l = (int(sx + math.cos(rad + 2.4) * 8), int(sy - math.sin(rad + 2.4) * 8))
-        tail_r = (int(sx + math.cos(rad - 2.4) * 8), int(sy - math.sin(rad - 2.4) * 8))
-        pygame.draw.polygon(surface, self.color, [tip, tail_l, tail_r])
+        tl = (int(sx + math.cos(rad + 2.4) * 8), int(sy - math.sin(rad + 2.4) * 8))
+        tr = (int(sx + math.cos(rad - 2.4) * 8), int(sy - math.sin(rad - 2.4) * 8))
+        pygame.draw.polygon(surface, self.color, [tip, tl, tr])
         pygame.draw.circle(surface, WHITE, tip, 3)
 
 
@@ -192,8 +162,7 @@ class DefenseDrone:
     def __init__(self, owner):
         self.owner = owner
         self.orbit_ang = 0.0
-        self.x = owner.x + 52
-        self.y = owner.y
+        self.x, self.y = owner.x + 52, owner.y
         self.cooldown = 0
 
     def update(self, enemies, bullets, arena_mode, sfx):
@@ -203,29 +172,15 @@ class DefenseDrone:
         if self.cooldown > 0:
             self.cooldown -= 1
             return
-
         valid = [e for e in enemies if e.health > 0]
         if not valid:
             return
         nearest = min(valid, key=lambda e: wrapped_dist(self.x, self.y, e.x, e.y, arena_mode))
-        dist = wrapped_dist(self.x, self.y, nearest.x, nearest.y, arena_mode)
-        if dist < 460:
+        if wrapped_dist(self.x, self.y, nearest.x, nearest.y, arena_mode) < 460:
             dx, dy = wrapped_delta(self.x, self.y, nearest.x, nearest.y, arena_mode)
             ang = math.degrees(math.atan2(-dy, dx)) % 360
             rad = math.radians(ang)
-            bullets.append({
-                "x": self.x,
-                "y": self.y,
-                "vx": math.cos(rad) * 13.5,
-                "vy": -math.sin(rad) * 13.5,
-                "angle": ang,
-                "life": 42,
-                "damage": 6.5,
-                "radius": 3.2,
-                "side": self.owner.side,
-                "color": PURPLE,
-                "shape": "bolt",
-            })
+            bullets.append({"x": self.x, "y": self.y, "vx": math.cos(rad) * 13.5, "vy": -math.sin(rad) * 13.5, "angle": ang, "life": 42, "damage": 6.5, "radius": 3.2, "side": self.owner.side, "color": PURPLE, "shape": "bolt", "crit": False})
             self.cooldown = 24
             sfx.play("rapid")
 
@@ -236,7 +191,6 @@ class DefenseDrone:
 
 
 class ArenaHazards:
-    """Periodic dynamic map hazards: Black Hole, Linked Wormholes, Ion Nebula, Solar Flare, Mines."""
     def __init__(self):
         self.active_kind = None
         self.timer = 0
@@ -261,7 +215,6 @@ class ArenaHazards:
             self.warp_lock[k] -= 1
             if self.warp_lock[k] <= 0:
                 del self.warp_lock[k]
-
         if not self.active_kind:
             self.cooldown -= 1
             if self.cooldown <= 0:
@@ -283,10 +236,7 @@ class ArenaHazards:
                     fx.add_text(ARENA_W // 2, self.flare_y - 26, "SOLAR FLARE INCOMING!", ORANGE)
                 elif self.active_kind == "mines":
                     self.timer = 540
-                    self.mines = [
-                        [random.randint(240, ARENA_W - 240), random.randint(170, ARENA_H - 140), 45]
-                        for _ in range(3)
-                    ]
+                    self.mines = [[random.randint(240, ARENA_W - 240), random.randint(170, ARENA_H - 140), 45] for _ in range(3)]
                     fx.add_text(ARENA_W // 2, 145, "PROXIMITY MINES DEPLOYED!", RED)
             return
 
@@ -312,25 +262,18 @@ class ArenaHazards:
                     else:
                         obj.vx += (dx / d) * pull
                         obj.vy += (dy / d) * pull
-
         elif self.active_kind == "wormholes":
             for s in ships:
-                sid = id(s)
-                if sid in self.warp_lock:
+                if id(s) in self.warp_lock:
                     continue
-                if math.hypot(s.x - self.pos1[0], s.y - self.pos1[1]) < 32:
-                    s.x, s.y = float(self.pos2[0]), float(self.pos2[1])
-                    self.warp_lock[sid] = 45
-                    s.trail.clear()
-                    fx.add_shockwave(s.x, s.y, ORANGE, 75)
-                    sfx.play("warp")
-                elif math.hypot(s.x - self.pos2[0], s.y - self.pos2[1]) < 32:
-                    s.x, s.y = float(self.pos1[0]), float(self.pos1[1])
-                    self.warp_lock[sid] = 45
-                    s.trail.clear()
-                    fx.add_shockwave(s.x, s.y, CYAN, 75)
-                    sfx.play("warp")
-
+                for src, dst, col in ((self.pos1, self.pos2, ORANGE), (self.pos2, self.pos1, CYAN)):
+                    if math.hypot(s.x - src[0], s.y - src[1]) < 32:
+                        s.x, s.y = float(dst[0]), float(dst[1])
+                        self.warp_lock[id(s)] = 45
+                        s.trail.clear()
+                        fx.add_shockwave(s.x, s.y, col, 75)
+                        sfx.play("warp")
+                        break
         elif self.active_kind == "ion_nebula":
             nx, ny = self.pos1
             for s in ships:
@@ -338,18 +281,15 @@ class ArenaHazards:
                     s.shield = min(s.max_shield, s.shield + 0.35)
                     if s.ability_cd > 0:
                         s.ability_cd = max(0, s.ability_cd - 1)
-
-        elif self.active_kind == "solar_flare":
-            if self.timer <= 65:
-                if self.timer == 65:
-                    sfx.play("heavy")
-                    fx.trigger_shake(6)
-                for s in ships:
-                    if s.health > 0 and abs(s.y - self.flare_y) < 42:
-                        s.take_damage(0.65, fx, sfx, grant_invuln=False)
-                        s.vy += (1.2 if s.y >= self.flare_y else -1.2)
-                        fx.add_particles(s.x, s.y, ORANGE, 2, (1, 3), life=10)
-
+        elif self.active_kind == "solar_flare" and self.timer <= 65:
+            if self.timer == 65:
+                sfx.play("heavy")
+                fx.trigger_shake(6)
+            for s in ships:
+                if s.health > 0 and abs(s.y - self.flare_y) < 42:
+                    s.take_damage(0.65, fx, sfx, grant_invuln=False)
+                    s.vy += (1.2 if s.y >= self.flare_y else -1.2)
+                    fx.add_particles(s.x, s.y, ORANGE, 2, (1, 3), life=10)
         elif self.active_kind == "mines":
             for m in self.mines[:]:
                 if m[2] > 0:
@@ -358,11 +298,9 @@ class ArenaHazards:
                 for s in ships:
                     if s.health > 0 and math.hypot(s.x - m[0], s.y - m[1]) < 62:
                         s.take_damage(20.0, fx, sfx)
-                        dx = s.x - m[0]
-                        dy = s.y - m[1]
-                        d = math.hypot(dx, dy) or 1.0
-                        s.vx += (dx / d) * 8.5
-                        s.vy += (dy / d) * 8.5
+                        d = math.hypot(s.x - m[0], s.y - m[1]) or 1.0
+                        s.vx += ((s.x - m[0]) / d) * 8.5
+                        s.vy += ((s.y - m[1]) / d) * 8.5
                         fx.add_shockwave(m[0], m[1], RED, 95)
                         fx.add_particles(m[0], m[1], ORANGE, 22, (2, 6))
                         fx.trigger_shake(7, 2)
@@ -386,7 +324,6 @@ class ArenaHazards:
                 r = 26 + int(math.sin(self.pulse * 1.5) * 4)
                 pygame.draw.circle(surface, (10, 16, 30), (sx, sy), r)
                 pygame.draw.circle(surface, col, (sx, sy), r, 3)
-                pygame.draw.circle(surface, WHITE, (sx, sy), max(4, r // 3), 1)
         elif self.active_kind == "ion_nebula":
             nx, ny = int(self.pos1[0] - cam_x), int(self.pos1[1] - cam_y)
             pygame.draw.circle(surface, (0, 120, 80), (nx, ny), 115, 2)
@@ -404,53 +341,43 @@ class ArenaHazards:
             for mx, my, arm in self.mines:
                 sx, sy = int(mx - cam_x), int(my - cam_y)
                 col = GRAY if arm > 0 else (RED if int(self.pulse * 4) % 2 == 0 else ORANGE)
-                pygame.draw.circle(surface, (20, 14, 24), (sx, sy), 14)
                 pygame.draw.circle(surface, col, (sx, sy), 14, 2)
                 pygame.draw.circle(surface, col, (sx, sy), 5)
 
 
 class Spaceship:
-    def __init__(self, ship_assets, x, y, image_key, side, upgrades=None):
+    def __init__(self, ship_assets, x, y, image_key, side, upgrades=None, skin_id="default", trail_id="default"):
         cfg = SHIP_CONFIG[image_key]
         upg = upgrades or {}
         bon = UPGRADE_CONFIG["bonuses"]
-
-        self.x = float(x)
-        self.y = float(y)
-        self.vx = 0.0
-        self.vy = 0.0
+        self.x, self.y = float(x), float(y)
+        self.vx, self.vy = 0.0, 0.0
         self.angle = 0.0 if side == "left" else 180.0
         self.image_key = image_key
         self.name = cfg["name"]
-        self.high_img, self.flash_img, self.prev_img, self.hud_img, self.rot_hi, self.rot_fl = ship_assets[image_key]
-
+        pack = get_tinted_ship_pack(ship_assets, image_key, skin_id)
+        self.high_img, self.flash_img, self.prev_img, self.hud_img, self.rot_hi, self.rot_fl = pack
+        self.trail_id = trail_id
         self.max_hp = float(cfg["max_hp"] + upg.get("hp", 0) * bon["hp"])
         self.max_shield = float(cfg["max_shield"] + upg.get("shield", 0) * bon["shield"])
-        self.health = self.max_hp
-        self.shield = self.max_shield
+        self.health, self.shield = self.max_hp, self.max_shield
         self.speed = cfg["speed"] + upg.get("speed", 0) * bon["speed"]
         self.weapon_mode = cfg["weapon"]
         self.ability_name = cfg["ability"]
         self.accent_color = cfg["color"]
         self.side = side
         self.team_color = CYAN if side == "left" else MAGENTA
-
         self.radius = 28
         self.cooldown = 0
         self.ability_cd = 0
         self.ability_max_cd = max(120, 240 - upg.get("cd", 0) * bon["cd"])
-        self.missiles = 2
-        self.max_missiles = 4
-        self.missile_cd = 0
+        self.missiles, self.max_missiles, self.missile_cd = 2, 4, 0
         self.overdrive_timer = 0
-        self.drone_timer = 0
-        self.drone = None
-        self.invuln_timer = 0
-        self.hit_flash = 0
-        self.jam_timer = 0
-        self.reflect_timer = 0
-        self.chrono_timer = 0
-        self.magnet_timer = 0
+        self.overdrive_charge = 0.0
+        self.perks = {}
+        self.drone_timer, self.drone = 0, None
+        self.invuln_timer, self.hit_flash, self.jam_timer = 0, 0, 0
+        self.reflect_timer, self.chrono_timer, self.magnet_timer = 0, 0, 0
         self.thrusting = False
         self.trail = deque(maxlen=12)
         self.damage_dealt = 0
@@ -459,12 +386,31 @@ class Spaceship:
     def hits_point(self, px, py, pr, arena_mode):
         return wrapped_dist(self.x, self.y, px, py, arena_mode) < (self.radius + pr)
 
-    def take_damage(self, amount, fx, sfx, source_ship=None, grant_invuln=True):
+    def charge_overdrive(self, dmg, fx, sfx):
+        if self.overdrive_timer > 0:
+            return
+        mult = 1.45 if self.perks.get("overdrive_boost") else 1.0
+        self.overdrive_charge = min(100.0, self.overdrive_charge + dmg * 0.85 * mult)
+        if self.overdrive_charge >= 100.0:
+            self.overdrive_charge = 0.0
+            self.overdrive_timer = 360
+            fx.add_shockwave(self.x, self.y, GOLD, 150)
+            fx.add_particles(self.x, self.y, GOLD, 26, (2, 7))
+            fx.add_text(self.x, self.y - 34, "HYPER OVERDRIVE!", GOLD)
+            sfx.play("ability")
+
+    def on_enemy_destroyed(self, fx):
+        vamp = self.perks.get("vampiric", 0)
+        if vamp > 0 and self.health > 0:
+            heal = 14.0 * vamp
+            self.health = min(self.max_hp, self.health + heal)
+            fx.add_text(self.x, self.y - 26, f"+{int(heal)} VAMP", GREEN)
+
+    def take_damage(self, amount, fx, sfx, source_ship=None, grant_invuln=True, is_crit=False):
         if self.invuln_timer > 0 or self.health <= 0:
             return 0
         had_shield = self.shield > 0
         dmg = round(amount, 1)
-
         if self.shield > 0:
             absorbed = min(self.shield, amount)
             self.shield -= absorbed
@@ -477,14 +423,20 @@ class Spaceship:
                 sfx.play("shield")
         else:
             self.health -= amount
-
         self.health = max(0.0, self.health)
         self.hit_flash = 4
         if grant_invuln:
             self.invuln_timer = 4
         if source_ship is not None:
             source_ship.damage_dealt += int(round(dmg))
-        fx.add_text(self.x, self.y - 16, f"-{int(round(dmg))}", RED if not had_shield else CYAN)
+            source_ship.charge_overdrive(dmg, fx, sfx)
+            siphon = source_ship.perks.get("shield_siphon", 0)
+            if siphon > 0:
+                source_ship.shield = min(source_ship.max_shield, source_ship.shield + 3.0 * siphon)
+        if is_crit:
+            fx.add_crit_text(self.x, self.y, dmg)
+        else:
+            fx.add_text(self.x, self.y - 16, f"-{int(round(dmg))}", RED if not had_shield else CYAN)
         return dmg
 
     def activate_ability(self, bullets, enemies, fx, sfx, arena_mode):
@@ -493,26 +445,22 @@ class Spaceship:
         self.ability_cd = self.ability_max_cd
         rad = math.radians(self.angle)
         sfx.play("ability")
-
         if self.ability_name == "Phase Dash":
             self.vx += math.cos(rad) * 15.8
             self.vy -= math.sin(rad) * 15.8
             self.invuln_timer = 26
-            deg_key = int(round(self.angle / 4.0) * 4) % 360
-            rot = self.rot_hi[deg_key]
+            rot = self.rot_hi[int(round(self.angle / 4.0) * 4) % 360]
             for step in range(3):
                 fx.add_afterimage(rot, self.x - math.cos(rad) * step * 18, self.y + math.sin(rad) * step * 18, self.accent_color)
             fx.add_particles(self.x, self.y, self.accent_color, 24, (2, 7.5))
             fx.add_shockwave(self.x, self.y, self.accent_color, 90)
             fx.trigger_shake(5)
-
         elif self.ability_name == "EMP Pulse":
             fx.add_shockwave(self.x, self.y, CYAN, 195)
             fx.add_particles(self.x, self.y, CYAN, 28, (2, 6.5))
             fx.trigger_shake(7, 2)
             for b in bullets[:]:
                 if b["side"] != self.side and wrapped_dist(b["x"], b["y"], self.x, self.y, arena_mode) < 195:
-                    fx.add_particles(b["x"], b["y"], CYAN, 4, (1, 3), life=12)
                     bullets.remove(b)
             for enemy in enemies:
                 if enemy.health <= 0:
@@ -525,7 +473,6 @@ class Spaceship:
                     enemy.jam_timer = 100
                     enemy.take_damage(14, fx, sfx, source_ship=self, grant_invuln=False)
                     fx.add_text(enemy.x, enemy.y - 30, "EMP JAMMED!", CYAN)
-
         elif self.ability_name == "Aegis Overcharge":
             self.shield = min(self.max_shield, self.shield + 40)
             self.health = min(self.max_hp, self.health + 14)
@@ -533,7 +480,6 @@ class Spaceship:
             fx.add_shockwave(self.x, self.y, GREEN, 115)
             fx.add_particles(self.x, self.y, GREEN, 22, (1.5, 5.0))
             fx.add_text(self.x, self.y - 26, "REFLECT SHIELD!", GREEN)
-
         elif self.ability_name == "Solar Nova":
             fx.add_shockwave(self.x, self.y, ORANGE, 145)
             fx.add_particles(self.x, self.y, ORANGE, 30, (2.5, 7.5))
@@ -541,19 +487,7 @@ class Spaceship:
             for offset in range(0, 360, 30):
                 b_ang = (self.angle + offset) % 360
                 b_rad = math.radians(b_ang)
-                bullets.append({
-                    "x": self.x + math.cos(b_rad) * 30,
-                    "y": self.y - math.sin(b_rad) * 30,
-                    "vx": math.cos(b_rad) * 12.5,
-                    "vy": -math.sin(b_rad) * 12.5,
-                    "angle": b_ang,
-                    "life": 44,
-                    "damage": 10.5,
-                    "radius": 4.8,
-                    "side": self.side,
-                    "color": ORANGE,
-                    "shape": "orb",
-                })
+                bullets.append({"x": self.x + math.cos(b_rad) * 30, "y": self.y - math.sin(b_rad) * 30, "vx": math.cos(b_rad) * 12.5, "vy": -math.sin(b_rad) * 12.5, "angle": b_ang, "life": 44, "damage": 10.5, "radius": 4.8, "side": self.side, "color": ORANGE, "shape": "orb", "crit": False})
 
     def shoot_missile(self, missiles, enemies, fx, sfx, arena_mode):
         if self.missiles <= 0 or self.missile_cd > 0:
@@ -561,9 +495,8 @@ class Spaceship:
         valid = [e for e in enemies if e.health > 0]
         target = min(valid, key=lambda e: wrapped_dist(self.x, self.y, e.x, e.y, arena_mode)) if valid else None
         rad = math.radians(self.angle)
-        mx = self.x + math.cos(rad) * 34
-        my = self.y - math.sin(rad) * 34
-        missiles.append(HomingMissile(mx, my, self.angle, self.side, target, YELLOW if self.side == "left" else ORANGE))
+        mx, my = self.x + math.cos(rad) * 34, self.y - math.sin(rad) * 34
+        missiles.append(HomingMissile(mx, my, self.angle, self.side, target, YELLOW if self.side == "left" else ORANGE, owner_ship=self))
         self.missiles -= 1
         self.missile_cd = 45
         fx.add_muzzle(mx, my, ORANGE, 11)
@@ -576,53 +509,30 @@ class Spaceship:
 
     def steer_toward(self, target_angle, thrust_power, brake, arena_mode, fx):
         diff = (target_angle - self.angle + 180) % 360 - 180
-        turn_val = max(-1.0, min(1.0, diff / 22.0))
-        self.move(thrust_power, brake, turn_val, arena_mode, fx)
+        self.move(thrust_power, brake, max(-1.0, min(1.0, diff / 22.0)), arena_mode, fx)
 
     def move(self, thrust, brake, turn, arena_mode, fx):
         thrust_amt = float(thrust) if isinstance(thrust, (int, float)) else (1.0 if thrust else 0.0)
         self.thrusting = thrust_amt > 0.15
-        turn_rate = 4.5 if self.jam_timer > 0 else 6.2
-        self.angle = (self.angle + turn * turn_rate) % 360
+        self.angle = (self.angle + turn * (4.5 if self.jam_timer > 0 else 6.2)) % 360
         rad = math.radians(self.angle)
-
         if self.thrusting:
-            accel = (
-                self.speed
-                * thrust_amt
-                * (1.28 if self.overdrive_timer > 0 else 1.0)
-                * (0.65 if self.jam_timer > 0 else 1.0)
-            )
+            accel = self.speed * thrust_amt * (1.28 if self.overdrive_timer > 0 else 1.0) * (0.65 if self.jam_timer > 0 else 1.0)
             self.vx += math.cos(rad) * accel
             self.vy -= math.sin(rad) * accel
-            fx.add_particles(
-                self.x - math.cos(rad) * 26,
-                self.y + math.sin(rad) * 26,
-                YELLOW if self.overdrive_timer > 0 else ORANGE,
-                2,
-                speed_range=(1.2, 3.2),
-                life=14,
-                radius=2.2,
-            )
+            fx.add_particles(self.x - math.cos(rad) * 26, self.y + math.sin(rad) * 26, GOLD if self.overdrive_timer > 0 else ORANGE, 2, (1.2, 3.2), 14, 2.2)
         elif brake:
-            self.vx *= 0.86
-            self.vy *= 0.86
-            self.vx -= math.cos(rad) * (self.speed * 0.28)
-            self.vy += math.sin(rad) * (self.speed * 0.28)
-
+            self.vx = self.vx * 0.86 - math.cos(rad) * (self.speed * 0.28)
+            self.vy = self.vy * 0.86 + math.sin(rad) * (self.speed * 0.28)
         self.vx *= 0.945
         self.vy *= 0.945
-
         spd = math.hypot(self.vx, self.vy)
         max_spd = 13.5 if self.overdrive_timer > 0 else 11.0
         if spd > max_spd and self.invuln_timer < 15:
-            scale = max_spd / spd
-            self.vx *= scale
-            self.vy *= scale
-
+            self.vx *= max_spd / spd
+            self.vy *= max_spd / spd
         self.x += self.vx
         self.y += self.vy
-
         if arena_mode == "warp":
             wrapped = False
             if self.x < 0:
@@ -641,61 +551,34 @@ class Spaceship:
                 self.trail.clear()
         else:
             if self.x < self.radius:
-                self.x = self.radius
-                self.vx = abs(self.vx) * 0.75
+                self.x, self.vx = self.radius, abs(self.vx) * 0.75
             elif self.x > ARENA_W - self.radius:
-                self.x = ARENA_W - self.radius
-                self.vx = -abs(self.vx) * 0.75
+                self.x, self.vx = ARENA_W - self.radius, -abs(self.vx) * 0.75
             if self.y < self.radius:
-                self.y = self.radius
-                self.vy = abs(self.vy) * 0.75
+                self.y, self.vy = self.radius, abs(self.vy) * 0.75
             elif self.y > ARENA_H - self.radius:
-                self.y = ARENA_H - self.radius
-                self.vy = -abs(self.vy) * 0.75
-
+                self.y, self.vy = ARENA_H - self.radius, -abs(self.vy) * 0.75
         self.trail.append((self.x - math.cos(rad) * 22, self.y + math.sin(rad) * 22))
-
-        for attr in (
-            "cooldown", "ability_cd", "missile_cd", "overdrive_timer",
-            "invuln_timer", "hit_flash", "jam_timer", "reflect_timer",
-            "chrono_timer", "magnet_timer",
-        ):
-            val = getattr(self, attr)
-            if val > 0:
-                setattr(self, attr, val - 1)
-
+        for attr in ("cooldown", "ability_cd", "missile_cd", "overdrive_timer", "invuln_timer", "hit_flash", "jam_timer", "reflect_timer", "chrono_timer", "magnet_timer"):
+            v = getattr(self, attr)
+            if v > 0:
+                setattr(self, attr, v - 1)
         if self.drone_timer > 0:
             self.drone_timer -= 1
             if self.drone_timer == 0:
                 self.drone = None
-
         if self.shield < self.max_shield and self.jam_timer <= 0:
             self.shield = min(self.max_shield, self.shield + 0.05)
 
     def _spawn_bullet(self, bullets, angle_deg, speed_mult=1.0, dmg=13.0, b_radius=4.0, offset_perp=0.0, shape="bolt"):
-        rad = math.radians(angle_deg)
-        rad_p = math.radians(angle_deg + 90)
-        ox = math.cos(rad_p) * offset_perp
-        oy = -math.sin(rad_p) * offset_perp
-        bx = self.x + ox + math.cos(rad) * 32
-        by = self.y + oy - math.sin(rad) * 32
-        b_spd = 15.0 * speed_mult
-        bvx = self.vx * 0.30 + math.cos(rad) * b_spd
-        bvy = self.vy * 0.30 - math.sin(rad) * b_spd
-        b_col = YELLOW if self.overdrive_timer > 0 else self.team_color
-        bullets.append({
-            "x": bx,
-            "y": by,
-            "vx": bvx,
-            "vy": bvy,
-            "angle": angle_deg,
-            "life": 56,
-            "damage": dmg * (1.25 if self.overdrive_timer > 0 else 1.0),
-            "radius": b_radius,
-            "side": self.side,
-            "color": b_col,
-            "shape": shape,
-        })
+        rad, rad_p = math.radians(angle_deg), math.radians(angle_deg + 90)
+        bx = self.x + math.cos(rad_p) * offset_perp + math.cos(rad) * 32
+        by = self.y - math.sin(rad_p) * offset_perp - math.sin(rad) * 32
+        crit_lv = self.perks.get("crit_core", 0)
+        is_crit = (crit_lv > 0) and (random.random() < min(0.65, 0.22 * crit_lv))
+        final_dmg = dmg * (1.25 if self.overdrive_timer > 0 else 1.0) * (2.0 if is_crit else 1.0)
+        b_col = GOLD if (is_crit or self.overdrive_timer > 0) else self.team_color
+        bullets.append({"x": bx, "y": by, "vx": self.vx * 0.30 + math.cos(rad) * 15.0 * speed_mult, "vy": self.vy * 0.30 - math.sin(rad) * 15.0 * speed_mult, "angle": angle_deg, "life": 56, "damage": final_dmg, "radius": b_radius + (1.2 if is_crit else 0.0), "side": self.side, "color": b_col, "shape": shape, "crit": is_crit})
         return bx, by, b_col
 
     def shoot(self, bullets, fx, sfx):
@@ -714,8 +597,7 @@ class Spaceship:
             cd = 14
             sfx.play("laser")
         elif self.weapon_mode == "rapid":
-            jitter = random.uniform(-1.6, 1.6)
-            bx, by, c = self._spawn_bullet(bullets, self.angle + jitter, speed_mult=1.18, dmg=8.5, b_radius=3.4)
+            bx, by, c = self._spawn_bullet(bullets, self.angle + random.uniform(-1.6, 1.6), speed_mult=1.18, dmg=8.5, b_radius=3.4)
             fx.add_muzzle(bx, by, c, 6)
             cd = 7
             sfx.play("rapid", min_gap=0.045)
@@ -725,149 +607,136 @@ class Spaceship:
             cd = 16
             sfx.play("heavy")
 
+        splits = self.perks.get("split_shot", 0)
+        for sp in range(1, min(3, splits) + 1):
+            sgn = 1 if sp % 2 == 1 else -1
+            self._spawn_bullet(bullets, self.angle + sgn * (6.5 * ((sp + 1) // 2)), dmg=7.5, b_radius=3.4)
+
+        rapid_lv = self.perks.get("rapid_core", 0)
+        if rapid_lv > 0:
+            cd = max(4, int(cd * (0.82 ** rapid_lv)))
         if self.overdrive_timer > 0:
             cd = max(4, int(cd * 0.68))
         elif self.jam_timer > 0:
             cd = int(cd * 1.4)
         self.cooldown = cd
 
+    def _get_trail_color(self, idx):
+        if self.overdrive_timer > 0:
+            return GOLD
+        t_cfg = TRAILS_CONFIG.get(self.trail_id, {})
+        c = t_cfg.get("color")
+        if c == "rainbow":
+            palette = (CYAN, GREEN, YELLOW, ORANGE, MAGENTA, PURPLE)
+            return palette[idx % len(palette)]
+        return c if c else self.team_color
+
     def draw(self, surface, arena_mode, cam_x=0, cam_y=0):
         if len(self.trail) >= 2:
             pts = [(int(tx - cam_x), int(ty - cam_y)) for tx, ty in self.trail]
             for i in range(1, len(pts)):
-                w = max(1, int(4 * (i / len(pts))))
-                col = YELLOW if self.overdrive_timer > 0 else self.team_color
-                pygame.draw.line(surface, col, pts[i - 1], pts[i], w)
-
+                pygame.draw.line(surface, self._get_trail_color(i), pts[i - 1], pts[i], max(1, int(4 * (i / len(pts)))))
         cache = self.rot_fl if self.hit_flash > 0 else self.rot_hi
-        deg_key = int(round(self.angle / 4.0) * 4) % 360
-        rotated_img = cache[deg_key]
+        rotated_img = cache[int(round(self.angle / 4.0) * 4) % 360]
         rad = math.radians(self.angle)
-
         for px, py in get_wrapped_positions(self.x, self.y, 44, arena_mode):
             sx, sy = px - cam_x, py - cam_y
+            if self.overdrive_timer > 0:
+                pygame.draw.circle(surface, GOLD, (int(sx), int(sy)), 42, 2)
             if self.thrusting:
-                flame_len = random.randint(14, 24)
-                tip = (int(sx - math.cos(rad) * (26 + flame_len)), int(sy + math.sin(rad) * (26 + flame_len)))
+                fl = random.randint(14, 24)
+                tip = (int(sx - math.cos(rad) * (26 + fl)), int(sy + math.sin(rad) * (26 + fl)))
                 bl = (int(sx - math.cos(rad) * 24 + math.sin(rad) * 6), int(sy + math.sin(rad) * 24 + math.cos(rad) * 6))
                 br = (int(sx - math.cos(rad) * 24 - math.sin(rad) * 6), int(sy + math.sin(rad) * 24 - math.cos(rad) * 6))
-                pygame.draw.polygon(surface, YELLOW if self.overdrive_timer > 0 else ORANGE, [tip, bl, br])
-
+                pygame.draw.polygon(surface, GOLD if self.overdrive_timer > 0 else ORANGE, [tip, bl, br])
             if self.invuln_timer > 0 and self.hit_flash == 0 and (self.invuln_timer // 2) % 2 == 0:
                 temp = rotated_img.copy()
                 temp.set_alpha(155)
-                rect = temp.get_rect(center=(int(sx), int(sy)))
-                surface.blit(temp, rect.topleft)
+                surface.blit(temp, temp.get_rect(center=(int(sx), int(sy))).topleft)
             else:
-                rect = rotated_img.get_rect(center=(int(sx), int(sy)))
-                surface.blit(rotated_img, rect.topleft)
-
+                surface.blit(rotated_img, rotated_img.get_rect(center=(int(sx), int(sy))).topleft)
             if self.shield > 0 or self.reflect_timer > 0:
                 self._shield_surf.fill((0, 0, 0, 0))
-                if self.reflect_timer > 0:
-                    ring_col, s_alpha, thick = GREEN, 225, 3
-                else:
-                    ring_col = YELLOW if self.overdrive_timer > 0 else self.team_color
-                    s_alpha = min(220, max(40, int(155 * (self.shield / max(1.0, self.max_shield)))))
-                    thick = 2
-                pygame.draw.circle(self._shield_surf, (*ring_col, s_alpha), (43, 43), 37, thick)
+                ring_col = GREEN if self.reflect_timer > 0 else (GOLD if self.overdrive_timer > 0 else self.team_color)
+                s_alpha = 225 if self.reflect_timer > 0 else min(220, max(40, int(155 * (self.shield / max(1.0, self.max_shield)))))
+                pygame.draw.circle(self._shield_surf, (*ring_col, s_alpha), (43, 43), 37, 3 if self.reflect_timer > 0 else 2)
                 surface.blit(self._shield_surf, (int(sx - 43), int(sy - 43)))
-
-            if self.jam_timer > 0 and random.random() < 0.45:
-                jx = int(sx + random.randint(-20, 20))
-                jy = int(sy + random.randint(-20, 20))
-                pygame.draw.line(surface, CYAN, (jx, jy), (jx + random.randint(-12, 12), jy + random.randint(-12, 12)), 2)
-
         if self.drone:
             self.drone.draw(surface, cam_x, cam_y)
 
 
 class BossShip(Spaceship):
-    """Giant Mothership Boss for Wave Survival & Campaign."""
     def __init__(self, ship_assets, wave_num):
         key = "suyg-removebg-preview.png" if "suyg-removebg-preview.png" in ship_assets else next(iter(ship_assets))
         super().__init__(ship_assets, ARENA_W // 2, 170, key, "right")
         self.name = f"MOTHERSHIP MK-{max(1, wave_num // 5)}"
-        self.max_hp = float(280 + wave_num * 45)
-        self.max_shield = float(120 + wave_num * 20)
-        self.health = self.max_hp
-        self.shield = self.max_shield
+        self.max_hp = float(300 + wave_num * 50)
+        self.max_shield = float(130 + wave_num * 22)
+        self.health, self.shield = self.max_hp, self.max_shield
         self.radius = 50
         self.team_color = RED
         self.phase_timer = 0
         self.spiral_ang = 0.0
+        self.boss_phase = 1
         self.boss_rot_hi = {deg: pygame.transform.rotozoom(self.high_img, deg - 90, 0.92) for deg in range(0, 360, 4)}
         self.boss_rot_fl = {deg: pygame.transform.rotozoom(self.flash_img, deg - 90, 0.92) for deg in range(0, 360, 4)}
 
     def update_boss(self, players, bullets, fx, sfx):
+        hp_pct = self.health / max(1.0, self.max_hp)
+        if hp_pct <= 0.30 and self.boss_phase < 3:
+            self.boss_phase = 3
+            self.shield = min(self.max_shield, self.shield + 65)
+            fx.add_shockwave(self.x, self.y, RED, 200)
+            fx.add_text(self.x, self.y - 46, "PHASE 3: CRITICAL FURY!", RED)
+            sfx.play("boss")
+        elif hp_pct <= 0.65 and self.boss_phase < 2:
+            self.boss_phase = 2
+            fx.add_shockwave(self.x, self.y, ORANGE, 160)
+            fx.add_text(self.x, self.y - 46, "PHASE 2: OVERCLOCK!", ORANGE)
+            sfx.play("boss")
+
         slow = 0.5 if self.chrono_timer > 0 else 1.0
+        spd_mult = 1.0 + (self.boss_phase - 1) * 0.28
         self.phase_timer += 1
-        self.spiral_ang = (self.spiral_ang + 14 * slow) % 360
+        self.spiral_ang = (self.spiral_ang + (14 + self.boss_phase * 4) * slow) % 360
         alive = [p for p in players if p.health > 0]
         if not alive:
             return
         target = min(alive, key=lambda p: math.hypot(p.x - self.x, p.y - self.y))
-        dx = target.x - self.x
-        dy = target.y - self.y
-        desired = math.degrees(math.atan2(-dy, dx)) % 360
+        desired = math.degrees(math.atan2(-(target.y - self.y), target.x - self.x)) % 360
         diff = (desired - self.angle + 180) % 360 - 180
-        turn_cap = 2.6 * slow
-        self.angle = (self.angle + max(-turn_cap, min(turn_cap, diff))) % 360
-
-        self.x = max(110, min(ARENA_W - 110, self.x + math.sin(self.phase_timer * 0.025) * 2.8 * slow))
-        self.y = max(145, min(260, self.y + math.cos(self.phase_timer * 0.03) * 1.4 * slow))
-
+        self.angle = (self.angle + max(-2.8 * slow, min(2.8 * slow, diff))) % 360
+        self.x = max(110, min(ARENA_W - 110, self.x + math.sin(self.phase_timer * 0.025 * spd_mult) * 2.9 * slow))
+        self.y = max(145, min(260, self.y + math.cos(self.phase_timer * 0.03 * spd_mult) * 1.5 * slow))
         for attr in ("cooldown", "hit_flash", "invuln_timer", "jam_timer", "chrono_timer"):
             v = getattr(self, attr)
             if v > 0:
                 setattr(self, attr, v - 1)
         if self.shield < self.max_shield:
-            self.shield = min(self.max_shield, self.shield + 0.08)
+            self.shield = min(self.max_shield, self.shield + 0.09)
 
-        fire_step = 36 if self.chrono_timer > 0 else 18
+        fire_step = max(10, int((20 - self.boss_phase * 3) / slow))
         if self.phase_timer % fire_step == 0:
-            for off in (-16, 0, 16):
+            spread = (-24, -12, 0, 12, 24) if self.boss_phase >= 2 else (-16, 0, 16)
+            for off in spread:
                 rad = math.radians(self.angle + off)
-                bullets.append({
-                    "x": self.x + math.cos(rad) * 48,
-                    "y": self.y - math.sin(rad) * 48,
-                    "vx": math.cos(rad) * 10.5 * slow,
-                    "vy": -math.sin(rad) * 10.5 * slow,
-                    "angle": self.angle + off,
-                    "life": 80,
-                    "damage": 12.0,
-                    "radius": 5.2,
-                    "side": "right",
-                    "color": RED,
-                    "shape": "orb",
-                })
+                bullets.append({"x": self.x + math.cos(rad) * 48, "y": self.y - math.sin(rad) * 48, "vx": math.cos(rad) * 10.5 * slow, "vy": -math.sin(rad) * 10.5 * slow, "angle": self.angle + off, "life": 80, "damage": 12.0, "radius": 5.2, "side": "right", "color": RED, "shape": "orb", "crit": False})
             sfx.play("laser")
 
-        if self.phase_timer % 95 == 0:
+        radial_step = 65 if self.boss_phase == 3 else 95
+        if self.phase_timer % radial_step == 0:
             fx.add_shockwave(self.x, self.y, MAGENTA, 130)
-            for a in range(0, 360, 30):
+            step_deg = 24 if self.boss_phase == 3 else 30
+            for a in range(0, 360, step_deg):
                 rad = math.radians(a + self.spiral_ang)
-                bullets.append({
-                    "x": self.x + math.cos(rad) * 44,
-                    "y": self.y - math.sin(rad) * 44,
-                    "vx": math.cos(rad) * 7.8 * slow,
-                    "vy": -math.sin(rad) * 7.8 * slow,
-                    "angle": a + self.spiral_ang,
-                    "life": 95,
-                    "damage": 10.0,
-                    "radius": 4.5,
-                    "side": "right",
-                    "color": MAGENTA,
-                    "shape": "tri",
-                })
+                bullets.append({"x": self.x + math.cos(rad) * 44, "y": self.y - math.sin(rad) * 44, "vx": math.cos(rad) * 8.0 * slow, "vy": -math.sin(rad) * 8.0 * slow, "angle": a + self.spiral_ang, "life": 95, "damage": 10.0, "radius": 4.5, "side": "right", "color": MAGENTA, "shape": "tri", "crit": False})
             sfx.play("heavy")
 
     def draw(self, surface, arena_mode, cam_x=0, cam_y=0):
         sx, sy = int(self.x - cam_x), int(self.y - cam_y)
         cache = self.boss_rot_fl if self.hit_flash > 0 else self.boss_rot_hi
-        deg_key = int(round(self.angle / 4.0) * 4) % 360
-        rot = cache[deg_key]
-        rect = rot.get_rect(center=(sx, sy))
-        surface.blit(rot, rect.topleft)
-        if self.shield > 0:
-            pygame.draw.circle(surface, RED, (sx, sy), 58, 2)
+        rot = cache[int(round(self.angle / 4.0) * 4) % 360]
+        surface.blit(rot, rot.get_rect(center=(sx, sy)).topleft)
+        if self.shield > 0 or self.boss_phase >= 2:
+            ring_col = GOLD if self.boss_phase == 3 else (ORANGE if self.boss_phase == 2 else RED)
+            pygame.draw.circle(surface, ring_col, (sx, sy), 58, 3 if self.boss_phase >= 2 else 2)

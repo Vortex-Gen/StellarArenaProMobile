@@ -1,107 +1,65 @@
 import math
-from config import ARENA_W, ARENA_H
+import random
 from fx import wrapped_delta, wrapped_dist
 
 
-class AIController:
-    def __init__(self, difficulty="PRO", personality="BALANCED"):
-        self.difficulty = difficulty
-        self.personality = personality
+def update_ai_ship(ai_ship, target_ship, asteroids, powerups, bullets, missiles, arena_mode, difficulty, fx, sfx):
+    if ai_ship.health <= 0 or not target_ship or target_ship.health <= 0:
+        return
 
-    def decide(self, ai_ship, enemies, asteroids, powerups, bullets, arena_mode, hazards=None):
-        alive = [e for e in enemies if e.health > 0]
-        if not alive:
-            return 0.0, False, 0.0, False, False, False
+    cfg_map = {
+        "EASY": (0.58, 0.25, 0.015, 0.008),
+        "NORMAL": (0.78, 0.55, 0.035, 0.018),
+        "HARD": (0.94, 0.80, 0.060, 0.030),
+        "INSANE": (1.00, 0.98, 0.095, 0.045),
+    }
+    thr_cap, aim_lead, skill_p, msl_p = cfg_map.get(difficulty, cfg_map["NORMAL"])
 
-        enemy = min(alive, key=lambda e: wrapped_dist(ai_ship.x, ai_ship.y, e.x, e.y, arena_mode))
-        dist_enemy = wrapped_dist(ai_ship.x, ai_ship.y, enemy.x, enemy.y, arena_mode)
+    dx, dy = wrapped_delta(ai_ship.x, ai_ship.y, target_ship.x, target_ship.y, arena_mode)
+    dist = max(1.0, math.hypot(dx, dy))
+    lead_t = (dist / 15.0) * aim_lead
+    px = target_ship.x + target_ship.vx * lead_t
+    py = target_ship.y + target_ship.vy * lead_t
+    ldx, ldy = wrapped_delta(ai_ship.x, ai_ship.y, px, py, arena_mode)
+    desired_ang = math.degrees(math.atan2(-ldy, ldx)) % 360
 
-        target_x, target_y = enemy.x, enemy.y
-        lead_scale = 1.0 if self.difficulty == "PRO" else 0.45
+    avoid_x, avoid_y = 0.0, 0.0
+    for ast in asteroids:
+        adx, ady = wrapped_delta(ast.x, ast.y, ai_ship.x, ai_ship.y, arena_mode)
+        ad = math.hypot(adx, ady)
+        safe_r = ast.radius + 78
+        if 0 < ad < safe_r:
+            w = (safe_r - ad) / safe_r
+            avoid_x += (adx / ad) * w * 1.8
+            avoid_y += (ady / ad) * w * 1.8
 
-        seeking_pu = False
-        if powerups and (ai_ship.health < ai_ship.max_hp * 0.55 or ai_ship.shield < 15):
-            nearest_pu = min(powerups, key=lambda p: wrapped_dist(ai_ship.x, ai_ship.y, p.x, p.y, arena_mode))
-            if wrapped_dist(ai_ship.x, ai_ship.y, nearest_pu.x, nearest_pu.y, arena_mode) < 350:
-                target_x, target_y = nearest_pu.x, nearest_pu.y
-                seeking_pu = True
+    if arena_mode == "walls":
+        if ai_ship.x < 120:
+            avoid_x += 1.4
+        elif ai_ship.x > 1320:
+            avoid_x -= 1.4
+        if ai_ship.y < 120:
+            avoid_y += 1.4
+        elif ai_ship.y > 740:
+            avoid_y -= 1.4
 
-        if not seeking_pu:
-            t_flight = min(22.0, dist_enemy / 15.0)
-            target_x = enemy.x + enemy.vx * t_flight * lead_scale
-            target_y = enemy.y + enemy.vy * t_flight * lead_scale
+    if powerups and ai_ship.health < ai_ship.max_hp * 0.65:
+        near_pu = min(powerups, key=lambda p: wrapped_dist(ai_ship.x, ai_ship.y, p.x, p.y, arena_mode))
+        if wrapped_dist(ai_ship.x, ai_ship.y, near_pu.x, near_pu.y, arena_mode) < 340:
+            pdx, pdy = wrapped_delta(ai_ship.x, ai_ship.y, near_pu.x, near_pu.y, arena_mode)
+            desired_ang = math.degrees(math.atan2(-pdy, pdx)) % 360
 
-        dx, dy = wrapped_delta(ai_ship.x, ai_ship.y, target_x, target_y, arena_mode)
+    if abs(avoid_x) > 0.1 or abs(avoid_y) > 0.1:
+        desired_ang = math.degrees(math.atan2(-avoid_y, avoid_x)) % 360
 
-        avoid_x, avoid_y = 0.0, 0.0
-        for ast in asteroids:
-            ax, ay = wrapped_delta(ai_ship.x, ai_ship.y, ast.x, ast.y, arena_mode)
-            d = math.hypot(ax, ay)
-            if 0 < d < ast.radius + 95:
-                w = (ast.radius + 95 - d) / 45.0
-                avoid_x -= (ax / d) * w
-                avoid_y -= (ay / d) * w
+    thrust = thr_cap if dist > 230 else (thr_cap * 0.45)
+    brake = dist < 155
+    ai_ship.steer_toward(desired_ang, thrust, brake, arena_mode, fx)
 
-        if hazards and hazards.active_kind == "black_hole":
-            hx, hy = wrapped_delta(ai_ship.x, ai_ship.y, hazards.pos1[0], hazards.pos1[1], arena_mode)
-            hd = math.hypot(hx, hy)
-            if 0 < hd < 210:
-                avoid_x -= (hx / hd) * 1.9
-                avoid_y -= (hy / hd) * 1.9
-        elif hazards and hazards.active_kind == "mines":
-            for mx, my, _ in getattr(hazards, "mines", []):
-                hx, hy = wrapped_delta(ai_ship.x, ai_ship.y, mx, my, arena_mode)
-                hd = math.hypot(hx, hy)
-                if 0 < hd < 130:
-                    avoid_x -= (hx / hd) * 1.7
-                    avoid_y -= (hy / hd) * 1.7
-
-        if self.difficulty == "PRO":
-            for b in bullets:
-                if b["side"] != ai_ship.side:
-                    bx, by = wrapped_delta(ai_ship.x, ai_ship.y, b["x"], b["y"], arena_mode)
-                    d = math.hypot(bx, by)
-                    if 0 < d < 135:
-                        avoid_x -= (bx / d) * 1.45
-                        avoid_y -= (by / d) * 1.45
-
-        if arena_mode == "cage":
-            margin = 95
-            if ai_ship.x < margin:
-                avoid_x += (margin - ai_ship.x) / 35.0
-            elif ai_ship.x > ARENA_W - margin:
-                avoid_x -= (ai_ship.x - (ARENA_W - margin)) / 35.0
-            if ai_ship.y < margin + 50:
-                avoid_y += (margin + 50 - ai_ship.y) / 35.0
-            elif ai_ship.y > ARENA_H - margin:
-                avoid_y -= (ai_ship.y - (ARENA_H - margin)) / 35.0
-
-        aim_x = dx + avoid_x * 115
-        aim_y = dy + avoid_y * 115
-        desired_angle = math.degrees(math.atan2(-aim_y, aim_x)) % 360
-        diff = (desired_angle - ai_ship.angle + 180) % 360 - 180
-
-        turn = max(-1.0, min(1.0, diff / 20.0)) if abs(diff) > 2.5 else 0.0
-
-        engage_dist = 95 if self.personality == "RUSHER" else (310 if self.personality == "SNIPER" else 175)
-        should_thrust = dist_enemy > engage_dist or seeking_pu or (abs(avoid_x) + abs(avoid_y) > 0.35)
-        thrust = 1.0 if should_thrust else 0.0
-        brake = (dist_enemy < engage_dist * 0.6) and not seeking_pu
-
-        shoot = (not seeking_pu) and abs(diff) < (16 if self.difficulty == "PRO" else 22) and dist_enemy < 780
-        use_ability = False
-        use_missile = False
-
-        if ai_ship.ability_cd == 0:
-            if ai_ship.ability_name in ("EMP Pulse", "Solar Nova") and dist_enemy < 185:
-                use_ability = True
-            elif ai_ship.ability_name == "Aegis Overcharge" and ai_ship.shield < ai_ship.max_shield * 0.45:
-                use_ability = True
-            elif ai_ship.ability_name == "Phase Dash" and (dist_enemy > 420 or abs(avoid_x) + abs(avoid_y) > 0.95):
-                use_ability = True
-
-        if self.difficulty == "PRO" and ai_ship.missiles > 0 and ai_ship.missile_cd == 0:
-            if 180 < dist_enemy < 640 and abs(diff) < 35:
-                use_missile = True
-
-        return thrust, brake, turn, shoot, use_ability, use_missile
+    ang_err = abs((desired_ang - ai_ship.angle + 180) % 360 - 180)
+    if ang_err < 18 and dist < 760:
+        ai_ship.shoot(bullets, fx, sfx)
+    if ai_ship.missiles > 0 and dist < 640 and random.random() < msl_p:
+        ai_ship.shoot_missile(missiles, [target_ship], fx, sfx, arena_mode)
+    if ai_ship.ability_cd <= 0 and (dist < 240 or ai_ship.shield < 20) and random.random() < skill_p:
+        ai_ship.activate_ability(bullets, [target_ship], fx, sfx, arena_mode)
