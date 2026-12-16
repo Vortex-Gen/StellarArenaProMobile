@@ -91,6 +91,8 @@ def load_settings():
                             data["controls"][p][act] = int(val) if isinstance(val, int) else def_key
             elif k == "custom_hud" and isinstance(v, dict):
                 data["custom_hud"] = dict(v)
+            elif k == "hud_layout" and isinstance(v, dict):
+                data["hud_layout"] = {str(zk): list(zv) for zk, zv in v.items() if isinstance(zv, (list, tuple))}
             elif k in data:
                 data[k] = v
         return data

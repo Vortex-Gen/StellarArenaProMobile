@@ -30,6 +30,7 @@ class TouchControls:
         self._drag_role = None
         self._drag_off = (0.0, 0.0)
         self.get_layout()
+        self.sync_from_settings()
 
     def get_layout(self):
         lay = self.settings.get("hud_layout")
@@ -44,6 +45,23 @@ class TouchControls:
     def reset_layout(self):
         self.settings["hud_layout"] = {k: list(v) for k, v in DEFAULT_HUD_LAYOUT.items()}
         save_settings(self.settings)
+
+    def sync_from_settings(self):
+        self.settings["dynamic_joy"] = (self.settings.get("joystick_type", "FLOATING") == "FLOATING")
+
+    def get_all_zones(self):
+        lay = self.get_layout()
+        sc = float(self.settings.get("hud_scale", 1.0))
+        return {k: (float(v[0]), float(v[1]), float(v[2]) * sc) for k, v in lay.items()}
+
+    def update_zone(self, name, lx, ly):
+        lay = self.get_layout()
+        if name in lay:
+            lay[name][0] = round(max(44.0, min(float(WIDTH - 44), float(lx))), 1)
+            lay[name][1] = round(max(84.0, min(float(HEIGHT - 44), float(ly))), 1)
+
+    def reset_custom_zones(self):
+        self.reset_layout()
 
     def reset(self):
         self.fingers.clear()

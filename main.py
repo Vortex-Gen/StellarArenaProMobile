@@ -549,6 +549,8 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
             cam_y = max(0.0, min(float(ARENA_H - HEIGHT), cam_y + random.uniform(-fx.shake, fx.shake)))
 
         bg_name, bg_surf = bgs[bg_idx % len(bgs)]
+        if full_arena_cam:
+            world_target.fill((6, 10, 22))
         world_target.blit(bg_surf, (-int(cam_x * 0.25), -int(cam_y * 0.25)))
         stars.update_and_draw(world_target, me_ship.vx * 0.15, me_ship.vy * 0.15)
         hazards.draw(world_target, cam_x, cam_y)
