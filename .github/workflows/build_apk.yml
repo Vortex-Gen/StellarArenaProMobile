@@ -27,9 +27,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            git openjdk-17-jdk autoconf automake autopoint gettext libtool pkg-config \
-            zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo6 \
-            cmake libffi-dev libssl-dev unzip zip ccache lbzip2 patch wget lld
+            build-essential git openjdk-17-jdk autoconf automake autopoint gettext \
+            libtool libltdl-dev pkg-config zlib1g-dev libncurses5-dev \
+            libncursesw5-dev libtinfo6 cmake libffi-dev libssl-dev \
+            unzip zip ccache lbzip2 patch wget lld
 
       - name: Install Buildozer & Cython
         run: |
@@ -56,9 +57,9 @@ jobs:
           path: |
             .buildozer
             ~/.buildozer
-          key: buildozer-sdk34-v3-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
+          key: buildozer-sdk34-v4-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
           restore-keys: |
-            buildozer-sdk34-v3-${{ runner.os }}-
+            buildozer-sdk34-v4-${{ runner.os }}-
 
       - name: Pre-install stable Android SDK 34 & Build-Tools 34.0.0
         run: |
