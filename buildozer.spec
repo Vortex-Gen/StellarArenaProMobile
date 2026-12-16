@@ -6,12 +6,12 @@ source.dir = .
 source.include_exts = py,png,jpg,gif,ttf,ico,json
 source.exclude_dirs = tests,bin,.git,__pycache__,dist,build,data
 version = 1.0.0
-requirements = python3,pygame-ce,pillow,pyjnius
+requirements = python3,pygame,pillow,pyjnius
 orientation = landscape
 fullscreen = 1
 icon.filename = %(source.dir)s/assets/icon.png
 
-p4a.branch = develop
+p4a.branch = master
 p4a.bootstrap = sdl2
 
 android.permissions = VIBRATE,INTERNET,ACCESS_NETWORK_STATE,ACCESS_WIFI_STATE

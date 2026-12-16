@@ -56,22 +56,23 @@ jobs:
           path: |
             .buildozer
             ~/.buildozer
-          key: buildozer-sdk34-v2-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
+          key: buildozer-sdk34-v3-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
           restore-keys: |
-            buildozer-sdk34-v2-${{ runner.os }}-
+            buildozer-sdk34-v3-${{ runner.os }}-
 
       - name: Pre-install stable Android SDK 34 & Build-Tools 34.0.0
         run: |
           SDK_DIR="$HOME/.buildozer/android/platform/android-sdk"
-          if [ ! -d "$SDK_DIR/build-tools/34.0.0" ] \vert{}\vert{} [ ! -d "$SDK_DIR/platforms/android-34" ]; then
+          if [ ! -d "$SDK_DIR/build-tools/34.0.0" ] || [ ! -d "$SDK_DIR/platforms/android-34" ]; then
             mkdir -p "$SDK_DIR/cmdline-tools"
             wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O /tmp/cmdline.zip
+            rm -rf /tmp/cmdline_extract
             unzip -q -o /tmp/cmdline.zip -d /tmp/cmdline_extract
             rm -rf "$SDK_DIR/cmdline-tools/latest" "$SDK_DIR/tools"
             mv /tmp/cmdline_extract/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
             ln -sfn "$SDK_DIR/cmdline-tools/latest" "$SDK_DIR/tools"
             rm -rf /tmp/cmdline.zip /tmp/cmdline_extract
-            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" --licenses > /dev/null
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" --licenses > /dev/null || true
             "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
           fi
 
