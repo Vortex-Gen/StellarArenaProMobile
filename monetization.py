@@ -3,6 +3,7 @@ import pygame
 from config import WIDTH, HEIGHT, PANEL_BG, CYAN, GOLD, GREEN, MAGENTA, WHITE, RED
 from paths import is_android
 from storage import save_db
+from network_guard import get_ad_guard
 
 ADMOB_APP_ID = "ca-app-pub-3940256099942544~3347511713"
 REWARDED_AD_UNIT = "ca-app-pub-3940256099942544/5224354917"
@@ -59,8 +60,10 @@ class AdMobManager:
         self._bridge = None
         self._activity = None
 
-    def init(self):
-        if self.initialized or not is_android():
+    def init(self, settings=None):
+        guard = get_ad_guard(settings)
+        guard.refresh_async(force=True)
+        if self.initialized or not is_android() or guard.should_block_real_ads():
             return
         try:
             from jnius import autoclass
@@ -75,6 +78,10 @@ class AdMobManager:
             self.initialized = False
 
     def preload_rewarded(self):
+        if get_ad_guard().should_block_real_ads():
+            return
+        if not self.initialized:
+            self.init()
         if self.initialized and self._bridge:
             try:
                 self._bridge.loadRewarded(self._activity, REWARDED_AD_UNIT)
@@ -82,6 +89,10 @@ class AdMobManager:
                 pass
 
     def preload_interstitial(self):
+        if get_ad_guard().should_block_real_ads():
+            return
+        if not self.initialized:
+            self.init()
         if self.initialized and self._bridge:
             try:
                 self._bridge.loadInterstitial(self._activity, INTERSTITIAL_AD_UNIT)
@@ -89,6 +100,10 @@ class AdMobManager:
                 pass
 
     def show_rewarded(self, screen, canvas, viewport, clock, fonts, sfx, db, reward_desc, on_reward=None):
+        guard = get_ad_guard()
+        guard.refresh_async()
+        safe_zone = guard.should_block_real_ads()
+
         if hasattr(sfx, "pause_all"):
             sfx.pause_all()
         else:
@@ -96,23 +111,25 @@ class AdMobManager:
 
         used_native = False
         earned = False
-        if self.initialized and self._bridge:
-            try:
-                if self._bridge.isRewardedReady():
-                    used_native = bool(self._bridge.showRewarded(self._activity))
-            except Exception:
-                used_native = False
-
-        if is_android() and not used_native:
-            self.preload_rewarded()
-            if hasattr(sfx, "resume_all"):
-                sfx.resume_all()
-            else:
-                pygame.mixer.unpause()
-            return False
+        if not safe_zone and is_android():
+            if not self.initialized:
+                self.init()
+            if self.initialized and self._bridge:
+                try:
+                    if self._bridge.isRewardedReady():
+                        used_native = bool(self._bridge.showRewarded(self._activity))
+                except Exception:
+                    used_native = False
+            if not used_native:
+                self.preload_rewarded()
+                if hasattr(sfx, "resume_all"):
+                    sfx.resume_all()
+                else:
+                    pygame.mixer.unpause()
+                return False
 
         start_t = time.time()
-        duration = 4.0
+        duration = 2.5 if safe_zone else 4.0
         snapshot = canvas.copy()
         cancel_r = pygame.Rect(WIDTH // 2 - 110, HEIGHT // 2 + 95, 220, 42)
 
@@ -137,10 +154,11 @@ class AdMobManager:
             pygame.draw.rect(canvas, PANEL_BG, box, border_radius=16)
             pygame.draw.rect(canvas, GOLD, box, width=2, border_radius=16)
 
-            t1 = fonts["h2"].render("SPONSORED TRANSMISSION", True, GOLD)
+            hdr_txt = "HOME WI-FI SAFE PASS" if safe_zone else "SPONSORED TRANSMISSION"
+            t1 = fonts["h2"].render(hdr_txt, True, GOLD)
             t2 = fonts["hud"].render(reward_desc, True, CYAN)
             rem = max(0, int(duration - elapsed + 0.99)) if not used_native else 0
-            msg = "WATCH FULL AD TO CLAIM REWARD..." if used_native else f"PC PREVIEW AD: {rem}S..."
+            msg = "WATCH FULL AD TO CLAIM REWARD..." if used_native else f"GRANTING SAFE REWARD IN {rem}S..."
             t3 = fonts["small"].render(msg, True, WHITE)
             canvas.blit(t1, (box.centerx - t1.get_width() // 2, box.y + 28))
             canvas.blit(t2, (box.centerx - t2.get_width() // 2, box.y + 78))
@@ -148,7 +166,7 @@ class AdMobManager:
 
             pygame.draw.rect(canvas, (30, 18, 24), cancel_r, border_radius=8)
             pygame.draw.rect(canvas, RED, cancel_r, width=2, border_radius=8)
-            ct = fonts["small"].render("SKIP (NO REWARD)", True, RED)
+            ct = fonts["small"].render("CANCEL", True, RED)
             canvas.blit(ct, (cancel_r.centerx - ct.get_width() // 2, cancel_r.centery - ct.get_height() // 2))
 
             viewport.present(screen, canvas)
@@ -159,7 +177,6 @@ class AdMobManager:
                         sfx.resume_all()
                     else:
                         pygame.mixer.unpause()
-                    self.preload_rewarded()
                     return False
                 if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
                     clicked = viewport.screen_to_logical(*ev.pos)
@@ -170,7 +187,6 @@ class AdMobManager:
                     sfx.resume_all()
                 else:
                     pygame.mixer.unpause()
-                self.preload_rewarded()
                 return False
             clock.tick(60)
 
@@ -178,7 +194,8 @@ class AdMobManager:
             sfx.resume_all()
         else:
             pygame.mixer.unpause()
-        self.preload_rewarded()
+        if not safe_zone:
+            self.preload_rewarded()
         if earned:
             db["ads_watched"] = db.get("ads_watched", 0) + 1
             if on_reward:
@@ -189,12 +206,16 @@ class AdMobManager:
         return False
 
     def maybe_show_interstitial(self, screen, canvas, viewport, clock, fonts, sfx, db):
-        if db.get("vip_pass", False):
+        guard = get_ad_guard()
+        guard.refresh_async()
+        if db.get("vip_pass", False) or guard.should_block_real_ads():
             return
         self.matches_since_interstitial += 1
         if self.matches_since_interstitial < 3:
             return
         self.matches_since_interstitial = 0
+        if not self.initialized:
+            self.init()
         if self.initialized and self._bridge:
             try:
                 self._bridge.showInterstitial(self._activity)

@@ -5,15 +5,22 @@ from config import (
     ORANGE, RED, WHITE, GRAY, GOLD,
 )
 from storage import save_settings
+from network_guard import get_ad_guard
 from ui_menus import draw_btn
 
 
 def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, sfx, touch_ctrl):
     fonts = assets["fonts"]
+    guard = get_ad_guard(settings)
+    guard.refresh_async(force=True)
     back_rect = pygame.Rect(34, 24, 150, 44)
     edit_hud_rect = pygame.Rect(WIDTH - 295, 24, 260, 44)
+    secret_hdr_rect = pygame.Rect(WIDTH // 2 - 220, 14, 440, 56)
     dragging_zone = None
     hud_edit_mode = False
+    shield_modal = False
+    secret_taps = 0
+    shield_note = ""
 
     rows = [
         ("sfx_volume", "SFX VOLUME"),
@@ -31,6 +38,64 @@ def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, s
 
     while True:
         canvas.fill((6, 10, 22))
+        if shield_modal:
+            box = pygame.Rect(WIDTH // 2 - 310, HEIGHT // 2 - 210, 620, 420)
+            pygame.draw.rect(canvas, PANEL_BG, box, border_radius=16)
+            pygame.draw.rect(canvas, GOLD, box, width=2, border_radius=16)
+            st_title = fonts["h1"].render("DEVELOPER AD-SHIELD", True, GOLD)
+            canvas.blit(st_title, (box.centerx - st_title.get_width() // 2, box.y + 22))
+
+            net_lbl, ip_lbl, blocked, mode_lbl = guard.get_status_summary()
+            info1 = fonts["hud"].render(f"NETWORK: {net_lbl}   |   IP: {ip_lbl}", True, CYAN)
+            info2 = fonts["ui_bold"].render(f"STATUS: {mode_lbl}", True, GREEN if blocked else ORANGE)
+            canvas.blit(info1, (box.centerx - info1.get_width() // 2, box.y + 78))
+            canvas.blit(info2, (box.centerx - info2.get_width() // 2, box.y + 114))
+
+            own_r = pygame.Rect(box.x + 50, box.y + 162, 520, 50)
+            add_r = pygame.Rect(box.x + 50, box.y + 224, 520, 50)
+            clr_r = pygame.Rect(box.x + 50, box.y + 286, 250, 48)
+            cls_r = pygame.Rect(box.right - 300, box.y + 286, 250, 48)
+
+            own_on = guard.is_owner()
+            draw_btn(canvas, own_r, f"OWNER DEVICE (ALWAYS NO-ADS): {'ON' if own_on else 'OFF'}", fonts["ui_bold"], GREEN if own_on else GRAY)
+            draw_btn(canvas, add_r, "MARK CURRENT WI-FI AS HOME SAFE", fonts["ui_bold"], CYAN)
+            draw_btn(canvas, clr_r, f"CLEAR WI-FIS ({len(settings.get('safe_wifi_ips', []))})", fonts["small"], RED)
+            draw_btn(canvas, cls_r, "SAVE & CLOSE", fonts["ui_bold"], GOLD)
+
+            if shield_note:
+                nt = fonts["small"].render(shield_note, True, YELLOW)
+                canvas.blit(nt, (box.centerx - nt.get_width() // 2, box.bottom - 52))
+
+            viewport.present(screen, canvas)
+            clicked = None
+            for ev in pygame.event.get():
+                if ev.type == pygame.QUIT:
+                    save_settings(settings)
+                    return
+                if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
+                    clicked = viewport.screen_to_logical(*ev.pos)
+                elif ev.type == pygame.FINGERUP:
+                    clicked = viewport.norm_to_logical(ev.x, ev.y)
+            if clicked:
+                lx, ly = clicked
+                if own_r.collidepoint(lx, ly):
+                    guard.set_owner_mode(not own_on)
+                    shield_note = "OWNER MODE ENABLED" if not own_on else "OWNER MODE DISABLED"
+                    sfx.play("win")
+                elif add_r.collidepoint(lx, ly):
+                    _, shield_note = guard.register_current_wifi()
+                    sfx.play("win")
+                elif clr_r.collidepoint(lx, ly):
+                    guard.clear_saved_wifis()
+                    shield_note = "SAVED WI-FI LIST CLEARED"
+                    sfx.play("click")
+                elif cls_r.collidepoint(lx, ly):
+                    save_settings(settings)
+                    shield_modal = False
+                    sfx.play("click")
+            clock.tick(60)
+            continue
+
         if hud_edit_mode:
             t1 = fonts["h2"].render("DRAG TOUCH BUTTONS TO REPOSITION", True, GOLD)
             canvas.blit(t1, (WIDTH // 2 - t1.get_width() // 2, 24))
@@ -114,6 +179,14 @@ def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, s
 
         if clicked:
             lx, ly = clicked
+            if secret_hdr_rect.collidepoint(lx, ly):
+                secret_taps += 1
+                if secret_taps >= 5:
+                    secret_taps = 0
+                    shield_modal = True
+                    guard.refresh_async(force=True)
+                    sfx.play("achievement")
+                continue
             if back_rect.collidepoint(lx, ly):
                 save_settings(settings)
                 sfx.play("click")

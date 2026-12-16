@@ -620,7 +620,7 @@ def main():
     sfx = SoundBank(settings.get("sfx_volume", 0.75), settings.get("bgm_volume", 0.45), settings.get("muted", False))
     touch_ctrl = TouchControls(viewport, settings)
     ad_mgr = get_ad_manager()
-    ad_mgr.init()
+    ad_mgr.init(settings)
 
     ai_diffs = ["EASY", "NORMAL", "HARD", "INSANE"]
     arenas = ["walls", "warp"]
