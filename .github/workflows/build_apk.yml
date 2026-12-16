@@ -46,10 +46,10 @@ jobs:
           restore-keys: |
             buildozer-sdk34-${{ runner.os }}-
 
-      - name: Pre-install stable Android SDK 34, Build-Tools 34.0.0 & NDK 25b
+      - name: Pre-install stable Android SDK 34 & Build-Tools 34.0.0
         run: |
           SDK_DIR="$HOME/.buildozer/android/platform/android-sdk"
-          if [ ! -d "$SDK_DIR/build-tools/34.0.0" ] || [ ! -d "$SDK_DIR/platforms/android-34" ] || [ ! -d "$SDK_DIR/ndk/25.2.9519653" ]; then
+          if [ ! -d "$SDK_DIR/build-tools/34.0.0" ] || [ ! -d "$SDK_DIR/platforms/android-34" ]; then
             mkdir -p "$SDK_DIR"
             if [ ! -f "$SDK_DIR/tools/bin/sdkmanager" ]; then
               wget -q https://dl.google.com/android/repository/commandlinetools-linux-6514223_latest.zip -O /tmp/cmdline.zip
@@ -57,7 +57,7 @@ jobs:
               rm -f /tmp/cmdline.zip
             fi
             yes | "$SDK_DIR/tools/bin/sdkmanager" --sdk_root="$SDK_DIR" --licenses > /dev/null || true
-            "$SDK_DIR/tools/bin/sdkmanager" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;25.2.9519653"
+            "$SDK_DIR/tools/bin/sdkmanager" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
           fi
 
       - name: Build Debug APK
