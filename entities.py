@@ -3,7 +3,6 @@ import random
 from collections import deque
 import pygame
 from config import (
-    ARENA_W, ARENA_H,
     ARENA_W, ARENA_H, SHIP_CONFIG, UPGRADE_CONFIG, WHITE, CYAN, MAGENTA, GREEN, YELLOW,
     GRAY, DARK_GRAY, ORANGE, RED, PURPLE,
 )
@@ -347,7 +346,7 @@ class ArenaHazards:
                     fx.trigger_shake(6)
                 for s in ships:
                     if s.health > 0 and abs(s.y - self.flare_y) < 42:
-                        s.take_damage(0.65, fx, sfx)
+                        s.take_damage(0.65, fx, sfx, grant_invuln=False)
                         s.vy += (1.2 if s.y >= self.flare_y else -1.2)
                         fx.add_particles(s.x, s.y, ORANGE, 2, (1, 3), life=10)
 
@@ -460,7 +459,7 @@ class Spaceship:
     def hits_point(self, px, py, pr, arena_mode):
         return wrapped_dist(self.x, self.y, px, py, arena_mode) < (self.radius + pr)
 
-    def take_damage(self, amount, fx, sfx, source_ship=None):
+    def take_damage(self, amount, fx, sfx, source_ship=None, grant_invuln=True):
         if self.invuln_timer > 0 or self.health <= 0:
             return 0
         had_shield = self.shield > 0
@@ -481,7 +480,8 @@ class Spaceship:
 
         self.health = max(0.0, self.health)
         self.hit_flash = 4
-        self.invuln_timer = 4
+        if grant_invuln:
+            self.invuln_timer = 4
         if source_ship is not None:
             source_ship.damage_dealt += int(round(dmg))
         fx.add_text(self.x, self.y - 16, f"-{int(round(dmg))}", RED if not had_shield else CYAN)
@@ -523,7 +523,7 @@ class Spaceship:
                     enemy.vx += (dx / dist) * 9.0
                     enemy.vy += (dy / dist) * 9.0
                     enemy.jam_timer = 100
-                    enemy.take_damage(14, fx, sfx, source_ship=self)
+                    enemy.take_damage(14, fx, sfx, source_ship=self, grant_invuln=False)
                     fx.add_text(enemy.x, enemy.y - 30, "EMP JAMMED!", CYAN)
 
         elif self.ability_name == "Aegis Overcharge":
@@ -783,11 +783,11 @@ class Spaceship:
 
 
 class BossShip(Spaceship):
-    """Giant Mothership Boss for Wave Survival every 5 waves."""
+    """Giant Mothership Boss for Wave Survival & Campaign."""
     def __init__(self, ship_assets, wave_num):
         key = "suyg-removebg-preview.png" if "suyg-removebg-preview.png" in ship_assets else next(iter(ship_assets))
         super().__init__(ship_assets, ARENA_W // 2, 170, key, "right")
-        self.name = f"MOTHERSHIP MK-{wave_num // 5}"
+        self.name = f"MOTHERSHIP MK-{max(1, wave_num // 5)}"
         self.max_hp = float(280 + wave_num * 45)
         self.max_shield = float(120 + wave_num * 20)
         self.health = self.max_hp
@@ -796,10 +796,13 @@ class BossShip(Spaceship):
         self.team_color = RED
         self.phase_timer = 0
         self.spiral_ang = 0.0
+        self.boss_rot_hi = {deg: pygame.transform.rotozoom(self.high_img, deg - 90, 0.92) for deg in range(0, 360, 4)}
+        self.boss_rot_fl = {deg: pygame.transform.rotozoom(self.flash_img, deg - 90, 0.92) for deg in range(0, 360, 4)}
 
     def update_boss(self, players, bullets, fx, sfx):
+        slow = 0.5 if self.chrono_timer > 0 else 1.0
         self.phase_timer += 1
-        self.spiral_ang = (self.spiral_ang + 14) % 360
+        self.spiral_ang = (self.spiral_ang + 14 * slow) % 360
         alive = [p for p in players if p.health > 0]
         if not alive:
             return
@@ -808,26 +811,28 @@ class BossShip(Spaceship):
         dy = target.y - self.y
         desired = math.degrees(math.atan2(-dy, dx)) % 360
         diff = (desired - self.angle + 180) % 360 - 180
-        self.angle = (self.angle + max(-2.6, min(2.6, diff))) % 360
+        turn_cap = 2.6 * slow
+        self.angle = (self.angle + max(-turn_cap, min(turn_cap, diff))) % 360
 
-        self.x = max(110, min(ARENA_W - 110, self.x + math.sin(self.phase_timer * 0.025) * 2.8))
-        self.y = max(145, min(260, self.y + math.cos(self.phase_timer * 0.03) * 1.4))
+        self.x = max(110, min(ARENA_W - 110, self.x + math.sin(self.phase_timer * 0.025) * 2.8 * slow))
+        self.y = max(145, min(260, self.y + math.cos(self.phase_timer * 0.03) * 1.4 * slow))
 
-        for attr in ("cooldown", "hit_flash", "invuln_timer", "jam_timer"):
+        for attr in ("cooldown", "hit_flash", "invuln_timer", "jam_timer", "chrono_timer"):
             v = getattr(self, attr)
             if v > 0:
                 setattr(self, attr, v - 1)
         if self.shield < self.max_shield:
             self.shield = min(self.max_shield, self.shield + 0.08)
 
-        if self.phase_timer % 18 == 0:
+        fire_step = 36 if self.chrono_timer > 0 else 18
+        if self.phase_timer % fire_step == 0:
             for off in (-16, 0, 16):
                 rad = math.radians(self.angle + off)
                 bullets.append({
                     "x": self.x + math.cos(rad) * 48,
                     "y": self.y - math.sin(rad) * 48,
-                    "vx": math.cos(rad) * 10.5,
-                    "vy": -math.sin(rad) * 10.5,
+                    "vx": math.cos(rad) * 10.5 * slow,
+                    "vy": -math.sin(rad) * 10.5 * slow,
                     "angle": self.angle + off,
                     "life": 80,
                     "damage": 12.0,
@@ -845,8 +850,8 @@ class BossShip(Spaceship):
                 bullets.append({
                     "x": self.x + math.cos(rad) * 44,
                     "y": self.y - math.sin(rad) * 44,
-                    "vx": math.cos(rad) * 7.8,
-                    "vy": -math.sin(rad) * 7.8,
+                    "vx": math.cos(rad) * 7.8 * slow,
+                    "vy": -math.sin(rad) * 7.8 * slow,
                     "angle": a + self.spiral_ang,
                     "life": 95,
                     "damage": 10.0,
@@ -859,8 +864,9 @@ class BossShip(Spaceship):
 
     def draw(self, surface, arena_mode, cam_x=0, cam_y=0):
         sx, sy = int(self.x - cam_x), int(self.y - cam_y)
-        src = self.flash_img if self.hit_flash > 0 else self.high_img
-        rot = pygame.transform.rotozoom(src, self.angle - 90, 0.92)
+        cache = self.boss_rot_fl if self.hit_flash > 0 else self.boss_rot_hi
+        deg_key = int(round(self.angle / 4.0) * 4) % 360
+        rot = cache[deg_key]
         rect = rot.get_rect(center=(sx, sy))
         surface.blit(rot, rect.topleft)
         if self.shield > 0:

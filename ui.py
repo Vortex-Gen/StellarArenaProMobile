@@ -291,7 +291,7 @@ def hangar_select(screen, canvas, viewport, clock, assets, stars, db, sfx, setti
     cur_bg = bg_idx % len(assets["bgs"])
     editing_target = "p1"
 
-    modes = ["1P_PRO", "1P_NORMAL", "2P_TABLETOP", "2P_LAN", "WAVE_1P", "WAVE_2P"]
+    modes = ["CAMPAIGN"] if initial_mode == "CAMPAIGN" else ["1P_PRO", "1P_NORMAL", "2P_TABLETOP", "2P_LAN", "WAVE_1P", "WAVE_2P"]
     mode_idx = modes.index(initial_mode) if initial_mode in modes else 0
     rounds_to_win = 2
     arena_mode = "warp"
@@ -784,6 +784,10 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, stars, db, sfx, se
         if room is not None and getattr(room, "connected", False):
             sfx.play("win")
             return room
+        if room is not None and getattr(room, "connect_error", ""):
+            status_msg = room.connect_error + " — CHECK IP & HOTSPOT!"
+            room.connect_error = ""
+            sfx.play("error")
 
         draw_button(canvas, fonts, back_btn, "< BACK", RED)
         viewport.present(screen, canvas)
@@ -825,11 +829,9 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, stars, db, sfx, se
                 if room:
                     room.close()
                 room = LANRoom(is_host=False)
-                if room.connect_to(ip_input):
-                    sfx.play("win")
-                    return room
-                status_msg = f"COULD NOT REACH {ip_input}:5577 — CHECK IP & HOTSPOT!"
-                sfx.play("error")
+                room.start_connect(ip_input)
+                status_msg = f"CONNECTING TO {ip_input}:5577..."
+                sfx.play("click")
 
         clock.tick(60)
 

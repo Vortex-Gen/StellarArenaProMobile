@@ -130,7 +130,7 @@ def apply_powerup(pu, ship, enemies, bullets, fx, sfx, settings):
                 bullets.remove(b)
         for e in enemies:
             if e.health > 0:
-                e.take_damage(28, fx, sfx, source_ship=ship)
+                e.take_damage(28, fx, sfx, source_ship=ship, grant_invuln=False)
         fx.add_shockwave(ship.x, ship.y, RED, 280)
         fx.trigger_shake(12, 4)
         sfx.play("nuke")
@@ -157,6 +157,7 @@ def run_versus_match(screen, canvas, viewport, clock, assets, stars, fx, sfx, db
     pause_rect = pygame.Rect(0, 0, 1, 1)
     auto_rect = pygame.Rect(0, 0, 1, 1)
     bg_ox, bg_oy = -int(WIDTH * 0.025), -int(HEIGHT * 0.025)
+    frame_idx = 0
 
     while p1_rounds < rounds_to_win and p2_rounds < rounds_to_win:
         fx.clear()
@@ -174,6 +175,7 @@ def run_versus_match(screen, canvas, viewport, clock, assets, stars, fx, sfx, db
         round_winner = None
 
         while True:
+            frame_idx += 1
             events = pygame.event.get()
             for event in events:
                 if event.type == pygame.QUIT:
@@ -182,11 +184,13 @@ def run_versus_match(screen, canvas, viewport, clock, assets, stars, fx, sfx, db
                     sfx.pause_all()
                     save_db(db)
                     act = pause_overlay(screen, canvas, viewport, clock, fonts, sfx, settings)
+                    touch_ui.reset_active()
                     sfx.resume_all()
                     if act in ("restart", "menu", "quit"):
                         return act
                 if event.type == pygame.KEYDOWN and event.key in (pygame.K_ESCAPE, pygame.K_AC_BACK) and countdown <= 0:
                     act = pause_overlay(screen, canvas, viewport, clock, fonts, sfx, settings)
+                    touch_ui.reset_active()
                     if act in ("restart", "menu", "quit"):
                         return act
                 touch_ui.handle_event(event, viewport, countdown <= 0 and round_active, tabletop=is_tabletop)
@@ -195,6 +199,7 @@ def run_versus_match(screen, canvas, viewport, clock, assets, stars, fx, sfx, db
                 if kind == "up":
                     if pause_rect.collidepoint(tx, ty) and countdown <= 0:
                         act = pause_overlay(screen, canvas, viewport, clock, fonts, sfx, settings)
+                        touch_ui.reset_active()
                         if act in ("restart", "menu", "quit"):
                             return act
                     elif auto_rect.collidepoint(tx, ty):
@@ -322,7 +327,10 @@ def run_versus_match(screen, canvas, viewport, clock, assets, stars, fx, sfx, db
                         b["x"] += b["vx"]
                         b["y"] += b["vy"]
                         b["life"] -= 1
-                        if b["x"] < -24 or b["x"] > ARENA_W + 24 or b["y"] < -24 or b["y"] > ARENA_H + 24:
+                        if arena_mode == "warp":
+                            b["x"] %= ARENA_W
+                            b["y"] %= ARENA_H
+                        elif b["x"] < -24 or b["x"] > ARENA_W + 24 or b["y"] < -24 or b["y"] > ARENA_H + 24:
                             bullets.remove(b)
                             continue
                         hit = False
@@ -339,7 +347,7 @@ def run_versus_match(screen, canvas, viewport, clock, assets, stars, fx, sfx, db
                                 if target is p1:
                                     unlock_achievement(db, "reflect_master", lambda a: (fx.add_achievement_toast(a), sfx.play("achievement")))
                                 continue
-                            target.take_damage(b["damage"], fx, sfx, source_ship=shooter)
+                            target.take_damage(b["damage"], fx, sfx, source_ship=shooter, grant_invuln=False)
                             if target is p1:
                                 vibrate(15, settings["haptics"])
                             fx.add_particles(b["x"], b["y"], b["color"], 8, (1.5, 4.5))
@@ -400,64 +408,66 @@ def run_versus_match(screen, canvas, viewport, clock, assets, stars, fx, sfx, db
                         break
                 fx.update()
 
-            cam_mode = "FIT" if is_tabletop else settings["camera_mode"]
-            ox = int(random.uniform(-fx.shake, fx.shake)) if fx.shake > 0 else 0
-            oy = int(random.uniform(-fx.shake, fx.shake)) if fx.shake > 0 else 0
-            cam.update(p1.x, p1.y, cam_mode, ox, oy)
+            skip_render = (settings["gfx_quality"] == "BATTERY" and countdown <= 0 and round_active and (frame_idx % 2 == 1))
+            if not skip_render:
+                cam_mode = "FIT" if is_tabletop else settings["camera_mode"]
+                ox = int(random.uniform(-fx.shake, fx.shake)) if fx.shake > 0 else 0
+                oy = int(random.uniform(-fx.shake, fx.shake)) if fx.shake > 0 else 0
+                cam.update(p1.x, p1.y, cam_mode, ox, oy)
 
-            canvas.blit(bg_surf, (bg_ox + ox, bg_oy + oy))
-            stars.update_and_draw(canvas, (p1.vx + p2.vx) * 0.25, (p1.vy + p2.vy) * 0.25)
+                canvas.blit(bg_surf, (bg_ox + ox, bg_oy + oy))
+                stars.update_and_draw(canvas, (p1.vx + p2.vx) * 0.25, (p1.vy + p2.vy) * 0.25)
 
-            if arena_mode == "cage":
-                pygame.draw.rect(canvas, (0, 175, 230), (-cam.x, -cam.y, ARENA_W, ARENA_H), width=3)
+                if arena_mode == "cage":
+                    pygame.draw.rect(canvas, (0, 175, 230), (-cam.x, -cam.y, ARENA_W, ARENA_H), width=3)
 
-            hazards.draw(canvas, cam.x, cam.y)
-            for pu in powerups:
-                pu.draw(canvas, cam.x, cam.y)
-            for ast in asteroids:
-                ast.draw(canvas, arena_mode, cam.x, cam.y)
-            for b in bullets:
-                draw_bullet(canvas, b, cam.x, cam.y)
-            for m in missiles:
-                m.draw(canvas, cam.x, cam.y)
-            if p1.health > 0:
-                p1.draw(canvas, arena_mode, cam.x, cam.y)
-            if p2.health > 0:
-                p2.draw(canvas, arena_mode, cam.x, cam.y)
+                hazards.draw(canvas, cam.x, cam.y)
+                for pu in powerups:
+                    pu.draw(canvas, cam.x, cam.y)
+                for ast in asteroids:
+                    ast.draw(canvas, arena_mode, cam.x, cam.y)
+                for b in bullets:
+                    draw_bullet(canvas, b, cam.x, cam.y)
+                for m in missiles:
+                    m.draw(canvas, cam.x, cam.y)
+                if p1.health > 0:
+                    p1.draw(canvas, arena_mode, cam.x, cam.y)
+                if p2.health > 0:
+                    p2.draw(canvas, arena_mode, cam.x, cam.y)
 
-            fx.draw(canvas, cam.x, cam.y)
-            if cam_mode == "FOLLOW":
-                cam.draw_radar_arrows(canvas, fonts, [p2], MAGENTA)
-                cam.draw_radar_arrows(canvas, fonts, powerups, YELLOW)
+                fx.draw(canvas, cam.x, cam.y)
+                if cam_mode == "FOLLOW":
+                    cam.draw_radar_arrows(canvas, fonts, [p2], MAGENTA)
+                    cam.draw_radar_arrows(canvas, fonts, powerups, YELLOW)
 
-            if p1.health > 0 and p1.health / p1.max_hp < 0.25:
-                fx.draw_low_hp_edge(canvas, p1.health / p1.max_hp)
+                if p1.health > 0 and p1.health / p1.max_hp < 0.25:
+                    fx.draw_low_hp_edge(canvas, p1.health / p1.max_hp)
 
-            pause_rect, auto_rect = draw_hud(
-                canvas, fonts, p1, p2, p1_rounds, p2_rounds, rounds_to_win,
-                "AI" if is_ai else "P2", arena_mode, sfx.muted,
-                shards=db.get("shards", 0), auto_fire=settings["auto_fire"],
-            )
-            touch_ui.draw(canvas, p1, settings, p2_ship=(p2 if is_tabletop else None))
-            fx.draw_toast(canvas)
+                pause_rect, auto_rect = draw_hud(
+                    canvas, fonts, p1, p2, p1_rounds, p2_rounds, rounds_to_win,
+                    "AI" if is_ai else "P2", arena_mode, sfx.muted,
+                    shards=db.get("shards", 0), auto_fire=settings["auto_fire"],
+                )
+                touch_ui.draw(canvas, p1, settings, p2_ship=(p2 if is_tabletop else None))
+                fx.draw_toast(canvas)
 
-            if settings["show_fps"]:
-                canvas.blit(fonts["tiny"].render(f"FPS: {int(clock.get_fps())}", True, GREEN), (48, HEIGHT - 24))
+                if settings["show_fps"]:
+                    canvas.blit(fonts["tiny"].render(f"FPS: {int(clock.get_fps())}", True, GREEN), (48, HEIGHT - 24))
 
-            if countdown > 0:
-                sec = countdown // 32 + 1
-                txt = f"ROUND {round_num} // {sec}" if countdown > 16 else "ENGAGE!"
-                cs = fonts["title"].render(txt, True, YELLOW if countdown > 16 else GREEN)
-                canvas.blit(cs, (WIDTH // 2 - cs.get_width() // 2, HEIGHT // 2 - 40))
+                if countdown > 0:
+                    sec = countdown // 32 + 1
+                    txt = f"ROUND {round_num} // {sec}" if countdown > 16 else "ENGAGE!"
+                    cs = fonts["title"].render(txt, True, YELLOW if countdown > 16 else GREEN)
+                    canvas.blit(cs, (WIDTH // 2 - cs.get_width() // 2, HEIGHT // 2 - 40))
 
-            if not round_active:
-                rs = "ROUND DRAW!" if round_winner == "draw" else (f"ROUND {round_num}: P1 WINS!" if round_winner == "p1" else f"ROUND {round_num}: {'AI' if is_ai else 'P2'} WINS!")
-                rc = YELLOW if round_winner == "draw" else (CYAN if round_winner == "p1" else MAGENTA)
-                r_surf = fonts["h1"].render(rs, True, rc)
-                canvas.blit(r_surf, (WIDTH // 2 - r_surf.get_width() // 2, HEIGHT // 2 - 30))
+                if not round_active:
+                    rs = "ROUND DRAW!" if round_winner == "draw" else (f"ROUND {round_num}: P1 WINS!" if round_winner == "p1" else f"ROUND {round_num}: {'AI' if is_ai else 'P2'} WINS!")
+                    rc = YELLOW if round_winner == "draw" else (CYAN if round_winner == "p1" else MAGENTA)
+                    r_surf = fonts["h1"].render(rs, True, rc)
+                    canvas.blit(r_surf, (WIDTH // 2 - r_surf.get_width() // 2, HEIGHT // 2 - 30))
 
-            viewport.present(screen, canvas)
-            clock.tick(30 if settings["gfx_quality"] == "BATTERY" else FPS)
+                viewport.present(screen, canvas)
+            clock.tick(FPS)
 
     db["matches"] += 1
     db["total_damage"] += total_p1_dmg + total_p2_dmg
@@ -500,7 +510,7 @@ def run_versus_match(screen, canvas, viewport, clock, assets, stars, fx, sfx, db
 def run_wave_survival(screen, canvas, viewport, clock, assets, stars, fx, sfx, db, settings, touch_ui, cfg, campaign_sector=None):
     fonts = assets["fonts"]
     _, bg_surf = assets["bgs"][cfg["bg_idx"]]
-    coop = cfg["mode"] == "WAVE_2P"
+    coop = (cfg["mode"] == "WAVE_2P") and (campaign_sector is None)
     arena_mode = campaign_sector.get("arena_mode", cfg["arena_mode"]) if campaign_sector else cfg["arena_mode"]
 
     fx.clear()
@@ -523,10 +533,35 @@ def run_wave_survival(screen, canvas, viewport, clock, assets, stars, fx, sfx, d
     combo_timer = 0
     earned_shards = 0
     pu_timer = 300
+    frame_idx = 0
     cam = Camera2D(ARENA_W, ARENA_H, WIDTH, HEIGHT)
     pause_rect = pygame.Rect(0, 0, 1, 1)
     auto_rect = pygame.Rect(0, 0, 1, 1)
     bg_ox, bg_oy = -int(WIDTH * 0.025), -int(HEIGHT * 0.025)
+
+    def on_enemy_killed(e_obj):
+        nonlocal score, combo, combo_timer, boss, earned_shards
+        combo = min(5, combo + 1)
+        combo_timer = 240
+        db["best_combo"] = max(db.get("best_combo", 1), combo)
+        is_b = isinstance(e_obj, BossShip)
+        score += (500 if is_b else 100) * combo
+        earned_shards += SHARD_REWARDS["boss_kill"] if is_b else 15
+        advance_daily_mission(db, "kills", 1)
+        fx.add_shockwave(e_obj.x, e_obj.y, CYAN, 150 if is_b else 90)
+        fx.add_particles(e_obj.x, e_obj.y, ORANGE, 28, (2, 7.5))
+        sfx.play("explosion")
+        vibrate(60 if is_b else 25, settings["haptics"])
+        powerups.append(PowerUp(fonts, e_obj.x, e_obj.y))
+        if is_b:
+            advance_daily_mission(db, "boss", 1)
+            unlock_achievement(db, "wave_5", lambda a: (fx.add_achievement_toast(a), sfx.play("achievement")))
+            boss = None
+
+    def flush_dead_enemies():
+        for dead in [e for e in enemies if e.health <= 0]:
+            on_enemy_killed(dead)
+            enemies.remove(dead)
 
     def spawn_wave(w_num):
         nonlocal boss
@@ -552,6 +587,7 @@ def run_wave_survival(screen, canvas, viewport, clock, assets, stars, fx, sfx, d
     ai_bot = AIController("NORMAL", personality=(campaign_sector.get("personality", "BALANCED") if campaign_sector else "BALANCED"))
 
     while any(p.health > 0 for p in players):
+        frame_idx += 1
         events = pygame.event.get()
         for event in events:
             if event.type == pygame.QUIT:
@@ -560,11 +596,13 @@ def run_wave_survival(screen, canvas, viewport, clock, assets, stars, fx, sfx, d
                 sfx.pause_all()
                 save_db(db)
                 act = pause_overlay(screen, canvas, viewport, clock, fonts, sfx, settings)
+                touch_ui.reset_active()
                 sfx.resume_all()
                 if act in ("restart", "menu", "quit"):
                     return act
             if event.type == pygame.KEYDOWN and event.key in (pygame.K_ESCAPE, pygame.K_AC_BACK):
                 act = pause_overlay(screen, canvas, viewport, clock, fonts, sfx, settings)
+                touch_ui.reset_active()
                 if act in ("restart", "menu", "quit"):
                     return act
             touch_ui.handle_event(event, viewport, True, tabletop=coop)
@@ -573,6 +611,7 @@ def run_wave_survival(screen, canvas, viewport, clock, assets, stars, fx, sfx, d
             if kind == "up":
                 if pause_rect.collidepoint(tx, ty):
                     act = pause_overlay(screen, canvas, viewport, clock, fonts, sfx, settings)
+                    touch_ui.reset_active()
                     if act in ("restart", "menu", "quit"):
                         return act
                 elif auto_rect.collidepoint(tx, ty):
@@ -599,6 +638,7 @@ def run_wave_survival(screen, canvas, viewport, clock, assets, stars, fx, sfx, d
                     p1.shoot(bullets, fx, sfx)
                 if c1["ability"]:
                     p1.activate_ability(bullets, enemies, fx, sfx, arena_mode)
+                    flush_dead_enemies()
                 if c1["missile"]:
                     p1.shoot_missile(missiles, enemies, fx, sfx, arena_mode)
                 if p1.drone:
@@ -614,15 +654,14 @@ def run_wave_survival(screen, canvas, viewport, clock, assets, stars, fx, sfx, d
                     p2.shoot(bullets, fx, sfx)
                 if c2["ability"]:
                     p2.activate_ability(bullets, enemies, fx, sfx, arena_mode)
+                    flush_dead_enemies()
                 if c2["missile"]:
                     p2.shoot_missile(missiles, enemies, fx, sfx, arena_mode)
                 if p2.drone:
                     p2.drone.update(enemies, bullets, arena_mode, sfx)
 
+            flush_dead_enemies()
             for e in enemies[:]:
-                if e.health <= 0:
-                    enemies.remove(e)
-                    continue
                 if isinstance(e, BossShip):
                     e.update_boss(players, bullets, fx, sfx)
                 else:
@@ -652,6 +691,7 @@ def run_wave_survival(screen, canvas, viewport, clock, assets, stars, fx, sfx, d
                             pu.y += (dy / d) * 4.8
                     if p.health > 0 and p.hits_point(pu.x, pu.y, pu.radius, arena_mode):
                         apply_powerup(pu, p, enemies, bullets, fx, sfx, settings)
+                        flush_dead_enemies()
                         powerups.remove(pu)
                         break
 
@@ -660,28 +700,13 @@ def run_wave_survival(screen, canvas, viewport, clock, assets, stars, fx, sfx, d
                 for p in players:
                     if p.health > 0 and ast.hits_point(p.x, p.y, p.radius - 4, arena_mode):
                         p.take_damage(8, fx, sfx)
+                        dx, dy = wrapped_delta(ast.x, ast.y, p.x, p.y, arena_mode)
+                        d = math.hypot(dx, dy) or 1.0
+                        p.vx += (dx / d) * 6.0
+                        p.vy += (dy / d) * 6.0
                         sfx.play("hit")
                         vibrate(20, settings["haptics"])
             resolve_asteroid_collisions(asteroids, arena_mode)
-
-            def on_enemy_killed(e_obj):
-                nonlocal score, combo, combo_timer, boss, earned_shards
-                combo = min(5, combo + 1)
-                combo_timer = 240
-                db["best_combo"] = max(db.get("best_combo", 1), combo)
-                is_b = isinstance(e_obj, BossShip)
-                score += (500 if is_b else 100) * combo
-                earned_shards += SHARD_REWARDS["boss_kill"] if is_b else 15
-                advance_daily_mission(db, "kills", 1)
-                fx.add_shockwave(e_obj.x, e_obj.y, CYAN, 150 if is_b else 90)
-                fx.add_particles(e_obj.x, e_obj.y, ORANGE, 28, (2, 7.5))
-                sfx.play("explosion")
-                vibrate(60 if is_b else 25, settings["haptics"])
-                powerups.append(PowerUp(fonts, e_obj.x, e_obj.y))
-                if is_b:
-                    advance_daily_mission(db, "boss", 1)
-                    unlock_achievement(db, "wave_5", lambda a: (fx.add_achievement_toast(a), sfx.play("achievement")))
-                    boss = None
 
             for m in missiles[:]:
                 if not m.update(arena_mode, fx):
@@ -702,14 +727,17 @@ def run_wave_survival(screen, canvas, viewport, clock, assets, stars, fx, sfx, d
                 b["x"] += b["vx"]
                 b["y"] += b["vy"]
                 b["life"] -= 1
-                if b["x"] < -24 or b["x"] > ARENA_W + 24 or b["y"] < -24 or b["y"] > ARENA_H + 24:
+                if arena_mode == "warp":
+                    b["x"] %= ARENA_W
+                    b["y"] %= ARENA_H
+                elif b["x"] < -24 or b["x"] > ARENA_W + 24 or b["y"] < -24 or b["y"] > ARENA_H + 24:
                     bullets.remove(b)
                     continue
                 hit = False
                 if b["side"] == "left":
                     for e in enemies[:]:
                         if e.hits_point(b["x"], b["y"], b["radius"], arena_mode):
-                            e.take_damage(b["damage"], fx, sfx, source_ship=p1)
+                            e.take_damage(b["damage"], fx, sfx, source_ship=p1, grant_invuln=False)
                             fx.add_particles(b["x"], b["y"], b["color"], 7, (1.5, 4.5))
                             sfx.play("hit")
                             hit = True
@@ -720,7 +748,7 @@ def run_wave_survival(screen, canvas, viewport, clock, assets, stars, fx, sfx, d
                 else:
                     for p in players:
                         if p.health > 0 and p.hits_point(b["x"], b["y"], b["radius"], arena_mode):
-                            p.take_damage(b["damage"], fx, sfx)
+                            p.take_damage(b["damage"], fx, sfx, grant_invuln=False)
                             if p is p1:
                                 vibrate(15, settings["haptics"])
                             fx.add_particles(b["x"], b["y"], b["color"], 7, (1.5, 4.5))
@@ -739,10 +767,14 @@ def run_wave_survival(screen, canvas, viewport, clock, assets, stars, fx, sfx, d
                                 advance_daily_mission(db, "asteroids", 1)
                                 fx.add_particles(ast.x, ast.y, ORANGE, 16, (2, 5.5))
                                 sfx.play("explosion")
-                                if random.random() < 0.5:
+                                if random.random() < (0.55 if ast.size_tier == "large" else 0.25):
                                     powerups.append(PowerUp(fonts, ast.x, ast.y))
                                 asteroids.remove(ast)
-                                asteroids.append(AnimatedAsteroid(assets["ast_large"], assets["ast_small"], size_tier="large"))
+                                if ast.size_tier == "large":
+                                    for sgn in (-1, 1):
+                                        asteroids.append(AnimatedAsteroid(assets["ast_large"], assets["ast_small"], ast.x + sgn * 14, ast.y - sgn * 10, "small", ast.vx + sgn * 1.5, ast.vy - sgn * 1.5))
+                                elif len([a for a in asteroids if a.size_tier == "large"]) < 3:
+                                    asteroids.append(AnimatedAsteroid(assets["ast_large"], assets["ast_small"], size_tier="large"))
                             break
                 if hit or b["life"] <= 0:
                     bullets.remove(b)
@@ -781,51 +813,53 @@ def run_wave_survival(screen, canvas, viewport, clock, assets, stars, fx, sfx, d
                 wave_banner -= 1
             fx.update()
 
-        cam_mode = "FIT" if coop else settings["camera_mode"]
-        ox = int(random.uniform(-fx.shake, fx.shake)) if fx.shake > 0 else 0
-        oy = int(random.uniform(-fx.shake, fx.shake)) if fx.shake > 0 else 0
-        cam.update(p1.x, p1.y, cam_mode, ox, oy)
+        skip_render = (settings["gfx_quality"] == "BATTERY" and wave_banner <= 0 and (frame_idx % 2 == 1))
+        if not skip_render:
+            cam_mode = "FIT" if coop else settings["camera_mode"]
+            ox = int(random.uniform(-fx.shake, fx.shake)) if fx.shake > 0 else 0
+            oy = int(random.uniform(-fx.shake, fx.shake)) if fx.shake > 0 else 0
+            cam.update(p1.x, p1.y, cam_mode, ox, oy)
 
-        canvas.blit(bg_surf, (bg_ox + ox, bg_oy + oy))
-        stars.update_and_draw(canvas, p1.vx * 0.25, p1.vy * 0.25)
+            canvas.blit(bg_surf, (bg_ox + ox, bg_oy + oy))
+            stars.update_and_draw(canvas, p1.vx * 0.25, p1.vy * 0.25)
 
-        for pu in powerups:
-            pu.draw(canvas, cam.x, cam.y)
-        for ast in asteroids:
-            ast.draw(canvas, arena_mode, cam.x, cam.y)
-        for b in bullets:
-            draw_bullet(canvas, b, cam.x, cam.y)
-        for m in missiles:
-            m.draw(canvas, cam.x, cam.y)
-        for e in enemies:
-            e.draw(canvas, arena_mode, cam.x, cam.y)
-        for p in players:
-            if p.health > 0:
-                p.draw(canvas, arena_mode, cam.x, cam.y)
+            for pu in powerups:
+                pu.draw(canvas, cam.x, cam.y)
+            for ast in asteroids:
+                ast.draw(canvas, arena_mode, cam.x, cam.y)
+            for b in bullets:
+                draw_bullet(canvas, b, cam.x, cam.y)
+            for m in missiles:
+                m.draw(canvas, cam.x, cam.y)
+            for e in enemies:
+                e.draw(canvas, arena_mode, cam.x, cam.y)
+            for p in players:
+                if p.health > 0:
+                    p.draw(canvas, arena_mode, cam.x, cam.y)
 
-        fx.draw(canvas, cam.x, cam.y)
-        if cam_mode == "FOLLOW":
-            cam.draw_radar_arrows(canvas, fonts, enemies, RED)
-            cam.draw_radar_arrows(canvas, fonts, powerups, YELLOW)
+            fx.draw(canvas, cam.x, cam.y)
+            if cam_mode == "FOLLOW":
+                cam.draw_radar_arrows(canvas, fonts, enemies, RED)
+                cam.draw_radar_arrows(canvas, fonts, powerups, YELLOW)
 
-        if p1.health > 0 and p1.health / p1.max_hp < 0.25:
-            fx.draw_low_hp_edge(canvas, p1.health / p1.max_hp)
+            if p1.health > 0 and p1.health / p1.max_hp < 0.25:
+                fx.draw_low_hp_edge(canvas, p1.health / p1.max_hp)
 
-        w_lbl = f"{campaign_sector.get('name', 'SECTOR')[:12]} | PTS:{score}" if campaign_sector else f"WAVE {wave} | PTS:{score}"
-        pause_rect, auto_rect = draw_hud(
-            canvas, fonts, p1, p2, 0, 0, 1, "CO-OP", arena_mode, sfx.muted,
-            wave_info=w_lbl, boss=boss, shards=db.get("shards", 0) + earned_shards,
-            combo=combo, auto_fire=settings["auto_fire"],
-        )
-        touch_ui.draw(canvas, p1, settings, p2_ship=(p2 if coop else None))
-        fx.draw_toast(canvas)
+            w_lbl = f"{campaign_sector.get('name', 'SECTOR')[:12]} | PTS:{score}" if campaign_sector else f"WAVE {wave} | PTS:{score}"
+            pause_rect, auto_rect = draw_hud(
+                canvas, fonts, p1, p2, 0, 0, 1, "CO-OP", arena_mode, sfx.muted,
+                wave_info=w_lbl, boss=boss, shards=db.get("shards", 0) + earned_shards,
+                combo=combo, auto_fire=settings["auto_fire"],
+            )
+            touch_ui.draw(canvas, p1, settings, p2_ship=(p2 if coop else None))
+            fx.draw_toast(canvas)
 
-        if wave_banner > 0:
-            ws = fonts["title"].render(f"WAVE {wave}" + (" // BOSS!" if boss else ""), True, RED if boss else YELLOW)
-            canvas.blit(ws, (WIDTH // 2 - ws.get_width() // 2, HEIGHT // 2 - 40))
+            if wave_banner > 0:
+                ws = fonts["title"].render(f"WAVE {wave}" + (" // BOSS!" if boss else ""), True, RED if boss else YELLOW)
+                canvas.blit(ws, (WIDTH // 2 - ws.get_width() // 2, HEIGHT // 2 - 40))
 
-        viewport.present(screen, canvas)
-        clock.tick(30 if settings["gfx_quality"] == "BATTERY" else FPS)
+            viewport.present(screen, canvas)
+        clock.tick(FPS)
 
     db["matches"] += 1
     db["best_wave"] = max(db["best_wave"], wave)
@@ -894,14 +928,24 @@ def main():
         elif choice == "campaign":
             sector = campaign_screen(screen, canvas, viewport, clock, assets, stars, db, sfx, settings)
             if sector:
-                while True:
-                    res = run_wave_survival(screen, canvas, viewport, clock, assets, stars, fx, sfx, db, settings, touch_ui, last_cfg, campaign_sector=sector)
-                    if res in ("rematch", "restart"):
-                        continue
-                    if res == "quit":
-                        pygame.quit()
-                        sys.exit()
-                    break
+                sel = hangar_select(
+                    screen, canvas, viewport, clock, assets, stars, db, sfx, settings,
+                    initial_mode="CAMPAIGN", bg_idx=last_cfg["bg_idx"],
+                )
+                if sel is not None:
+                    p1_k, _, _, _, _, b_idx = sel
+                    last_cfg["p1"] = p1_k
+                    last_cfg["bg_idx"] = b_idx
+                    camp_cfg = dict(last_cfg)
+                    camp_cfg["mode"] = "WAVE_1P"
+                    while True:
+                        res = run_wave_survival(screen, canvas, viewport, clock, assets, stars, fx, sfx, db, settings, touch_ui, camp_cfg, campaign_sector=sector)
+                        if res in ("rematch", "restart"):
+                            continue
+                        if res == "quit":
+                            pygame.quit()
+                            sys.exit()
+                        break
         elif choice == "lan":
             room = lan_lobby_screen(screen, canvas, viewport, clock, assets, stars, db, sfx, settings)
             if room is not None:

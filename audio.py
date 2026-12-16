@@ -12,12 +12,16 @@ class SoundBank:
         self.volume = max(0.0, min(1.0, volume))
         self.sounds = {}
         self.last_played = {}
+        self.sample_rate = 44100
         try:
             if not pygame.mixer.get_init():
                 try:
                     pygame.mixer.init(44100, -16, 1, 1024)
                 except Exception:
                     pygame.mixer.init(22050, -16, 1, 1024)
+            init_cfg = pygame.mixer.get_init()
+            if init_cfg:
+                self.sample_rate = int(init_cfg[0])
             pygame.mixer.set_num_channels(16)
             self.enabled = True
             self.sounds["laser"] = self._synth_sweep(920, 260, 0.085, 0.16, "soft_sq")
@@ -46,7 +50,7 @@ class SoundBank:
         return pygame.mixer.Sound(buffer=buf)
 
     def _synth_sweep(self, f0, f1, dur, vol, wave="sine"):
-        sr = 22050
+        sr = self.sample_rate
         n = int(sr * dur)
         samples = []
         phase = 0.0
@@ -68,7 +72,7 @@ class SoundBank:
         return self._make_sound(samples)
 
     def _synth_noise(self, dur, vol, decay=3.2):
-        sr = 22050
+        sr = self.sample_rate
         n = int(sr * dur)
         samples = []
         low = 0.0
@@ -81,7 +85,7 @@ class SoundBank:
         return self._make_sound(samples)
 
     def _synth_noise_sweep(self, f0, f1, dur, vol):
-        sr = 22050
+        sr = self.sample_rate
         n = int(sr * dur)
         samples = []
         phase = 0.0
@@ -95,7 +99,7 @@ class SoundBank:
         return self._make_sound(samples)
 
     def _synth_arpeggio(self, freqs, note_dur, vol):
-        sr = 22050
+        sr = self.sample_rate
         samples = []
         for f in freqs:
             n = int(sr * note_dur)

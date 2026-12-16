@@ -37,16 +37,23 @@ class TouchController:
         self.joystick_type = "FLOATING"
         self.control_mode = "JOYSTICK"
         self.gamepads = []
+        self.touch_used = True
         self._btn_font_cache = {}
         self._init_gamepads()
         self.apply_settings(settings)
 
     def _init_gamepads(self):
+        self.gamepads = []
         try:
             pygame.joystick.init()
-            self.gamepads = [pygame.joystick.Joystick(i) for i in range(pygame.joystick.get_count())]
-            for gp in self.gamepads:
+            for i in range(pygame.joystick.get_count()):
+                gp = pygame.joystick.Joystick(i)
                 gp.init()
+                name = (gp.get_name() or "").lower()
+                if gp.get_numaxes() >= 2 and gp.get_numbuttons() >= 4 and "fingerprint" not in name and "sensor" not in name:
+                    self.gamepads.append(gp)
+            if self.gamepads:
+                self.touch_used = False
         except Exception:
             self.gamepads = []
 
@@ -119,6 +126,7 @@ class TouchController:
 
         fid, kind, tx, ty = None, None, 0.0, 0.0
         if event.type == pygame.FINGERDOWN:
+            self.touch_used = True
             fid, kind = event.finger_id, "down"
             tx, ty = viewport.norm_to_logical(event.x, event.y)
         elif event.type == pygame.FINGERMOTION:
@@ -131,6 +139,7 @@ class TouchController:
             fid = "mouse"
             tx, ty = viewport.screen_to_logical(*event.pos)
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                self.touch_used = True
                 kind = "down"
             elif event.type == pygame.MOUSEMOTION and pygame.mouse.get_pressed()[0]:
                 kind = "move"
@@ -143,11 +152,19 @@ class TouchController:
             return
 
         if kind == "down":
-            if tabletop and tx > WIDTH * 0.5 and ty < HEIGHT * 0.52:
-                p2_fire = (WIDTH - SAFE_MARGIN_X - 75, 175)
-                if math.hypot(tx - p2_fire[0], ty - p2_fire[1]) < 48:
+            if tabletop and tx > WIDTH * 0.48 and ty < HEIGHT * 0.54:
+                p2_fire = (WIDTH - SAFE_MARGIN_X - 68, 172)
+                p2_skl = (WIDTH - SAFE_MARGIN_X - 155, 152)
+                p2_msl = (WIDTH - SAFE_MARGIN_X - 75, 250)
+                if math.hypot(tx - p2_fire[0], ty - p2_fire[1]) < 44:
                     self.fingers[fid] = "p2_fire"
                     self.p2_btns.add("fire")
+                elif math.hypot(tx - p2_skl[0], ty - p2_skl[1]) < 34:
+                    self.fingers[fid] = "p2_skl"
+                    self.p2_tap_ability = True
+                elif math.hypot(tx - p2_msl[0], ty - p2_msl[1]) < 34:
+                    self.fingers[fid] = "p2_msl"
+                    self.p2_tap_missile = True
                 else:
                     self.p2_joy_fid = fid
                     self.p2_origin = (tx, ty)
@@ -172,11 +189,14 @@ class TouchController:
                         self.fingers[fid] = f"dpad_{dk}"
                         self.held_btns.add(f"dpad_{dk}")
                         break
-            elif tx < WIDTH * 0.52 and self.joy_fid is None:
-                self.joy_fid = fid
-                self.fingers[fid] = "joy"
-                self.joy_origin = (tx, ty) if self.joystick_type == "FLOATING" else self.pos["joystick"]
-                self._update_joy(tx, ty)
+            else:
+                joy_on_right = self.pos["joystick"][0] > WIDTH * 0.5
+                in_joy_zone = (tx > WIDTH * 0.48) if joy_on_right else (tx < WIDTH * 0.52)
+                if (in_joy_zone or self._btn_hit("joystick", tx, ty)) and self.joy_fid is None:
+                    self.joy_fid = fid
+                    self.fingers[fid] = "joy"
+                    self.joy_origin = (tx, ty) if self.joystick_type == "FLOATING" else self.pos["joystick"]
+                    self._update_joy(tx, ty)
 
         elif kind == "move":
             role = self.fingers.get(fid)
@@ -316,7 +336,7 @@ class TouchController:
         surface.blit(t, (cx - t.get_width() // 2, cy - t.get_height() // 2))
 
     def draw(self, surface, ship, settings, p2_ship=None):
-        if self.gamepads:
+        if self.gamepads and not self.touch_used:
             return
         if self.control_mode == "DPAD":
             for dk, dr in self._dpad_rects().items():
@@ -338,7 +358,10 @@ class TouchController:
         self._draw_circle_btn(surface, self.pos["brake"], BTN_RADII["brake"], CYAN, "BRK", "brake" in self.held_btns)
 
         if p2_ship is not None:
-            self._draw_circle_btn(surface, (WIDTH - SAFE_MARGIN_X - 75, 175), 38, MAGENTA, "P2 FIRE", "fire" in self.p2_btns)
+            self._draw_circle_btn(surface, (WIDTH - SAFE_MARGIN_X - 68, 172), 36, MAGENTA, "P2 FIRE", "fire" in self.p2_btns)
+            p2_cd = 1.0 - (p2_ship.ability_cd / max(1, p2_ship.ability_max_cd))
+            self._draw_circle_btn(surface, (WIDTH - SAFE_MARGIN_X - 155, 152), 26, YELLOW if p2_cd >= 1.0 else GRAY, "P2 SKL", False, p2_cd)
+            self._draw_circle_btn(surface, (WIDTH - SAFE_MARGIN_X - 75, 250), 26, GREEN if p2_ship.missiles > 0 else GRAY, f"M:{p2_ship.missiles}")
 
     def draw_editor(self, surface, fonts):
         for bid, pos in self.pos.items():
