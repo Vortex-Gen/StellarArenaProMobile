@@ -1,13 +1,10 @@
 import pygame
 from config import (
-    WIDTH, HEIGHT, PANEL_BG, CYAN, MAGENTA, GREEN, YELLOW,
-    ORANGE, RED, WHITE, GRAY, GOLD,
+    WIDTH, HEIGHT, PANEL_BG, CYAN, GREEN, YELLOW,
+    RED, WHITE, GRAY, GOLD,
     ACHIEVEMENTS, MANUAL_SECTIONS,
 )
 from progression import ensure_daily_missions, claim_daily_mission
-from net_lan import LanSession, LanRoomScanner, get_local_ip, TCP_GAME_PORT
-from monetization import get_ad_manager
-from storage import save_db
 from ui_menus import draw_btn, main_menu, hangar_select
 from ui_settings import settings_and_hud_screen, pause_modal
 
@@ -15,12 +12,11 @@ try:
     from campaign import CAMPAIGN_SECTORS
 except Exception:
     CAMPAIGN_SECTORS = [
-        {"title": "SECTOR 1: ORBITAL GATE", "enemy_ship": "ship_blue.png", "arena": "walls", "is_boss": False, "desc": "Patrol interceptor skirmish", "shard_reward": 120, "gem_reward": 1},
-        {"title": "SECTOR 2: ASTEROID BELT", "enemy_ship": "ship_cyan.png", "arena": "warp", "is_boss": False, "desc": "Warp-space dogfight", "shard_reward": 150, "gem_reward": 1},
-        {"title": "SECTOR 3: SOLAR FORGE", "enemy_ship": "ship_golg.png", "arena": "walls", "is_boss": False, "desc": "Heavy solar flak", "shard_reward": 180, "gem_reward": 2},
-        {"title": "SECTOR 4: NEBULA RIFT", "enemy_ship": "ship_magenta.png", "arena": "warp", "is_boss": False, "desc": "Stealth assassin ambush", "shard_reward": 220, "gem_reward": 2},
-        {"title": "SECTOR 5: TITAN BASTION", "enemy_ship": "ship_water.png", "arena": "walls", "is_boss": False, "desc": "Armored dreadnought", "shard_reward": 260, "gem_reward": 3},
-        {"title": "SECTOR 6: OMEGA CORE", "enemy_ship": "suyg-removebg-preview.png", "arena": "warp", "is_boss": True, "desc": "FINAL MOTHERSHIP BOSS", "shard_reward": 500, "gem_reward": 10},
+        {"name": "ORBITAL GATE", "enemy_ship": "ship_blue.png", "arena_mode": "walls", "boss": False, "desc": "Patrol interceptor skirmish", "reward": 120, "enemies": 1},
+        {"name": "ASTEROID BELT", "enemy_ship": "ship_cyan.png", "arena_mode": "warp", "boss": False, "desc": "Warp-space dogfight", "reward": 150, "enemies": 2},
+        {"name": "SOLAR FORGE", "enemy_ship": "ship_golg.png", "arena_mode": "walls", "boss": False, "desc": "Heavy solar flak", "reward": 180, "enemies": 2},
+        {"name": "NEBULA RIFT", "enemy_ship": "ship_magenta.png", "arena_mode": "warp", "boss": False, "desc": "Stealth assassin ambush", "reward": 220, "enemies": 3},
+        {"name": "OMEGA CORE", "enemy_ship": "suyg-removebg-preview.png", "arena_mode": "warp", "boss": True, "desc": "FINAL MOTHERSHIP BOSS", "reward": 500, "enemies": 1},
     ]
 
 
@@ -164,17 +160,20 @@ def campaign_select_screen(screen, canvas, viewport, clock, assets, db, sfx):
         for idx, (rect, sec) in enumerate(zip(cards, visible)):
             real_i = start_i + idx
             st_cnt = int(stars_map.get(str(real_i), 0))
-            is_boss = bool(sec.get("is_boss", False))
+            is_boss = bool(sec.get("boss", sec.get("is_boss", False)))
             col = RED if is_boss else (GOLD if st_cnt >= 3 else CYAN)
             pygame.draw.rect(canvas, PANEL_BG, rect, border_radius=14)
             pygame.draw.rect(canvas, col, rect, width=2, border_radius=14)
-            title = sec.get("title", f"SECTOR {real_i + 1}")
-            desc = sec.get("desc", sec.get("briefing", "Sector engagement"))
-            ar = sec.get("arena", "walls").upper()
-            rew = sec.get("shard_reward", 150)
-            canvas.blit(fonts["ui_bold"].render(title[:26], True, col), (rect.x + 18, rect.y + 18))
-            canvas.blit(fonts["small"].render(desc[:34], True, WHITE), (rect.x + 18, rect.y + 56))
-            canvas.blit(fonts["tiny"].render(f"ARENA: {ar}  |  REWARD: +{rew} SH", True, YELLOW), (rect.x + 18, rect.y + 92))
+            title = sec.get("name", sec.get("title", f"SECTOR {real_i + 1}"))
+            desc = sec.get("desc", "Sector engagement")
+            ar = sec.get("arena_mode", sec.get("arena", "walls")).upper()
+            if ar == "CAGE":
+                ar = "WALLS"
+            rew = sec.get("reward", sec.get("shard_reward", 150))
+            en_cnt = sec.get("enemies", 1)
+            canvas.blit(fonts["ui_bold"].render(f"S{real_i + 1}: {title}"[:26], True, col), (rect.x + 18, rect.y + 18))
+            canvas.blit(fonts["small"].render(desc[:35], True, WHITE), (rect.x + 18, rect.y + 56))
+            canvas.blit(fonts["tiny"].render(f"HOSTILES: {en_cnt}  |  {ar}  |  +{rew} SH", True, YELLOW), (rect.x + 18, rect.y + 92))
             canvas.blit(fonts["small"].render(f"RANK: {'*' * st_cnt}{'-' * (3 - st_cnt)}", True, GOLD), (rect.x + 18, rect.y + 124))
             draw_btn(canvas, pygame.Rect(rect.x + 24, rect.bottom - 58, rect.width - 48, 42), "DEPLOY >", fonts["ui_bold"], col)
 

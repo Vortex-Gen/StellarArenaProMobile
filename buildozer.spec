@@ -14,6 +14,7 @@ android.minapi = 24
 android.ndk = 25b
 android.accept_sdk_license = True
 android.enable_androidx = True
+android.add_src = java_src
 android.permissions = INTERNET,ACCESS_NETWORK_STATE,ACCESS_WIFI_STATE,CHANGE_WIFI_MULTICAST_STATE,VIBRATE,WAKE_LOCK
 android.gradle_dependencies = com.google.android.gms:play-services-ads:23.0.0
 android.meta_data = com.google.android.gms.ads.APPLICATION_ID=ca-app-pub-3940256099942544~3347511713

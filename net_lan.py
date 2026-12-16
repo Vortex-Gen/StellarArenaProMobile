@@ -79,6 +79,7 @@ class LanSession:
         self.conn_sock = None
         self.bcast_sock = None
         self.connected = False
+        self._tx_buf = b''
         self.peer_ip = ""
         self.error = ""
         self._rx_buf = ""
@@ -171,6 +172,7 @@ class LanSession:
 
         if not self.conn_sock:
             return
+        self._flush_tx()
         try:
             while True:
                 chunk = self.conn_sock.recv(16384)
@@ -198,16 +200,24 @@ class LanSession:
         except Exception:
             self.connected = False
 
-    def send_json(self, obj):
-        if not self.conn_sock or not self.connected:
+    def _flush_tx(self):
+        if not self.conn_sock or not self.connected or not self._tx_buf:
             return
         try:
-            raw = (json.dumps(obj, separators=(",", ":")) + "\n").encode("utf-8")
-            self.conn_sock.sendall(raw)
+            sent = self.conn_sock.send(self._tx_buf)
+            if sent > 0:
+                self._tx_buf = self._tx_buf[sent:]
         except (BlockingIOError, InterruptedError):
             pass
         except Exception:
             self.connected = False
+
+    def send_json(self, obj):
+        if not self.conn_sock or not self.connected or len(self._tx_buf) > 32768:
+            return
+        self._tx_buf += (json.dumps(obj, separators=(",", ":")) + "\n").encode("utf-8")
+        self._flush_tx()
+
 
     def send_meta(self, ship_key, skin_id="default", trail_id="default", arena_mode="walls"):
         self.send_json({"t": "meta", "d": {"ship": ship_key, "skin": skin_id, "trail": trail_id, "arena": arena_mode}})

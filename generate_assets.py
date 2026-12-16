@@ -113,7 +113,7 @@ def generate_with_pil(ships):
     icon.alpha_composite(hero, (256 - hero.width // 2, 256 - hero.height // 2))
     icon.save("assets/icon.png", "PNG")
 
-    for bg_name, seed, c1, c2 in [("assets/background.png", 101, (18, 95, 180), (95, 35, 165)), ("assets/background9.png", 202, (165, 45, 95), (25, 130, 160))]:
+    for bg_name, seed, c1, c2 in [("assets/backgrounds/background.png", 101, (18, 95, 180), (95, 35, 165)), ("assets/backgrounds/background9.png", 202, (165, 45, 95), (25, 130, 160))]:
         rng = random.Random(seed)
         bg = Image.new("RGBA", (1520, 960), (4, 7, 18, 255))
         bd = ImageDraw.Draw(bg, "RGBA")
@@ -138,7 +138,7 @@ def generate_with_pil(ships):
         pts = [(48 + math.cos(rot + (i / 14.0) * math.tau) * r, 48 + math.sin(rot + (i / 14.0) * math.tau) * r) for i, r in enumerate(radii)]
         ad.polygon(pts, fill=(92, 86, 82, 255), outline=(155, 145, 138, 255))
         frames.append(im)
-    frames[0].save("assets/astroid.gif", save_all=True, append_images=frames[1:], duration=90, loop=0, disposal=2)
+    frames[0].save("assets/gifs/astroid.gif", save_all=True, append_images=frames[1:], duration=90, loop=0, disposal=2)
 
     for idx, (fname, col) in enumerate(ships.items()):
         draw_ship(128, col, idx).save(os.path.join("assets/ships", fname), "PNG")
@@ -185,7 +185,7 @@ def generate_pure_python(ships):
                     ibuf[i:i + 4] = ship_patch[si:si + 4]
     write_rgba_png("assets/icon.png", 512, 512, ibuf)
 
-    for bg_name, seed, tint in [("assets/background.png", 101, (25, 95, 185)), ("assets/background9.png", 202, (165, 45, 110))]:
+    for bg_name, seed, tint in [("assets/backgrounds/background.png", 101, (25, 95, 185)), ("assets/backgrounds/background9.png", 202, (165, 45, 110))]:
         rng = random.Random(seed)
         w, h = 1280, 720
         bbuf = bytearray(w * h * 4)
@@ -207,7 +207,7 @@ def generate_pure_python(ships):
             d = math.hypot(x - 32, y - 32)
             if d < 24:
                 gbuf[y * 64 + x] = 2 if d > 20 else 1
-    write_simple_gif("assets/astroid.gif", 64, 64, gbuf, [(0, 0, 0), (92, 86, 82), (155, 145, 138)])
+    write_simple_gif("assets/gifs/astroid.gif", 64, 64, gbuf, [(0, 0, 0), (92, 86, 82), (155, 145, 138)])
 
     for idx, (fname, col) in enumerate(ships.items()):
         write_rgba_png(os.path.join("assets/ships", fname), 128, 128, render_ship_buf(128, col, idx))
@@ -217,6 +217,8 @@ def generate_pure_python(ships):
 def main():
     os.makedirs("assets/ships", exist_ok=True)
     os.makedirs("assets/fonts", exist_ok=True)
+    os.makedirs("assets/backgrounds", exist_ok=True)
+    os.makedirs("assets/gifs", exist_ok=True)
     ships = get_ship_map()
     try:
         generate_with_pil(ships)

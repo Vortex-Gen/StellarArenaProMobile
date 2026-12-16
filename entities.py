@@ -287,7 +287,7 @@ class ArenaHazards:
                 fx.trigger_shake(6)
             for s in ships:
                 if s.health > 0 and abs(s.y - self.flare_y) < 42:
-                    s.take_damage(0.65, fx, sfx, grant_invuln=False)
+                    s.take_damage(0.65, fx, sfx, grant_invuln=False, show_text=(self.timer % 15 == 0))
                     s.vy += (1.2 if s.y >= self.flare_y else -1.2)
                     fx.add_particles(s.x, s.y, ORANGE, 2, (1, 3), life=10)
         elif self.active_kind == "mines":
@@ -406,7 +406,7 @@ class Spaceship:
             self.health = min(self.max_hp, self.health + heal)
             fx.add_text(self.x, self.y - 26, f"+{int(heal)} VAMP", GREEN)
 
-    def take_damage(self, amount, fx, sfx, source_ship=None, grant_invuln=True, is_crit=False):
+    def take_damage(self, amount, fx, sfx, source_ship=None, grant_invuln=True, is_crit=False, show_text=True):
         if self.invuln_timer > 0 or self.health <= 0:
             return 0
         had_shield = self.shield > 0
@@ -435,7 +435,7 @@ class Spaceship:
                 source_ship.shield = min(source_ship.max_shield, source_ship.shield + 3.0 * siphon)
         if is_crit:
             fx.add_crit_text(self.x, self.y, dmg)
-        else:
+        elif show_text:
             fx.add_text(self.x, self.y - 16, f"-{int(round(dmg))}", RED if not had_shield else CYAN)
         return dmg
 

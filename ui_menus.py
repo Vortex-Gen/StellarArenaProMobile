@@ -39,7 +39,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
     modes = [
         ("ARCADE", "1P VS AI DUEL", "Tactical 1v1 against adaptive AI", CYAN),
         ("WAVE", "WAVE SURVIVAL", "Endless waves, Perks & Bosses", MAGENTA),
-        ("CAMPAIGN", "SECTOR CAMPAIGN", "6 Story Sectors & Star Ranks", GOLD),
+        ("CAMPAIGN", "SECTOR CAMPAIGN", "10 Story Sectors & Star Ranks", GOLD),
         ("LAN", "2P LAN WI-FI", "Auto-scan Wi-Fi / Hotspot duel", GREEN),
         ("LOCAL2P", "2P LOCAL DUEL", "Same-device / Keyboard 2-Player", ORANGE),
     ]
