@@ -1,7 +1,7 @@
 [app]
 title = Stellar Arena: Overdrive
 package.name = stellararena
-package.domain = com.vortexgen.stellararena
+package.domain = com.vortexgen
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,ttf,gif,ico,json
 version = 1.0.0

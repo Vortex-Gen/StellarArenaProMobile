@@ -81,12 +81,44 @@ jobs:
           path: |
             .buildozer
             ~/.buildozer
-          key: buildozer-android36-ndk28c-${{ hashFiles('buildozer.spec') }}
+          key: buildozer-android36-ndk28c-simd1-${{ hashFiles('buildozer.spec') }}
+
+      - name: Clone and Patch p4a Pygame SIMD
+        run: |
+          rm -rf /tmp/p4a
+          git clone --depth 1 -b develop https://github.com/kivy/python-for-android.git /tmp/p4a
+          python .github/patch_p4a_pygame.py
+          sed -i 's|^p4a\.branch\s*=.*|p4a.source_dir = /tmp/p4a|' buildozer.spec
+          grep -q '^p4a.source_dir = /tmp/p4a$' buildozer.spec
 
       - name: Build Debug APK
         if: github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'apk'
         run: |
           yes | buildozer -v android debug
+
+      - name: Verify Pygame Surface Symbols
+        if: github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'apk'
+        run: |
+          NM=$(find "$HOME/.buildozer" .buildozer -name llvm-nm -type f 2>/dev/null | head -n1)
+          SOS=$(find .buildozer -path "*/pygame/surface.so" -type f 2>/dev/null)
+          echo "NM=$NM"
+          test -n "$SOS"
+          if [ -z "$NM" ]; then
+            echo "[WARN] llvm-nm not found"
+            exit 0
+          fi
+          FAIL=0
+          for so in $SOS; do
+            BAD=$("$NM" -Du "$so" | grep -iE "sse2|avx2|alphablit_" || true)
+            if [ -n "$BAD" ]; then
+              echo "MISSING in $so:"
+              echo "$BAD"
+              FAIL=1
+            else
+              echo "OK: $so"
+            fi
+          done
+          test "$FAIL" -eq 0
 
       - name: Upload Debug APK Artifact
         if: github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'apk'
