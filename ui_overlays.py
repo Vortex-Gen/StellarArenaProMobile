@@ -238,7 +238,10 @@ def second_wind_revive_modal(screen, canvas, viewport, clock, assets, sfx, db):
         if clicked:
             lx, ly = clicked
             if ad_r.collidepoint(lx, ly):
-                return ad_mgr.show_rewarded(screen, canvas, viewport, clock, fonts, sfx, db, "SECOND WIND REVIVE")
+                res = ad_mgr.show_rewarded(screen, canvas, viewport, clock, fonts, sfx, db, "SECOND WIND REVIVE")
+                if getattr(ad_mgr, "last_status", "") == "QUIT":
+                    return QUIT_TOKEN
+                return res
             if skip_r.collidepoint(lx, ly):
                 sfx.play("click")
                 return False

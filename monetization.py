@@ -32,12 +32,12 @@ STORE_BUNDLES = [
     {
         "id": "starter_supply",
         "title": "STARTER SUPPLY CACHE",
-        "desc": "+250 SHARDS + 5 NOVA CORES (15m CD)",
+        "desc": "+250 STAR SHARDS (15m COOLDOWN)",
         "cost_shards": 0,
         "cost_gems": 0,
         "ad_required": False,
         "shards": 250,
-        "gems": 5,
+        "gems": 0,
         "color": GREEN,
     },
     {
@@ -105,10 +105,40 @@ def mark_free_crate_claimed(db):
     save_db(db)
 
 
+def can_claim_ad_pack(db):
+    today = time.strftime("%Y-%m-%d")
+    if db.get("ad_pack_day") != today:
+        db["ad_pack_day"] = today
+        db["ad_pack_count"] = 0
+    cnt = int(db.get("ad_pack_count", 0))
+    if cnt >= 8:
+        return False, -1
+    last_ts = float(db.get("last_ad_pack_ts", 0.0))
+    rem = int(max(0.0, 300.0 - (time.time() - last_ts)))
+    return rem == 0, rem
+
+
+def mark_ad_pack_claimed(db):
+    today = time.strftime("%Y-%m-%d")
+    if db.get("ad_pack_day") != today:
+        db["ad_pack_day"] = today
+        db["ad_pack_count"] = 0
+    db["ad_pack_count"] = int(db.get("ad_pack_count", 0)) + 1
+    db["last_ad_pack_ts"] = time.time()
+    save_db(db)
+
+
 def purchase_store_bundle(db, bundle_id):
     b = next((x for x in STORE_BUNDLES if x["id"] == bundle_id), None)
     if not b:
         return False, "INVALID BUNDLE"
+    if bundle_id == "free_ad_pack":
+        ok_ad, rem_ad = can_claim_ad_pack(db)
+        if not ok_ad:
+            if rem_ad < 0:
+                return False, "DAILY LIMIT REACHED (8/8)"
+            return False, f"READY IN {rem_ad // 60}M {rem_ad % 60:02d}S"
+        mark_ad_pack_claimed(db)
     if bundle_id == "vip_pass" and db.get("vip_pass", False):
         return False, "VIP PASS ALREADY ACTIVE"
     if bundle_id == "starter_supply":
@@ -279,7 +309,7 @@ class AdMobManager:
             self.preload_rewarded()
             wait_t0 = time.time()
             while self.initialized and self._bridge:
-                if time.time() - wait_t0 >= 3.5:
+                if time.time() - wait_t0 >= 7.5:
                     break
                 try:
                     if self._bridge.isRewardedReady():
@@ -411,10 +441,15 @@ class AdMobManager:
         guard.refresh_async()
         if not guard.is_ads_allowed():
             return
-        self.matches_since_interstitial += 1
-        if self.matches_since_interstitial < 3:
-            return
+        cnt = int(db.get("matches_since_interstitial", self.matches_since_interstitial)) + 1
+        self.matches_since_interstitial = cnt
+        db["matches_since_interstitial"] = cnt
+        if cnt < 3:
+            save_db(db)
+            return False
         self.matches_since_interstitial = 0
+        db["matches_since_interstitial"] = 0
+        save_db(db)
         if not is_android():
             return
         if not self.initialized:
@@ -440,7 +475,10 @@ class AdMobManager:
                 except Exception:
                     break
                 for ev in pygame.event.get():
-                    handle_common_event(ev, sfx, viewport)
+                    if handle_common_event(ev, sfx, viewport):
+                        resume_audio(sfx)
+                        self.preload_interstitial()
+                        return "QUIT"
                 clock.tick(15)
             resume_audio(sfx)
         self.preload_interstitial()

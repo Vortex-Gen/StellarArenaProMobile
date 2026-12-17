@@ -1,8 +1,11 @@
 package com.vortexgen.stellararena;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import androidx.annotation.NonNull;
 import com.google.ads.mediation.admob.AdMobAdapter;
 import com.google.android.gms.ads.AdError;
@@ -12,6 +15,8 @@ import com.google.android.gms.ads.LoadAdError;
 import com.google.android.gms.ads.MobileAds;
 import com.google.android.gms.ads.OnUserEarnedRewardListener;
 import com.google.android.gms.ads.RequestConfiguration;
+import com.google.android.gms.ads.initialization.InitializationStatus;
+import com.google.android.gms.ads.initialization.OnInitializationCompleteListener;
 import com.google.android.gms.ads.interstitial.InterstitialAd;
 import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback;
 import com.google.android.gms.ads.rewarded.RewardItem;
@@ -19,54 +24,68 @@ import com.google.android.gms.ads.rewarded.RewardedAd;
 import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class AdMobBridge {
     private static final String TEST_REWARDED_ID = "ca-app-pub-3940256099942544/5224354917";
     private static final String TEST_INTERSTITIAL_ID = "ca-app-pub-3940256099942544/1033173712";
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
-    private static volatile boolean initialized = false;
+    private static final AtomicBoolean initializing = new AtomicBoolean(false);
+    private static final AtomicBoolean initialized = new AtomicBoolean(false);
+    private static final AtomicBoolean loadingRewarded = new AtomicBoolean(false);
+    private static final AtomicBoolean loadingInterstitial = new AtomicBoolean(false);
+    private static final AtomicBoolean showingAd = new AtomicBoolean(false);
+
     private static volatile boolean debugBuild = false;
     private static volatile boolean nonPersonalized = false;
-    private static volatile boolean loadingRewarded = false;
-    private static volatile boolean loadingInterstitial = false;
     private static volatile RewardedAd rewardedAd = null;
     private static volatile InterstitialAd interstitialAd = null;
     private static volatile boolean rewardEarned = false;
     private static volatile boolean rewardedClosed = true;
     private static volatile boolean interstitialClosed = true;
     private static volatile String lastAdError = "";
+    private static volatile String pendingRewardedId = null;
+    private static volatile String pendingInterstitialId = null;
+
+    private static boolean isActivityAlive(Activity a) {
+        return a != null && !a.isFinishing() && !a.isDestroyed();
+    }
 
     private static AdRequest buildAdRequest() {
-        AdRequest.Builder builder = new AdRequest.Builder();
+        AdRequest.Builder b = new AdRequest.Builder();
         if (nonPersonalized) {
             Bundle extras = new Bundle();
             extras.putString("npa", "1");
-            builder.addNetworkExtrasBundle(AdMobAdapter.class, extras);
+            b.addNetworkExtrasBundle(AdMobAdapter.class, extras);
         }
-        return builder.build();
+        return b.build();
     }
 
     private static String resolveUnitId(String prodId, String testId) {
-        if (debugBuild || prodId == null || prodId.trim().isEmpty()) {
-            return testId;
-        }
-        return prodId;
+        if (debugBuild || prodId == null || prodId.trim().isEmpty()) return testId;
+        return prodId.trim();
     }
 
-    public static void setTestDevices(final String csvIds) {
+    private static void applyTestDevices(final String csvIds) {
         if (csvIds == null || csvIds.trim().isEmpty()) return;
         try {
             List<String> ids = new ArrayList<>();
             for (String part : csvIds.split(",")) {
-                String clean = part.trim();
-                if (!clean.isEmpty()) ids.add(clean);
+                String c = part.trim();
+                if (!c.isEmpty()) ids.add(c);
             }
             if (ids.isEmpty()) return;
-            RequestConfiguration cfg = new RequestConfiguration.Builder()
-                .setTestDeviceIds(ids)
-                .build();
-            MobileAds.setRequestConfiguration(cfg);
-        } catch (Exception ignored) {}
+            MobileAds.setRequestConfiguration(
+                new RequestConfiguration.Builder().setTestDeviceIds(ids).build()
+            );
+        } catch (Throwable ignored) {}
+    }
+
+    public static void setTestDevices(final String csvIds) {
+        MAIN.post(new Runnable() {
+            @Override public void run() { applyTestDevices(csvIds); }
+        });
     }
 
     public static void init(final Activity activity, final boolean npa) {
@@ -77,133 +96,176 @@ public class AdMobBridge {
         nonPersonalized = npa;
         if (activity == null) return;
         debugBuild = (activity.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
-        if (initialized) {
-            if (testCsv != null && !testCsv.trim().isEmpty()) {
-                setTestDevices(testCsv);
-            }
+        if (initialized.get() || !initializing.compareAndSet(false, true)) {
+            if (testCsv != null && !testCsv.trim().isEmpty()) setTestDevices(testCsv);
             return;
         }
-        activity.runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
+        final Context appCtx = activity.getApplicationContext();
+        MAIN.post(new Runnable() {
+            @Override public void run() {
                 try {
-                    if (testCsv != null && !testCsv.trim().isEmpty()) {
-                        setTestDevices(testCsv);
-                    }
-                    MobileAds.initialize(activity);
-                    initialized = true;
-                } catch (Exception ignored) {}
+                    applyTestDevices(testCsv);
+                    MobileAds.initialize(appCtx, new OnInitializationCompleteListener() {
+                        @Override public void onInitializationComplete(@NonNull InitializationStatus s) {
+                            initialized.set(true);
+                            initializing.set(false);
+                            String r = pendingRewardedId; pendingRewardedId = null;
+                            if (r != null) loadRewardedCtx(appCtx, r);
+                            String i = pendingInterstitialId; pendingInterstitialId = null;
+                            if (i != null) loadInterstitialCtx(appCtx, i);
+                        }
+                    });
+                } catch (Throwable t) {
+                    initializing.set(false);
+                    lastAdError = "init:" + t.getMessage();
+                }
             }
         });
     }
 
-    public static void setNonPersonalized(final boolean npa) {
-        nonPersonalized = npa;
-    }
-
+    public static void setNonPersonalized(final boolean npa) { nonPersonalized = npa; }
+    public static boolean isInitialized() { return initialized.get(); }
     public static boolean isDebugBuild() { return debugBuild; }
     public static boolean isRewardedReady() { return rewardedAd != null; }
+    public static boolean isRewardedLoading() { return loadingRewarded.get(); }
     public static boolean isRewardEarned() { return rewardEarned; }
     public static boolean isRewardedClosed() { return rewardedClosed; }
     public static boolean isInterstitialReady() { return interstitialAd != null; }
+    public static boolean isInterstitialLoading() { return loadingInterstitial.get(); }
     public static boolean isInterstitialClosed() { return interstitialClosed; }
     public static String getLastAdError() { return lastAdError; }
 
     public static void loadRewarded(final Activity activity, final String unitId) {
-        if (activity == null || rewardedAd != null || loadingRewarded) return;
-        loadingRewarded = true;
-        final String resolved = resolveUnitId(unitId, TEST_REWARDED_ID);
-        activity.runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                RewardedAd.load(activity, resolved, buildAdRequest(), new RewardedAdLoadCallback() {
-                    @Override
-                    public void onAdLoaded(@NonNull RewardedAd ad) {
-                        rewardedAd = ad;
-                        loadingRewarded = false;
-                        lastAdError = "";
-                    }
-                    @Override
-                    public void onAdFailedToLoad(@NonNull LoadAdError err) {
-                        rewardedAd = null;
-                        loadingRewarded = false;
-                        lastAdError = err.getMessage();
-                    }
-                });
+        if (activity == null) return;
+        if (!initialized.get()) {
+            debugBuild = (activity.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        }
+        loadRewardedCtx(activity.getApplicationContext(), unitId);
+    }
+
+    private static void loadRewardedCtx(final Context appCtx, final String unitId) {
+        if (appCtx == null || rewardedAd != null) return;
+        final String safeId = (unitId == null) ? "" : unitId;
+        if (!initialized.get()) {
+            pendingRewardedId = safeId;
+            if (!initialized.get()) return;
+            pendingRewardedId = null;
+        }
+        if (!loadingRewarded.compareAndSet(false, true)) return;
+        final String resolved = resolveUnitId(safeId, TEST_REWARDED_ID);
+        MAIN.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    RewardedAd.load(appCtx, resolved, buildAdRequest(), new RewardedAdLoadCallback() {
+                        @Override public void onAdLoaded(@NonNull RewardedAd ad) {
+                            rewardedAd = ad; loadingRewarded.set(false); lastAdError = "";
+                        }
+                        @Override public void onAdFailedToLoad(@NonNull LoadAdError err) {
+                            rewardedAd = null; loadingRewarded.set(false);
+                            lastAdError = "rwd_load:" + err.getCode() + ":" + err.getMessage();
+                        }
+                    });
+                } catch (Throwable t) {
+                    loadingRewarded.set(false); lastAdError = "rwd_exc:" + t.getMessage();
+                }
             }
         });
     }
 
     public static boolean showRewarded(final Activity activity) {
-        if (activity == null || rewardedAd == null) return false;
-        rewardEarned = false;
-        rewardedClosed = false;
+        if (!isActivityAlive(activity) || rewardedAd == null) return false;
+        if (!showingAd.compareAndSet(false, true)) return false;
         final RewardedAd ad = rewardedAd;
-        rewardedAd = null;
-        activity.runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
+        if (ad == null) { showingAd.set(false); return false; }
+        rewardedAd = null; rewardEarned = false; rewardedClosed = false;
+        MAIN.post(new Runnable() {
+            @Override public void run() {
+                if (!isActivityAlive(activity)) {
+                    showingAd.set(false); rewardedClosed = true; lastAdError = "rwd_show:closed"; return;
+                }
                 ad.setFullScreenContentCallback(new FullScreenContentCallback() {
-                    @Override
-                    public void onAdDismissedFullScreenContent() { rewardedClosed = true; }
-                    @Override
-                    public void onAdFailedToShowFullScreenContent(@NonNull AdError err) {
-                        rewardedClosed = true;
-                        lastAdError = err.getMessage();
+                    @Override public void onAdDismissedFullScreenContent() {
+                        showingAd.set(false); rewardedClosed = true;
+                    }
+                    @Override public void onAdFailedToShowFullScreenContent(@NonNull AdError err) {
+                        showingAd.set(false); rewardedClosed = true;
+                        lastAdError = "rwd_show:" + err.getCode() + ":" + err.getMessage();
                     }
                 });
-                ad.show(activity, new OnUserEarnedRewardListener() {
-                    @Override
-                    public void onUserEarnedReward(@NonNull RewardItem item) { rewardEarned = true; }
-                });
+                try {
+                    ad.show(activity, new OnUserEarnedRewardListener() {
+                        @Override public void onUserEarnedReward(@NonNull RewardItem item) { rewardEarned = true; }
+                    });
+                } catch (Throwable t) {
+                    showingAd.set(false); rewardedClosed = true; lastAdError = "rwd_exc:" + t.getMessage();
+                }
             }
         });
         return true;
     }
 
     public static void loadInterstitial(final Activity activity, final String unitId) {
-        if (activity == null || interstitialAd != null || loadingInterstitial) return;
-        loadingInterstitial = true;
-        final String resolved = resolveUnitId(unitId, TEST_INTERSTITIAL_ID);
-        activity.runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                InterstitialAd.load(activity, resolved, buildAdRequest(), new InterstitialAdLoadCallback() {
-                    @Override
-                    public void onAdLoaded(@NonNull InterstitialAd ad) {
-                        interstitialAd = ad;
-                        loadingInterstitial = false;
-                        lastAdError = "";
-                    }
-                    @Override
-                    public void onAdFailedToLoad(@NonNull LoadAdError err) {
-                        interstitialAd = null;
-                        loadingInterstitial = false;
-                        lastAdError = err.getMessage();
-                    }
-                });
+        if (activity == null) return;
+        if (!initialized.get()) {
+            debugBuild = (activity.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        }
+        loadInterstitialCtx(activity.getApplicationContext(), unitId);
+    }
+
+    private static void loadInterstitialCtx(final Context appCtx, final String unitId) {
+        if (appCtx == null || interstitialAd != null) return;
+        final String safeId = (unitId == null) ? "" : unitId;
+        if (!initialized.get()) {
+            pendingInterstitialId = safeId;
+            if (!initialized.get()) return;
+            pendingInterstitialId = null;
+        }
+        if (!loadingInterstitial.compareAndSet(false, true)) return;
+        final String resolved = resolveUnitId(safeId, TEST_INTERSTITIAL_ID);
+        MAIN.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    InterstitialAd.load(appCtx, resolved, buildAdRequest(), new InterstitialAdLoadCallback() {
+                        @Override public void onAdLoaded(@NonNull InterstitialAd ad) {
+                            interstitialAd = ad; loadingInterstitial.set(false); lastAdError = "";
+                        }
+                        @Override public void onAdFailedToLoad(@NonNull LoadAdError err) {
+                            interstitialAd = null; loadingInterstitial.set(false);
+                            lastAdError = "int_load:" + err.getCode() + ":" + err.getMessage();
+                        }
+                    });
+                } catch (Throwable t) {
+                    loadingInterstitial.set(false); lastAdError = "int_exc:" + t.getMessage();
+                }
             }
         });
     }
 
     public static boolean showInterstitial(final Activity activity) {
-        if (activity == null || interstitialAd == null) return false;
-        interstitialClosed = false;
+        if (!isActivityAlive(activity) || interstitialAd == null) return false;
+        if (!showingAd.compareAndSet(false, true)) return false;
         final InterstitialAd ad = interstitialAd;
-        interstitialAd = null;
-        activity.runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
+        if (ad == null) { showingAd.set(false); return false; }
+        interstitialAd = null; interstitialClosed = false;
+        MAIN.post(new Runnable() {
+            @Override public void run() {
+                if (!isActivityAlive(activity)) {
+                    showingAd.set(false); interstitialClosed = true; lastAdError = "int_show:closed"; return;
+                }
                 ad.setFullScreenContentCallback(new FullScreenContentCallback() {
-                    @Override
-                    public void onAdDismissedFullScreenContent() { interstitialClosed = true; }
-                    @Override
-                    public void onAdFailedToShowFullScreenContent(@NonNull AdError err) {
-                        interstitialClosed = true;
-                        lastAdError = err.getMessage();
+                    @Override public void onAdDismissedFullScreenContent() {
+                        showingAd.set(false); interstitialClosed = true;
+                    }
+                    @Override public void onAdFailedToShowFullScreenContent(@NonNull AdError err) {
+                        showingAd.set(false); interstitialClosed = true;
+                        lastAdError = "int_show:" + err.getCode() + ":" + err.getMessage();
                     }
                 });
-                ad.show(activity);
+                try {
+                    ad.show(activity);
+                } catch (Throwable t) {
+                    showingAd.set(false); interstitialClosed = true; lastAdError = "int_exc:" + t.getMessage();
+                }
             }
         });
         return true;

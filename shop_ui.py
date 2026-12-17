@@ -333,6 +333,8 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                             def _grant_b():
                                 purchase_store_bundle(db, payload["id"])
                             ok = ad_mgr.show_rewarded(screen, canvas, viewport, clock, fonts, sfx, db, payload["desc"], on_reward=_grant_b)
+                            if getattr(ad_mgr, "last_status", "") == "QUIT":
+                                return QUIT_TOKEN
                             status_msg = f"REWARDED: {payload['desc']}" if ok else ("AD UNAVAILABLE - CHECK NET" if getattr(ad_mgr, "last_status", "") == "UNAVAILABLE" else "AD CANCELLED")
                             status_col = GREEN if ok else GRAY
                         else:
@@ -355,6 +357,8 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                                 _, bt, bi, bc = open_supply_crate(db, "standard", free_ad=True)
                                 crate_banner = (bt, bi, bc)
                             ok = ad_mgr.show_rewarded(screen, canvas, viewport, clock, fonts, sfx, db, "FREE RECON SUPPLY CRATE", on_reward=_open_free)
+                            if getattr(ad_mgr, "last_status", "") == "QUIT":
+                                return QUIT_TOKEN
                             status_msg = "CRATE UNLOCKED!" if ok else ("AD UNAVAILABLE - CHECK NET" if getattr(ad_mgr, "last_status", "") == "UNAVAILABLE" else "AD CANCELLED")
                             status_col = GOLD if ok else GRAY
                         else:

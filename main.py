@@ -132,7 +132,8 @@ def apply_powerup_pickup(ship, pu, enemies, asteroids, bullets, fx, sfx, db, on_
         fx.add_text(ship.x, ship.y - 24, "DRONE ACTIVE", PURPLE)
     elif k == "chrono":
         for en in enemies:
-            en.chrono_timer = 300
+            if en is not ship:
+                en.chrono_timer = 300
         fx.add_text(ship.x, ship.y - 24, "CHRONO SLOW!", CYAN)
     elif k == "magnet":
         ship.magnet_timer = 420
@@ -146,7 +147,7 @@ def apply_powerup_pickup(ship, pu, enemies, asteroids, bullets, fx, sfx, db, on_
             if b["side"] != ship.side:
                 bullets.remove(b)
         for en in enemies[:]:
-            if en.health > 0:
+            if en is not ship and en.health > 0:
                 en.take_damage(75.0, fx, sfx, source_ship=ship, grant_invuln=False)
                 if en.health <= 0 and not getattr(en, "_kill_counted", False):
                     en._kill_counted = True
@@ -155,6 +156,8 @@ def apply_powerup_pickup(ship, pu, enemies, asteroids, bullets, fx, sfx, db, on_
             asteroids.remove(ast)
             if allow_meta:
                 db["asteroids_destroyed"] = db.get("asteroids_destroyed", 0) + 1
+                if db["asteroids_destroyed"] >= 25:
+                    unlock_achievement(db, "asteroid_miner", fx.add_achievement_toast)
                 advance_daily_mission(db, "asteroids", 1)
     sfx.play("powerup")
 
@@ -166,7 +169,19 @@ def spawn_wave_enemies(ships_assets, wave_num, campaign_sector=None):
         if sec.get("boss", sec.get("is_boss", False)):
             b = BossShip(ships_assets, max(5, (campaign_sector + 1) * 2))
             b.personality = pers
-            return [b]
+            res = [b]
+            extra = max(0, int(sec.get("enemies", 1)) - 1)
+            if extra > 0:
+                pool = list(ships_assets.keys())
+                for i in range(extra):
+                    sk = pool[(campaign_sector + i) % len(pool)]
+                    ey = 180 + i * 240
+                    e = Spaceship(ships_assets, ARENA_W - 260, ey, sk, "right")
+                    e.max_hp *= (1.0 + campaign_sector * 0.05)
+                    e.health = e.max_hp
+                    e.personality = pers
+                    res.append(e)
+            return res
         count = max(1, int(sec.get("enemies", 1)))
         pool = list(ships_assets.keys())
         pref = sec.get("enemy_ship")
@@ -416,6 +431,8 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                         p1.shoot_missile(missiles, enemies, fx, sfx, arena_mode)
                     if p1.drone:
                         p1.drone.update(enemies, bullets, arena_mode, sfx)
+                        if p2 is not None and getattr(p2, "drone", None) is not None and p2.health > 0:
+                            p2.drone.update([p1], bullets, arena_mode, sfx)
 
                 if mode == "LOCAL2P" and p2 and p2.health > 0:
                     c2 = settings["controls"]["p2"]
@@ -476,6 +493,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                                 sfx.play("shield")
                                 if shp is p1 and allow_meta:
                                     unlock_achievement(db, "reflect_master", fx.add_achievement_toast)
+                                break
                             else:
                                 src = p1 if b["side"] == "left" else p2
                                 shp.take_damage(b["damage"], fx, sfx, source_ship=src, grant_invuln=False, is_crit=b.get("crit", False))
@@ -609,6 +627,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                 if mode == "WAVE":
                     shards_run += SHARD_REWARDS["wave_clear"]
                     db["best_wave"] = max(db.get("best_wave", 0), wave_num)
+                    save_db(db)
                     wave_num += 1
                     touch_ctrl.reset()
                     if perk_draft_overlay(screen, canvas, viewport, clock, fonts, sfx, [me_ship]) == QUIT_TOKEN:
@@ -704,6 +723,10 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
             pygame.transform.smoothscale(crop, (WIDTH, HEIGHT), canvas)
         draw_radar_arrows(canvas, fonts, me_ship, enemies, cam_x, cam_y, WIDTH, HEIGHT, zoom)
         fx.draw_low_hp_edge(canvas, me_ship.health / max(1.0, me_ship.max_hp))
+        if opp_ship is not None and opp_ship.health <= 0 and enemies:
+            alive_opp = [en for en in enemies if en.health > 0]
+            if alive_opp:
+                opp_ship = alive_opp[0]
         draw_match_hud(canvas, fonts, me_ship, opp_ship, mode, wave_num, score, combo, sec_title, bg_name)
         draw_tutorial_banner(canvas, fonts, tut_timer)
         if mode != "LOCAL2P":

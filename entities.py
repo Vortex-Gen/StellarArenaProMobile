@@ -77,8 +77,8 @@ class AnimatedAsteroid:
         return wrapped_dist(self.x, self.y, px, py, arena_mode) < (self.radius + pr)
 
     def update(self, arena_mode):
-        self.x += self.vx
-        self.y += self.vy
+        self.x += self.vx * slow
+        self.y += self.vy * slow
         if arena_mode == "warp":
             self.x %= ARENA_W
             self.y %= ARENA_H
@@ -527,9 +527,10 @@ class Spaceship:
         self.move(thrust_power, brake, max(-1.0, min(1.0, diff / 22.0)), arena_mode, fx)
 
     def move(self, thrust, brake, turn, arena_mode, fx):
+        slow = 0.5 if self.chrono_timer > 0 else 1.0
         thrust_amt = float(thrust) if isinstance(thrust, (int, float)) else (1.0 if thrust else 0.0)
         self.thrusting = thrust_amt > 0.15
-        self.angle = (self.angle + turn * (4.5 if self.jam_timer > 0 else 6.2)) % 360
+        self.angle = (self.angle + turn * (4.5 if self.jam_timer > 0 else 6.2) * slow) % 360
         rad = math.radians(self.angle)
         if self.thrusting:
             accel = self.speed * thrust_amt * (1.28 if self.overdrive_timer > 0 else 1.0) * (0.65 if self.jam_timer > 0 else 1.0)

@@ -258,10 +258,15 @@ def open_supply_crate(db, crate_id, free_ad=False):
                 db.setdefault("unlocked_skins", []).append(s)
                 save_db(db)
                 return True, "RARE CHROMA SKIN!", SKINS_CONFIG[s]["name"], MAGENTA
-        gems_won = random.randint(18, 40)
-        db["gems"] = db.get("gems", 0) + gems_won
+        if random.random() < 0.35:
+            gems_won = random.randint(8, 18)
+            db["gems"] = db.get("gems", 0) + gems_won
+            save_db(db)
+            return True, "NOVA CORE CACHE!", f"+{gems_won} NOVA CORES", CYAN
+        shards_won = random.randint(500, 900)
+        db["shards"] = db.get("shards", 0) + shards_won
         save_db(db)
-        return True, "NOVA CORE JACKPOT!", f"+{gems_won} NOVA CORES", CYAN
+        return True, "SHARD JACKPOT!", f"+{shards_won} STAR SHARDS", GOLD
     else:
         if roll < 0.28:
             trails = [k for k in TRAILS_CONFIG if k not in db.get("unlocked_trails", [])]
