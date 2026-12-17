@@ -5,9 +5,9 @@ from paths import is_android
 from storage import save_db
 from network_guard import get_ad_guard
 
-ADMOB_APP_ID = "ca-app-pub-3940256099942544~3347511713"
-REWARDED_AD_UNIT = "ca-app-pub-3940256099942544/5224354917"
-INTERSTITIAL_AD_UNIT = "ca-app-pub-3940256099942544/1033173712"
+ADMOB_APP_ID = "ca-app-pub-7293846721000268~9196581044"
+REWARDED_AD_UNIT = "ca-app-pub-7293846721000268/4985873299"
+INTERSTITIAL_AD_UNIT = "ca-app-pub-7293846721000268/1796603171"
 
 STORE_BUNDLES = [
     {"id": "free_ad_pack", "title": "SPONSORED SUPPLY DROP", "desc": "Watch short ad for +150 Star Shards!", "cost_shards": 0, "cost_gems": 0, "ad_required": True, "shards": 150, "gems": 0, "color": CYAN},
