@@ -1,5 +1,5 @@
 CAMPAIGN_SECTORS = [
-    {
+    { "ai_diff": "EASY",
         "id": 1,
         "name": "ORBITAL PATROL",
         "desc": "Eliminate scout drones entering Sector 1.",
@@ -9,7 +9,7 @@ CAMPAIGN_SECTORS = [
         "personality": "BALANCED",
         "reward": 100,
     },
-    {
+    { "ai_diff": "EASY",
         "id": 2,
         "name": "ASTEROID BELT",
         "desc": "Tight cage dogfight inside dense debris.",
@@ -19,7 +19,7 @@ CAMPAIGN_SECTORS = [
         "personality": "RUSHER",
         "reward": 130,
     },
-    {
+    { "ai_diff": "NORMAL",
         "id": 3,
         "name": "SNIPER NEBULA",
         "desc": "Long-range interceptors stalking the void.",
@@ -29,7 +29,7 @@ CAMPAIGN_SECTORS = [
         "personality": "SNIPER",
         "reward": 160,
     },
-    {
+    { "ai_diff": "NORMAL",
         "id": 4,
         "name": "IRON BLOCKADE",
         "desc": "Break through a 4-ship armored squadron.",
@@ -39,7 +39,7 @@ CAMPAIGN_SECTORS = [
         "personality": "TANK",
         "reward": 190,
     },
-    {
+    { "ai_diff": "NORMAL",
         "id": 5,
         "name": "DREADNOUGHT CORE",
         "desc": "BOSS ALERT: Destroy Mothership MK-1!",
@@ -49,7 +49,7 @@ CAMPAIGN_SECTORS = [
         "personality": "BALANCED",
         "reward": 300,
     },
-    {
+    { "ai_diff": "HARD",
         "id": 6,
         "name": "HYPERION RIFT",
         "desc": "Fast rushers attacking from warp edges.",
@@ -59,7 +59,7 @@ CAMPAIGN_SECTORS = [
         "personality": "RUSHER",
         "reward": 220,
     },
-    {
+    { "ai_diff": "HARD",
         "id": 7,
         "name": "CRIMSON RING",
         "desc": "Elite sniper wing with heavy shields.",
@@ -69,7 +69,7 @@ CAMPAIGN_SECTORS = [
         "personality": "SNIPER",
         "reward": 250,
     },
-    {
+    { "ai_diff": "HARD",
         "id": 8,
         "name": "SWARM PROTOCOL",
         "desc": "Survive a relentless 5-fighter ambush.",
@@ -79,7 +79,7 @@ CAMPAIGN_SECTORS = [
         "personality": "RUSHER",
         "reward": 280,
     },
-    {
+    { "ai_diff": "INSANE",
         "id": 9,
         "name": "OMEGA CITADEL",
         "desc": "Heavy vanguard guarding the inner core.",
@@ -89,7 +89,7 @@ CAMPAIGN_SECTORS = [
         "personality": "TANK",
         "reward": 320,
     },
-    {
+    { "ai_diff": "INSANE",
         "id": 10,
         "name": "FINAL OVERDRIVE",
         "desc": "FINAL BOSS: Mothership + Escort Wing!",

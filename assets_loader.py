@@ -1,6 +1,7 @@
 from collections import deque
 import random
 import pygame
+from config import ARENA_W, ARENA_H
 from PIL import Image, ImageSequence
 from paths import resolve_asset
 from config import WIDTH, HEIGHT, DARK_BLUE, CYAN, MAGENTA, ORANGE, YELLOW, PURPLE, SHIP_CONFIG, SKINS_CONFIG
@@ -183,7 +184,7 @@ def _load_asteroid_frames():
 
 
 def load_all_assets():
-    bw, bh = int(WIDTH * 1.05), int(HEIGHT * 1.05)
+    bw, bh = ARENA_W, ARENA_H
     bgs = []
     for fname, label in (("background.png", "DEEP NEBULA"), ("background9.png", "COSMIC VOID")):
         surf = _load_background(fname, bw, bh)

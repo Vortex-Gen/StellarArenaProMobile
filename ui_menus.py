@@ -119,9 +119,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         clicked = None
         for ev in pygame.event.get():
             if handle_common_event(ev, sfx, viewport):
-                return QUIT_TOKEN
-            if False:
-                return "QUIT", diff_idx, arena_idx, bg_idx
+                return QUIT_TOKEN, 0, 0, 0
             if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
                 clicked = viewport.screen_to_logical(*ev.pos)
             elif ev.type == pygame.FINGERUP:
@@ -144,7 +142,8 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
                 sfx.play("click")
             elif store_rect.collidepoint(lx, ly):
                 sfx.play("click")
-                store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, next(iter(ships)), "PASS & DAILY" if can_daily else "STORE")
+                if store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, next(iter(ships)), "PASS & DAILY" if can_daily else "STORE") == QUIT_TOKEN:
+                    return QUIT_TOKEN, 0, 0, 0
             elif missions_rect.collidepoint(lx, ly):
                 sfx.play("click")
                 return "MISSIONS", diff_idx, arena_idx, bg_idx
@@ -279,6 +278,8 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
         viewport.present(screen, canvas)
         clicked = None
         for ev in pygame.event.get():
+            if handle_common_event(ev, sfx, viewport):
+                return QUIT_TOKEN
             if ev.type == pygame.QUIT or (ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE):
                 return None
             if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):

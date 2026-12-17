@@ -41,7 +41,7 @@ class Camera2D:
             cx = alive[0].x
             cy = alive[0].y
 
-        self.zoom += (tgt_z - self.zoom) * 0.12
+        self.zoom = max(self.min_zoom, min(1.0, self.zoom + (tgt_z - self.zoom) * 0.12))
         vis_w = min(self.arena_w, self.view_w / max(self.min_zoom, self.zoom))
         vis_h = min(self.arena_h, self.view_h / max(self.min_zoom, self.zoom))
         tx = max(0.0, min(self.arena_w - vis_w, cx - vis_w * 0.5))
@@ -49,14 +49,20 @@ class Camera2D:
         self.x += (tx - self.x) * 0.16
         self.y += (ty - self.y) * 0.16
         if shake > 0.0:
-            self.x = max(0.0, min(self.arena_w - vis_w, self.x + random.uniform(-shake, shake)))
-            self.y = max(0.0, min(self.arena_h - vis_h, self.y + random.uniform(-shake, shake)))
+            self.x += random.uniform(-shake, shake)
+            self.y += random.uniform(-shake, shake)
+        self.x = max(0.0, min(self.arena_w - vis_w, self.x))
+        self.y = max(0.0, min(self.arena_h - vis_h, self.y))
         return self.x, self.y, self.zoom
 
     def visible_rect(self):
         vis_w = min(self.arena_w, self.view_w / max(self.min_zoom, self.zoom))
         vis_h = min(self.arena_h, self.view_h / max(self.min_zoom, self.zoom))
-        return int(round(self.x)), int(round(self.y)), int(round(vis_w)), int(round(vis_h))
+        vw = max(1, min(int(self.arena_w), int(round(vis_w))))
+        vh = max(1, min(int(self.arena_h), int(round(vis_h))))
+        vx = max(0, min(int(self.arena_w) - vw, int(round(self.x))))
+        vy = max(0, min(int(self.arena_h) - vh, int(round(self.y))))
+        return vx, vy, vw, vh
 
 
 def draw_radar_arrows(canvas, fonts, me_ship, targets, cam_x, cam_y, view_w, view_h, zoom):

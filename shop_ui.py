@@ -231,8 +231,6 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
         for ev in pygame.event.get():
             if handle_common_event(ev, sfx, viewport):
                 return QUIT_TOKEN
-            if False:
-                return
             if ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE:
                 sfx.play("click")
                 return

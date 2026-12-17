@@ -175,12 +175,6 @@ def perk_draft_overlay(screen, canvas, viewport, clock, fonts, sfx, players):
         for ev in pygame.event.get():
             if handle_common_event(ev, sfx, viewport):
                 return QUIT_TOKEN
-            if False:
-                chosen = choices[0]
-                for p in players:
-                    if p and p.health > 0:
-                        apply_perk_to_ship(p, chosen["id"])
-                return chosen
             if ev.type == pygame.KEYDOWN and ev.key in (pygame.K_1, pygame.K_2, pygame.K_3):
                 idx = ev.key - pygame.K_1
                 chosen = choices[idx]

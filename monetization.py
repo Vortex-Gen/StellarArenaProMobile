@@ -194,6 +194,14 @@ class AdMobManager:
                         break
                 except Exception:
                     break
+                for ev in pygame.event.get():
+                    if handle_common_event(ev, sfx, viewport):
+                        resume_audio(sfx)
+                        self.preload_rewarded()
+                        self.last_status = "QUIT"
+                        return False
+                clock.tick(15)
+                continue
             elif elapsed >= duration:
                 earned = True
                 break

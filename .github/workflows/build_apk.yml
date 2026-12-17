@@ -54,7 +54,7 @@ jobs:
           path: |
             .buildozer
             ~/.buildozer
-          key: buildozer-android36-ndk27c-${{ hashFiles('buildozer.spec') }}
+          key: buildozer-android36-ndk28c-${{ hashFiles('buildozer.spec') }}
 
       - name: Build Debug APK
         if: github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'apk'

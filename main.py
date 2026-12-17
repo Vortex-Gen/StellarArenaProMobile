@@ -586,7 +586,8 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                     db["best_wave"] = max(db.get("best_wave", 0), wave_num)
                     wave_num += 1
                     touch_ctrl.reset()
-                    perk_draft_overlay(screen, canvas, viewport, clock, fonts, sfx, [me_ship])
+                    if perk_draft_overlay(screen, canvas, viewport, clock, fonts, sfx, [me_ship]) == QUIT_TOKEN:
+                        return QUIT_TOKEN, sector_idx
                     touch_ctrl.reset()
                     bullets.clear()
                     missiles.clear()
