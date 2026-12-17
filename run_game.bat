@@ -1,5 +1,5 @@
 @echo off
-title Stellar Arena: Neo-Overdrive Pro
+title Stellar Arena: Overdrive
 cd /d "%~dp0"
 python main.py
 if errorlevel 1 (

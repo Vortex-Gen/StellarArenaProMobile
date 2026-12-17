@@ -78,7 +78,7 @@ python main.py
 Building Android APK (GitHub Actions)
 Every push to main automatically triggers .github/workflows/build_apk.yml:
 1. Generates all required PNG/GIF assets via generate_assets.py.
-2. Compiles the Python codebase and java_src/ bridge using Buildozer (Android SDK 34, NDK 25b, SDL2 bootstrap).
+2. Compiles the Python codebase and java_src/ bridge using Buildozer (Android SDK 36, NDK 28c, SDL2 bootstrap).
 3. Publishes the signed debug APK under Actions -> Build Android APK -> Artifacts (StellarArenaOverdrive-APK).
 License
 Released under the MIT License.

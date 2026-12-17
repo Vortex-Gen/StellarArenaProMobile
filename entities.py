@@ -77,8 +77,8 @@ class AnimatedAsteroid:
         return wrapped_dist(self.x, self.y, px, py, arena_mode) < (self.radius + pr)
 
     def update(self, arena_mode):
-        self.x += self.vx * slow
-        self.y += self.vy * slow
+        self.x += self.vx
+        self.y += self.vy
         if arena_mode == "warp":
             self.x %= ARENA_W
             self.y %= ARENA_H
@@ -282,7 +282,7 @@ class ArenaHazards:
                 if id(s) in self.warp_lock:
                     continue
                 for src, dst, col in ((self.pos1, self.pos2, ORANGE), (self.pos2, self.pos1, CYAN)):
-                    if math.hypot(s.x - src[0], s.y - src[1]) < 32:
+                    if math.hypot(*wrapped_delta(src[0], src[1], s.x, s.y, arena_mode)) < 32:
                         s.x, s.y = float(dst[0]), float(dst[1])
                         self.warp_lock[id(s)] = 45
                         s.trail.clear()
@@ -292,7 +292,7 @@ class ArenaHazards:
         elif self.active_kind == "ion_nebula":
             nx, ny = self.pos1
             for s in ships:
-                if math.hypot(s.x - nx, s.y - ny) < 115:
+                if math.hypot(*wrapped_delta(nx, ny, s.x, s.y, arena_mode)) < 115:
                     s.shield = min(s.max_shield, s.shield + 0.35)
                     if s.ability_cd > 0:
                         s.ability_cd = max(0, s.ability_cd - 1)
@@ -311,11 +311,13 @@ class ArenaHazards:
                     m[2] -= 1
                     continue
                 for s in ships:
-                    if s.health > 0 and math.hypot(s.x - m[0], s.y - m[1]) < 62:
+                    mdx, mdy = wrapped_delta(m[0], m[1], s.x, s.y, arena_mode)
+                    md = math.hypot(mdx, mdy)
+                    if s.health > 0 and md < 62:
                         s.take_damage(20.0, fx, sfx)
-                        d = math.hypot(s.x - m[0], s.y - m[1]) or 1.0
-                        s.vx += ((s.x - m[0]) / d) * 8.5
-                        s.vy += ((s.y - m[1]) / d) * 8.5
+                        d = md or 1.0
+                        s.vx += (mdx / d) * 8.5
+                        s.vy += (mdy / d) * 8.5
                         fx.add_shockwave(m[0], m[1], RED, 95)
                         fx.add_particles(m[0], m[1], ORANGE, 22, (2, 6))
                         fx.trigger_shake(7, 2)
@@ -547,8 +549,8 @@ class Spaceship:
         if spd > max_spd and self.invuln_timer < 15:
             self.vx *= max_spd / spd
             self.vy *= max_spd / spd
-        self.x += self.vx
-        self.y += self.vy
+        self.x += self.vx * slow
+        self.y += self.vy * slow
         if arena_mode == "warp":
             wrapped = False
             if self.x < 0:

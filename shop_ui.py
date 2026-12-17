@@ -330,13 +330,19 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                 if rect.collidepoint(lx, ly):
                     if act_kind == "bundle":
                         if payload["ad_required"]:
+                            ad_res = [False, ""]
                             def _grant_b():
-                                purchase_store_bundle(db, payload["id"])
+                                ad_res[0], ad_res[1] = purchase_store_bundle(db, payload["id"])
                             ok = ad_mgr.show_rewarded(screen, canvas, viewport, clock, fonts, sfx, db, payload["desc"], on_reward=_grant_b)
                             if getattr(ad_mgr, "last_status", "") == "QUIT":
                                 return QUIT_TOKEN
-                            status_msg = f"REWARDED: {payload['desc']}" if ok else ("AD UNAVAILABLE - CHECK NET" if getattr(ad_mgr, "last_status", "") == "UNAVAILABLE" else "AD CANCELLED")
-                            status_col = GREEN if ok else GRAY
+                            if ok and ad_res[0]:
+                                status_msg, status_col = ad_res[1], GREEN
+                            elif ok and not ad_res[0]:
+                                status_msg, status_col = ad_res[1] or "CLAIM FAILED", RED
+                            else:
+                                status_msg = "AD UNAVAILABLE - CHECK NET" if getattr(ad_mgr, "last_status", "") == "UNAVAILABLE" else "AD CANCELLED"
+                                status_col = GRAY
                         else:
                             ok, msg = purchase_store_bundle(db, payload["id"])
                             status_msg, status_col = msg, GREEN if ok else RED

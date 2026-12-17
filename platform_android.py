@@ -68,6 +68,16 @@ def apply_immersive_mode():
             if decor is not None:
                 decor.setSystemUiVisibility(flags)
 
+            try:
+                BuildVersion = autoclass("android.os.Build$VERSION")
+                if int(BuildVersion.SDK_INT) >= 28:
+                    LayoutParams = autoclass("android.view.WindowManager$LayoutParams")
+                    lp = window.getAttributes()
+                    if lp is not None:
+                        lp.layoutInDisplayCutoutMode = getattr(LayoutParams, "LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES", 1)
+                        window.setAttributes(lp)
+            except Exception:
+                pass
         _run_on_ui(activity, _hide)
     except Exception:
         pass

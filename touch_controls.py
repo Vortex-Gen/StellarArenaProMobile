@@ -222,6 +222,25 @@ class TouchControls:
         active_roles = {info[2] for info in self.fingers.values()}
         auto_on = bool(self.settings.get("auto_fire", True))
 
+        btn_cache = getattr(self, "_btn_surf_cache", None)
+        if btn_cache is None:
+            btn_cache = {}
+            self._btn_surf_cache = btn_cache
+        lbl_cache = getattr(self, "_lbl_surf_cache", None)
+        if lbl_cache is None:
+            lbl_cache = {}
+            self._lbl_surf_cache = lbl_cache
+        knob_cache = getattr(self, "_knob_surf_cache", None)
+        if knob_cache is None:
+            knob_cache = {}
+            self._knob_surf_cache = knob_cache
+        if len(btn_cache) > 48:
+            btn_cache.clear()
+        if len(lbl_cache) > 96:
+            lbl_cache.clear()
+        if len(knob_cache) > 16:
+            knob_cache.clear()
+
         specs = [
             ("joy", CYAN, "THRUST"),
             ("brake", YELLOW, "BRAKE"),
@@ -232,22 +251,41 @@ class TouchControls:
             ("pause", WHITE, "II"),
         ]
 
+        fnt = fonts.get("tiny") or fonts.get("small")
+        fnt_id = id(fnt) if fnt else 0
+
         for role, col, lbl in specs:
             cx, cy, rad = lay[role]
             if role == "joy" and self._joy_origin and not edit_mode:
                 cx, cy = self._joy_origin
             r = max(16, int(rad * sc))
             pressed = (role in active_roles) or (edit_mode and self._drag_role == role)
-            surf = pygame.Surface((r * 2 + 8, r * 2 + 8), pygame.SRCALPHA)
-            center = (r + 4, r + 4)
-            fill_a = min(230, alpha // 2 + (55 if pressed else 0))
-            pygame.draw.circle(surf, (col[0], col[1], col[2], fill_a), center, r)
-            pygame.draw.circle(surf, (col[0], col[1], col[2], min(255, alpha + 35)), center, r, 3 if pressed else 2)
+            bkey = (role, r, col, alpha, pressed)
+            surf = btn_cache.get(bkey)
+            if surf is None:
+                surf = pygame.Surface((r * 2 + 8, r * 2 + 8), pygame.SRCALPHA)
+                center = (r + 4, r + 4)
+                fill_a = min(230, alpha // 2 + (55 if pressed else 0))
+                pygame.draw.circle(surf, (col[0], col[1], col[2], fill_a), center, r)
+                pygame.draw.circle(surf, (col[0], col[1], col[2], min(255, alpha + 35)), center, r, 3 if pressed else 2)
+                btn_cache[bkey] = surf
+
+            ox, oy = int(cx - r - 4), int(cy - r - 4)
+            canvas.blit(surf, (ox, oy))
+            center_x = ox + r + 4
+            center_y = oy + r + 4
 
             if role == "joy":
-                kx = int(center[0] + self.joy_vec[0] * (r * 0.62))
-                ky = int(center[1] + self.joy_vec[1] * (r * 0.62))
-                pygame.draw.circle(surf, (0, 240, 255, min(255, alpha + 40)), (kx, ky), max(12, int(r * 0.36)))
+                kr = max(12, int(r * 0.36))
+                kkey = (kr, alpha)
+                ksurf = knob_cache.get(kkey)
+                if ksurf is None:
+                    ksurf = pygame.Surface((kr * 2 + 2, kr * 2 + 2), pygame.SRCALPHA)
+                    pygame.draw.circle(ksurf, (0, 240, 255, min(255, alpha + 40)), (kr + 1, kr + 1), kr)
+                    knob_cache[kkey] = ksurf
+                kx = int(center_x + self.joy_vec[0] * (r * 0.62))
+                ky = int(center_y + self.joy_vec[1] * (r * 0.62))
+                canvas.blit(ksurf, (kx - kr - 1, ky - kr - 1))
 
             sub = lbl
             if ship is not None and not edit_mode:
@@ -256,8 +294,10 @@ class TouchControls:
                 elif role == "missile":
                     sub = f"MSL {getattr(ship, 'missiles', 0)}"
 
-            fnt = fonts.get("tiny") or fonts.get("small")
             if fnt:
-                ts = fnt.render(sub, True, WHITE)
-                surf.blit(ts, (center[0] - ts.get_width() // 2, center[1] - ts.get_height() // 2))
-            canvas.blit(surf, (int(cx - r - 4), int(cy - r - 4)))
+                tkey = (sub, fnt_id)
+                ts = lbl_cache.get(tkey)
+                if ts is None:
+                    ts = fnt.render(sub, True, WHITE)
+                    lbl_cache[tkey] = ts
+                canvas.blit(ts, (center_x - ts.get_width() // 2, center_y - ts.get_height() // 2))

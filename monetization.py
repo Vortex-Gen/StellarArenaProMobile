@@ -362,7 +362,7 @@ class AdMobManager:
             if used_native:
                 try:
                     done = self._bridge.isRewardedClosed()
-                    if done or elapsed > 60.0:
+                    if done or elapsed > 120.0:
                         earned = bool(self._bridge.isRewardEarned())
                         break
                 except Exception:

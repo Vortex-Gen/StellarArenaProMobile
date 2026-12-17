@@ -73,6 +73,8 @@ jobs:
       - name: Syntax Check and Verify Assets
         run: |
           python -m py_compile *.py
+          pip install --quiet ruff
+          ruff check --select F821 *.py
           python generate_assets.py
           python - << 'PY'
           import ast, os, sys
@@ -149,6 +151,34 @@ jobs:
             fi
           done
           test "$FAIL" -eq 0
+
+      - name: Check 16 KB ELF page-size alignment
+        run: |
+          python3 - << 'PYEOF'
+          import glob, re, shutil, subprocess, zipfile
+          readelf = shutil.which('readelf') or shutil.which('llvm-readelf')
+          pkgs = glob.glob('bin/*.aab') + glob.glob('bin/*.apk')
+          if not readelf or not pkgs:
+              print('Skipping alignment check:', readelf, pkgs)
+          else:
+              for pkg in pkgs:
+                  bad = []
+                  with zipfile.ZipFile(pkg) as zf:
+                      for name in zf.namelist():
+                          if name.endswith('.so') and 'arm64-v8a' in name:
+                              out = '/tmp/_chk.so'
+                              with open(out, 'wb') as f:
+                                  f.write(zf.read(name))
+                              txt = subprocess.check_output([readelf, '-lW', out], text=True, errors='ignore')
+                              for ln in txt.splitlines():
+                                  if ln.lstrip().startswith('LOAD'):
+                                      tok = ln.split()[-1]
+                                      if re.fullmatch(r'0x[0-9a-fA-F]+', tok) and int(tok, 16) < 0x4000:
+                                          bad.append((name, tok))
+                  print(f'[16KB CHECK] {pkg}: {len(bad)} non-16KB arm64 LOAD segment(s)')
+                  for n, a in bad[:20]:
+                      print('  WARN:', n, 'align=', a)
+          PYEOF
 
       - name: Upload Debug APK Artifact
         if: github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'apk'

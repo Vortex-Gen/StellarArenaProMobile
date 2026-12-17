@@ -51,10 +51,19 @@ def _get_arena_bg(bg_surf, target_size):
     return cropped
 
 
-def handle_ship_pair_collision(s1, s2, fx, sfx):
+def handle_ship_pair_collision(s1, s2, fx, sfx, arena_mode="box"):
     if not s1 or not s2 or s1.health <= 0 or s2.health <= 0:
         return
     dx, dy = s2.x - s1.x, s2.y - s1.y
+    if arena_mode == "warp":
+        if dx > ARENA_W * 0.5:
+            dx -= ARENA_W
+        elif dx < -ARENA_W * 0.5:
+            dx += ARENA_W
+        if dy > ARENA_H * 0.5:
+            dy -= ARENA_H
+        elif dy < -ARENA_H * 0.5:
+            dy += ARENA_H
     dist = math.hypot(dx, dy)
     min_d = s1.radius + s2.radius
     if 0 < dist < min_d:
@@ -64,6 +73,9 @@ def handle_ship_pair_collision(s1, s2, fx, sfx):
         s1.y -= ny * ov
         s2.x += nx * ov
         s2.y += ny * ov
+        if arena_mode == "warp":
+            s1.x %= ARENA_W; s1.y %= ARENA_H
+            s2.x %= ARENA_W; s2.y %= ARENA_H
         vel_along = (s2.vx - s1.vx) * nx + (s2.vy - s1.vy) * ny
         if vel_along < 0:
             imp = -vel_along * 0.85
@@ -132,7 +144,7 @@ def apply_powerup_pickup(ship, pu, enemies, asteroids, bullets, fx, sfx, db, on_
         fx.add_text(ship.x, ship.y - 24, "DRONE ACTIVE", PURPLE)
     elif k == "chrono":
         for en in enemies:
-            if en is not ship:
+            if en is not ship and getattr(en, "side", None) != getattr(ship, "side", object()):
                 en.chrono_timer = 300
         fx.add_text(ship.x, ship.y - 24, "CHRONO SLOW!", CYAN)
     elif k == "magnet":
@@ -147,7 +159,7 @@ def apply_powerup_pickup(ship, pu, enemies, asteroids, bullets, fx, sfx, db, on_
             if b["side"] != ship.side:
                 bullets.remove(b)
         for en in enemies[:]:
-            if en is not ship and en.health > 0:
+            if en is not ship and getattr(en, "side", None) != getattr(ship, "side", object()) and en.health > 0:
                 en.take_damage(75.0, fx, sfx, source_ship=ship, grant_invuln=False)
                 if en.health <= 0 and not getattr(en, "_kill_counted", False):
                     en._kill_counted = True
@@ -156,7 +168,7 @@ def apply_powerup_pickup(ship, pu, enemies, asteroids, bullets, fx, sfx, db, on_
             asteroids.remove(ast)
             if allow_meta:
                 db["asteroids_destroyed"] = db.get("asteroids_destroyed", 0) + 1
-                if db["asteroids_destroyed"] >= 25:
+                if db["asteroids_destroyed"] >= 10:
                     unlock_achievement(db, "asteroid_miner", fx.add_achievement_toast)
                 advance_daily_mission(db, "asteroids", 1)
     sfx.play("powerup")
@@ -406,6 +418,16 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                             shp.health, shp.shield = sd["hp"], sd["sh"]
                             shp.overdrive_timer = sd.get("od", 0)
                             shp.reflect_timer = sd.get("rf", 0)
+                            if "msl" in sd:
+                                shp.missiles = sd["msl"]
+                            if "acd" in sd:
+                                shp.ability_cd = sd["acd"]
+                            if "thr" in sd:
+                                shp.thrusting = sd["thr"]
+                            if "inv" in sd:
+                                shp.invuln_timer = sd["inv"]
+                            if "hf" in sd and hasattr(shp, "hit_flash"):
+                                shp.hit_flash = sd["hf"]
                     bullets = st.get("b", [])
                     lan_ast_snap = st.get("ast", [])
                     lan_msl_snap = st.get("msl", [])
@@ -431,8 +453,8 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                         p1.shoot_missile(missiles, enemies, fx, sfx, arena_mode)
                     if p1.drone:
                         p1.drone.update(enemies, bullets, arena_mode, sfx)
-                        if p2 is not None and getattr(p2, "drone", None) is not None and p2.health > 0:
-                            p2.drone.update([p1], bullets, arena_mode, sfx)
+                if p2 is not None and p2.health > 0 and getattr(p2, 'drone', None) is not None:
+                    p2.drone.update([p1], bullets, arena_mode, sfx)
 
                 if mode == "LOCAL2P" and p2 and p2.health > 0:
                     c2 = settings["controls"]["p2"]
@@ -467,7 +489,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                 all_ships = [p1] + [e for e in enemies if e and e.health > 0]
                 for i in range(len(all_ships)):
                     for j in range(i + 1, len(all_ships)):
-                        handle_ship_pair_collision(all_ships[i], all_ships[j], fx, sfx)
+                        handle_ship_pair_collision(all_ships[i], all_ships[j], fx, sfx, arena_mode)
 
                 if settings.get("arena_events", True) and mode != "LAN":
                     hazards.update(all_ships, bullets, missiles, arena_mode, fx, sfx)
@@ -581,8 +603,8 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
 
                 if is_lan_host:
                     lan_sess.send_state({
-                        "p1": {"x": p1.x, "y": p1.y, "a": p1.angle, "hp": p1.health, "sh": p1.shield, "od": p1.overdrive_timer, "rf": p1.reflect_timer},
-                        "p2": {"x": p2.x, "y": p2.y, "a": p2.angle, "hp": p2.health, "sh": p2.shield, "od": p2.overdrive_timer, "rf": p2.reflect_timer} if p2 else None,
+                        "p1": {"x": p1.x, "y": p1.y, "a": p1.angle, "hp": p1.health, "sh": p1.shield, "od": p1.overdrive_timer, "rf": p1.reflect_timer, "msl": p1.missiles, "acd": p1.ability_cd, "thr": p1.thrusting, "inv": p1.invuln_timer, "hf": getattr(p1, "hit_flash", 0)},
+                        "p2": {"x": p2.x, "y": p2.y, "a": p2.angle, "hp": p2.health, "sh": p2.shield, "od": p2.overdrive_timer, "rf": p2.reflect_timer, "msl": p2.missiles, "acd": p2.ability_cd, "thr": p2.thrusting, "inv": p2.invuln_timer, "hf": getattr(p2, "hit_flash", 0)} if p2 else None,
                         "b": [{"x": round(b["x"], 1), "y": round(b["y"], 1), "radius": b["radius"], "color": list(b["color"])} for b in bullets[:40]],
                         "ast": [{"x": round(a.x, 1), "y": round(a.y, 1), "r": int(a.radius)} for a in asteroids[:8]],
                         "msl": [{"x": round(m.x, 1), "y": round(m.y, 1)} for m in missiles[:10]],
@@ -603,7 +625,10 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                 if mode in ("WAVE", "CAMPAIGN") and not revive_used:
                     revive_used = True
                     touch_ctrl.reset()
-                    if second_wind_revive_modal(screen, canvas, viewport, clock, assets, sfx, db):
+                    rev_res = second_wind_revive_modal(screen, canvas, viewport, clock, assets, sfx, db)
+                    if rev_res == QUIT_TOKEN:
+                        return QUIT_TOKEN, sector_idx
+                    if rev_res:
                         me_ship.health, me_ship.shield, me_ship.invuln_timer = me_ship.max_hp * 0.75, me_ship.max_shield, 150
                         fx.add_shockwave(me_ship.x, me_ship.y, GOLD, 220)
                         touch_ctrl.reset()
