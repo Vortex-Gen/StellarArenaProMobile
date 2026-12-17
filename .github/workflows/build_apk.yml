@@ -1,4 +1,4 @@
-name: Build Android App
+name: Build Android APK and AAB
 
 on:
   push:
@@ -6,13 +6,14 @@ on:
   workflow_dispatch:
     inputs:
       build_type:
-        description: Build debug APK or signed release AAB
+        description: Select artifact to build
         required: true
-        default: debug
+        default: both
         type: choice
         options:
-          - debug
-          - release
+          - both
+          - apk
+          - aab
 
 jobs:
   build:
@@ -56,32 +57,67 @@ jobs:
           key: buildozer-android36-ndk27c-${{ hashFiles('buildozer.spec') }}
 
       - name: Build Debug APK
-        if: github.event_name == 'push' || inputs.build_type == 'debug'
+        if: github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'apk'
         run: |
           yes | buildozer -v android debug
 
-      - name: Build Signed Release AAB
-        if: github.event_name == 'workflow_dispatch' && inputs.build_type == 'release'
+      - name: Upload Debug APK Artifact
+        if: github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'apk'
+        uses: actions/upload-artifact@v4
+        with:
+          name: StellarArenaOverdrive-Debug-APK
+          path: bin/*debug*.apk
+
+      - name: Build Release AAB
+        if: github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'aab'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          P4A_RELEASE_KEYSTORE: /tmp/release.keystore
-          P4A_RELEASE_KEYSTORE_PASSWD: ${{ secrets.KEYSTORE_PASSWORD }}
-          P4A_RELEASE_KEYALIAS: ${{ secrets.KEY_ALIAS }}
-          P4A_RELEASE_KEYALIAS_PASSWD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 --decode > /tmp/release.keystore
+          sed -i 's/^android\.release_artifact\s*=.*/android.release_artifact = aab/' buildozer.spec
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > /tmp/release.keystore
+            export P4A_RELEASE_KEYSTORE=/tmp/release.keystore
+            export P4A_RELEASE_KEYSTORE_PASSWD="$KEYSTORE_PASSWORD"
+            export P4A_RELEASE_KEYALIAS="$KEY_ALIAS"
+            export P4A_RELEASE_KEYALIAS_PASSWD="$KEY_PASSWORD"
+            echo "SIGN_MODE=signed" >> "$GITHUB_ENV"
+          else
+            echo "Signing secrets missing; building unsigned AAB"
+            echo "SIGN_MODE=unsigned" >> "$GITHUB_ENV"
+          fi
           yes | buildozer -v android release
 
-      - name: Upload Debug APK Artifact
-        if: github.event_name == 'push' || inputs.build_type == 'debug'
-        uses: actions/upload-artifact@v4
-        with:
-          name: StellarArenaOverdrive-APK
-          path: bin/*.apk
-
       - name: Upload Release AAB Artifact
-        if: github.event_name == 'workflow_dispatch' && inputs.build_type == 'release'
+        if: github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'aab'
         uses: actions/upload-artifact@v4
         with:
-          name: StellarArenaOverdrive-AAB
+          name: StellarArenaOverdrive-AAB-${{ env.SIGN_MODE }}
           path: bin/*.aab
+
+      - name: Build Signed Release APK
+        if: (github.event_name == 'push' || inputs.build_type == 'both') && env.SIGN_MODE == 'signed'
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          sed -i 's/^android\.release_artifact\s*=.*/android.release_artifact = apk/' buildozer.spec
+          export P4A_RELEASE_KEYSTORE=/tmp/release.keystore
+          export P4A_RELEASE_KEYSTORE_PASSWD="$KEYSTORE_PASSWORD"
+          export P4A_RELEASE_KEYALIAS="$KEY_ALIAS"
+          export P4A_RELEASE_KEYALIAS_PASSWD="$KEY_PASSWORD"
+          yes | buildozer -v android release
+
+      - name: Upload Signed Release APK Artifact
+        if: (github.event_name == 'push' || inputs.build_type == 'both') && env.SIGN_MODE == 'signed'
+        uses: actions/upload-artifact@v4
+        with:
+          name: StellarArenaOverdrive-Release-APK
+          path: bin/*release*.apk
+
+      - name: Cleanup Keystore
+        if: always()
+        run: rm -f /tmp/release.keystore
