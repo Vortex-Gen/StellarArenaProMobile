@@ -5,10 +5,10 @@ from config import (
     GREEN, MAGENTA, WHITE, RED,
 )
 from paths import is_android
-from storage import save_db
+from storage import save_db, load_settings
 from network_guard import get_ad_guard
 from lifecycle import (
-    handle_common_event, pause_audio,
+    handle_common_event, is_back_event, pause_audio,
     resume_audio, register_foreground_hook,
 )
 
@@ -65,6 +65,26 @@ STORE_BUNDLES = [
 ]
 
 
+def _fit_surf(text, font, color, max_w, alt_font=None):
+    surf = font.render(text, True, color)
+    if max_w > 0 and surf.get_width() > max_w:
+        if alt_font is not None:
+            surf = alt_font.render(text, True, color)
+        if surf.get_width() > max_w:
+            sc = max_w / float(surf.get_width())
+            nh = max(10, int(round(surf.get_height() * sc)))
+            surf = pygame.transform.smoothscale(surf, (max(1, int(max_w)), nh))
+    return surf
+
+
+def _dim_copy(canvas, alpha=212):
+    snap = canvas.copy()
+    dim = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+    dim.fill((4, 6, 14, alpha))
+    snap.blit(dim, (0, 0))
+    return snap
+
+
 def _click_pos(ev, viewport):
     is_m = ev.type == pygame.MOUSEBUTTONUP and ev.button == 1
     if is_m and not getattr(ev, "touch", False):
@@ -95,7 +115,7 @@ def purchase_store_bundle(db, bundle_id):
         last_s = float(db.get("last_starter_ts", 0.0))
         rem = int(max(0.0, 900.0 - (time.time() - last_s)))
         if rem > 0:
-            return False, f"READY IN {rem // 60}M {rem % 60}S"
+            return False, f"READY IN {rem // 60}M {rem % 60:02d}S"
         db["last_starter_ts"] = time.time()
     if b["cost_shards"] > 0 and db.get("shards", 0) < b["cost_shards"]:
         return False, "NOT ENOUGH STAR SHARDS"
@@ -117,6 +137,15 @@ class AdMobManager:
         self._bridge = None
         self._activity = None
         self._fg_registered = False
+        self._dim_surf = None
+
+    def _get_npa(self, settings=None):
+        if settings is None:
+            try:
+                settings = load_settings()
+            except Exception:
+                settings = {}
+        return settings.get("ad_consent") == "non_personalized"
 
     def _on_foreground(self):
         guard = get_ad_guard()
@@ -131,8 +160,7 @@ class AdMobManager:
         if not self._fg_registered:
             register_foreground_hook(self._on_foreground)
             self._fg_registered = True
-        consent = settings.get("ad_consent") if settings else ""
-        npa = consent == "non_personalized"
+        npa = self._get_npa(settings)
         if self.initialized:
             if self._bridge:
                 try:
@@ -148,9 +176,7 @@ class AdMobManager:
             self._activity = py_act.mActivity
             bridge_cls = "com.vortexgen.stellararena.AdMobBridge"
             self._bridge = autoclass(bridge_cls)
-            self._bridge.init(
-                self._activity, npa, ADMOB_TEST_DEVICE_IDS
-            )
+            self._bridge.init(self._activity, npa, ADMOB_TEST_DEVICE_IDS)
             self.initialized = True
             if guard.is_ads_allowed():
                 self.preload_rewarded()
@@ -160,7 +186,7 @@ class AdMobManager:
 
     def apply_consent(self, settings):
         if self._bridge:
-            npa = settings.get("ad_consent") == "non_personalized"
+            npa = self._get_npa(settings)
             try:
                 self._bridge.setNonPersonalized(npa)
             except Exception:
@@ -171,9 +197,7 @@ class AdMobManager:
             return
         if self.initialized and self._bridge:
             try:
-                self._bridge.loadRewarded(
-                    self._activity, REWARDED_AD_UNIT
-                )
+                self._bridge.loadRewarded(self._activity, REWARDED_AD_UNIT)
             except Exception:
                 pass
 
@@ -182,56 +206,53 @@ class AdMobManager:
             return
         if self.initialized and self._bridge:
             try:
-                self._bridge.loadInterstitial(
-                    self._activity, INTERSTITIAL_AD_UNIT
-                )
+                self._bridge.loadInterstitial(self._activity, INTERSTITIAL_AD_UNIT)
             except Exception:
                 pass
 
     def _draw_ad_dialog(
         self, canvas, fonts, snapshot,
         title, desc, sub, btn_txt, btn_col,
+        pre_dimmed=False,
     ):
         canvas.blit(snapshot, (0, 0))
-        dim = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-        dim.fill((4, 6, 14, 212))
-        canvas.blit(dim, (0, 0))
-        box = pygame.Rect(
-            WIDTH // 2 - 280, HEIGHT // 2 - 140, 560, 290
-        )
+        if not pre_dimmed:
+            if self._dim_surf is None:
+                self._dim_surf = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+                self._dim_surf.fill((4, 6, 14, 212))
+            canvas.blit(self._dim_surf, (0, 0))
+        box = pygame.Rect(WIDTH // 2 - 280, HEIGHT // 2 - 140, 560, 290)
         pygame.draw.rect(canvas, PANEL_BG, box, border_radius=16)
         pygame.draw.rect(canvas, GOLD, box, width=2, border_radius=16)
-        t1 = fonts["h2"].render(title, True, GOLD)
-        t2 = fonts["hud"].render(desc, True, CYAN)
-        t3 = fonts["small"].render(sub, True, WHITE)
+        t1 = _fit_surf(title, fonts["h2"], GOLD, box.width - 40, fonts["ui_bold"])
+        t2 = _fit_surf(desc, fonts["hud"], CYAN, box.width - 40, fonts["small"])
+        t3 = _fit_surf(sub, fonts["small"], WHITE, box.width - 40, fonts["tiny"])
         cx = box.centerx
         canvas.blit(t1, (cx - t1.get_width() // 2, box.y + 30))
         canvas.blit(t2, (cx - t2.get_width() // 2, box.y + 82))
         canvas.blit(t3, (cx - t3.get_width() // 2, box.y + 132))
         br = pygame.Rect(WIDTH // 2 - 120, HEIGHT // 2 + 92, 240, 44)
         pygame.draw.rect(canvas, (22, 24, 34), br, border_radius=8)
-        pygame.draw.rect(
-            canvas, btn_col, br, width=2, border_radius=8
-        )
-        bt = fonts["small"].render(btn_txt, True, btn_col)
-        bx = br.centerx - bt.get_width() // 2
-        by = br.centery - bt.get_height() // 2
-        canvas.blit(bt, (bx, by))
+        pygame.draw.rect(canvas, btn_col, br, width=2, border_radius=8)
+        bt = _fit_surf(btn_txt, fonts["small"], btn_col, br.width - 16)
+        canvas.blit(bt, (br.centerx - bt.get_width() // 2, br.centery - bt.get_height() // 2))
         return br
 
     def _wait_notice(
         self, screen, canvas, viewport, clock,
         fonts, sfx, snapshot, title, desc, sub,
+        pre_dimmed=False,
     ):
         t0 = time.time()
         while time.time() - t0 < 6.0:
             br = self._draw_ad_dialog(
-                canvas, fonts, snapshot, title, desc, sub, "OK", CYAN
+                canvas, fonts, snapshot, title, desc, sub, "OK", CYAN,
+                pre_dimmed=pre_dimmed,
             )
             viewport.present(screen, canvas)
             clicked = None
             for ev in pygame.event.get():
-                if handle_common_event(ev, sfx, viewport):
+                if handle_common_event(ev, sfx, viewport) or is_back_event(ev):
                     return
                 pos = _click_pos(ev, viewport)
                 if pos:
@@ -244,7 +265,7 @@ class AdMobManager:
         self, screen, canvas, viewport, clock, fonts,
         sfx, db, reward_desc, on_reward=None,
     ):
-        snapshot = canvas.copy()
+        dim_snap = _dim_copy(canvas, 212)
         guard = get_ad_guard()
         guard.wait_settled(1.8)
         home_bypass = guard.is_home_bypass()
@@ -268,9 +289,10 @@ class AdMobManager:
                 except Exception:
                     break
                 br = self._draw_ad_dialog(
-                    canvas, fonts, snapshot,
+                    canvas, fonts, dim_snap,
                     "LOADING SPONSORED AD", reward_desc,
                     "PLEASE WAIT...", "CANCEL", RED,
+                    pre_dimmed=True,
                 )
                 viewport.present(screen, canvas)
                 clicked = None
@@ -278,6 +300,10 @@ class AdMobManager:
                     if handle_common_event(ev, sfx, viewport):
                         resume_audio(sfx)
                         self.last_status = "QUIT"
+                        return False
+                    if is_back_event(ev):
+                        resume_audio(sfx)
+                        self.last_status = "CANCELLED"
                         return False
                     pos = _click_pos(ev, viewport)
                     if pos:
@@ -292,8 +318,9 @@ class AdMobManager:
                 self.last_status = "UNAVAILABLE"
                 self._wait_notice(
                     screen, canvas, viewport, clock, fonts, sfx,
-                    snapshot, "AD UNAVAILABLE", reward_desc,
+                    dim_snap, "AD UNAVAILABLE", reward_desc,
                     "NO AD LOADED. CHECK INTERNET & RETRY.",
+                    pre_dimmed=True,
                 )
                 resume_audio(sfx)
                 return False
@@ -329,8 +356,9 @@ class AdMobManager:
                 title = "SPONSORED TRANSMISSION"
                 msg = f"DESKTOP AD PREVIEW: {rem}S..."
             br = self._draw_ad_dialog(
-                canvas, fonts, snapshot, title,
+                canvas, fonts, dim_snap, title,
                 reward_desc, msg, "CANCEL", RED,
+                pre_dimmed=True,
             )
             viewport.present(screen, canvas)
             clicked = None
@@ -340,6 +368,12 @@ class AdMobManager:
                     if not home_bypass:
                         self.preload_rewarded()
                     self.last_status = "QUIT"
+                    return False
+                if is_back_event(ev):
+                    resume_audio(sfx)
+                    if not home_bypass:
+                        self.preload_rewarded()
+                    self.last_status = "CANCELLED"
                     return False
                 pos = _click_pos(ev, viewport)
                 if pos:
@@ -361,7 +395,8 @@ class AdMobManager:
             if on_reward:
                 on_reward()
             save_db(db)
-            sfx.play("achievement")
+            if sfx:
+                sfx.play("achievement")
             self.last_status = "REWARDED"
             return True
         self.last_status = "CANCELLED"

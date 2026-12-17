@@ -1,14 +1,40 @@
 import time
 import pygame
+from assets_loader import draw_screen_bg
 from config import WIDTH, HEIGHT, PANEL_BG, CYAN, GREEN, YELLOW, GOLD, ORANGE, RED, WHITE, GRAY
+from lifecycle import handle_common_event, is_back_event, QUIT_TOKEN
 from monetization import get_ad_manager
-from ui_menus import draw_btn
 from net_lan import LanSession
-from lifecycle import handle_common_event, QUIT_TOKEN
+from storage import load_settings
+from ui_menus import draw_btn
 
 
-def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, arena_mode):
+def _resolve_bg_idx(settings=None, bg_idx=None):
+    if bg_idx is not None:
+        return int(bg_idx)
+    if settings is not None:
+        return int(settings.get("bg_idx", 0))
+    try:
+        return int(load_settings().get("bg_idx", 0))
+    except Exception:
+        return 0
+
+
+def _fit_surf(text, font, color, max_w, alt_font=None):
+    surf = font.render(text, True, color)
+    if max_w > 0 and surf.get_width() > max_w:
+        if alt_font is not None:
+            surf = alt_font.render(text, True, color)
+        if surf.get_width() > max_w:
+            sc = max_w / float(surf.get_width())
+            nh = max(10, int(round(surf.get_height() * sc)))
+            surf = pygame.transform.smoothscale(surf, (max(1, int(max_w)), nh))
+    return surf
+
+
+def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, arena_mode, settings=None, bg_idx=None):
     fonts = assets["fonts"]
+    use_bg = _resolve_bg_idx(settings, bg_idx)
     sess = LanSession()
     sess.start_discovery()
     ip_str = "192.168.43.1"
@@ -54,18 +80,18 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
                 eff_ar = pm.get("arena", arena_mode) if role == "client" else arena_mode
                 return sess, role or "host", pm.get("ship", p1_ship), eff_ar, pm
 
-        canvas.fill((6, 10, 22))
+        draw_screen_bg(canvas, assets, use_bg, dim_alpha=125)
         draw_btn(canvas, back_r, "< BACK", fonts["ui_bold"], GRAY)
-        hdr = fonts["h1"].render("2P WI-FI / LAN LOBBY", True, CYAN)
-        canvas.blit(hdr, (WIDTH // 2 - hdr.get_width() // 2, 22))
-        sub = fonts["small"].render(f"YOUR IP: {sess.local_ip}   |   {status}", True, YELLOW)
-        canvas.blit(sub, (WIDTH // 2 - sub.get_width() // 2, 82))
+        hdr = _fit_surf("2P WI-FI / LAN LOBBY", fonts["h1"], CYAN, WIDTH - 420, fonts["h2"])
+        canvas.blit(hdr, (WIDTH // 2 - hdr.get_width() // 2, 46 - hdr.get_height() // 2))
+        sub = _fit_surf(f"YOUR IP: {sess.local_ip}   |   {status}", fonts["hud"], YELLOW, WIDTH - 80, fonts["small"])
+        canvas.blit(sub, (WIDTH // 2 - sub.get_width() // 2, 86))
 
         draw_btn(canvas, host_r, "CREATE ROOM (AUTO-BROADCAST)", fonts["ui_bold"], GREEN)
         ip_box = pygame.Rect(70, 226, 490, 54)
         pygame.draw.rect(canvas, PANEL_BG, ip_box, border_radius=10)
         pygame.draw.rect(canvas, CYAN, ip_box, width=2, border_radius=10)
-        it = fonts["h2"].render(ip_str or "_", True, WHITE)
+        it = _fit_surf(ip_str or "_", fonts["hud"], WHITE, ip_box.width - 28)
         canvas.blit(it, (ip_box.centerx - it.get_width() // 2, ip_box.centery - it.get_height() // 2))
         draw_btn(canvas, join_r, "CONNECTING..." if connecting else "JOIN HOST IP >", fonts["ui_bold"], ORANGE if connecting else CYAN)
 
@@ -75,13 +101,13 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
         rbox = pygame.Rect(620, 148, 590, 480)
         pygame.draw.rect(canvas, PANEL_BG, rbox, border_radius=14)
         pygame.draw.rect(canvas, GOLD, rbox, width=2, border_radius=14)
-        rh = fonts["h2"].render("NEARBY ROOMS", True, GOLD)
+        rh = _fit_surf("NEARBY ROOMS", fonts["h2"], GOLD, rbox.width - 40)
         canvas.blit(rh, (rbox.centerx - rh.get_width() // 2, rbox.y + 18))
 
         room_btns = []
         rooms = list(sess.discovered_rooms.items())
         if not rooms:
-            nt = fonts["small"].render("Scanning local Wi-Fi / Hotspot...", True, GRAY)
+            nt = _fit_surf("Scanning local Wi-Fi / Hotspot...", fonts["small"], GRAY, rbox.width - 40)
             canvas.blit(nt, (rbox.centerx - nt.get_width() // 2, rbox.y + 110))
         for idx, (rip, (rname, _)) in enumerate(rooms[:5]):
             rr = pygame.Rect(rbox.x + 28, rbox.y + 78 + idx * 72, rbox.width - 56, 56)
@@ -94,7 +120,7 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
             if handle_common_event(ev, sfx, viewport):
                 sess.close()
                 return QUIT_TOKEN
-            if ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE:
+            if is_back_event(ev):
                 sess.close()
                 return None
             if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
@@ -138,8 +164,9 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
         clock.tick(60)
 
 
-def lan_rematch_wait(screen, canvas, viewport, clock, fonts, sfx, sess):
+def lan_rematch_wait(screen, canvas, viewport, clock, fonts, sfx, sess, assets=None, settings=None, bg_idx=None):
     sess.send_rematch(True)
+    use_bg = _resolve_bg_idx(settings, bg_idx)
     t0 = time.time()
     cancel_r = pygame.Rect(WIDTH // 2 - 120, HEIGHT // 2 + 56, 240, 48)
     while time.time() - t0 < 12.0:
@@ -149,10 +176,13 @@ def lan_rematch_wait(screen, canvas, viewport, clock, fonts, sfx, sess):
         if sess.peer_wants_rematch:
             sess.reset_match_flags()
             return True
-        canvas.fill((6, 10, 22))
+        if assets is not None:
+            draw_screen_bg(canvas, assets, use_bg, dim_alpha=125)
+        else:
+            canvas.fill((6, 10, 22))
         rem = max(0, int(12.0 - (time.time() - t0)))
-        t1 = fonts["h2"].render("WAITING FOR OPPONENT REMATCH...", True, GOLD)
-        t2 = fonts["small"].render(f"TIMEOUT IN {rem}S", True, CYAN)
+        t1 = _fit_surf("WAITING FOR OPPONENT REMATCH...", fonts["h2"], GOLD, WIDTH - 80, fonts["ui_bold"])
+        t2 = _fit_surf(f"TIMEOUT IN {rem}S", fonts["hud"], CYAN, WIDTH - 80, fonts["small"])
         canvas.blit(t1, (WIDTH // 2 - t1.get_width() // 2, HEIGHT // 2 - 42))
         canvas.blit(t2, (WIDTH // 2 - t2.get_width() // 2, HEIGHT // 2 + 8))
         draw_btn(canvas, cancel_r, "BACK TO MENU", fonts["ui_bold"], RED)
@@ -161,6 +191,9 @@ def lan_rematch_wait(screen, canvas, viewport, clock, fonts, sfx, sess):
         for ev in pygame.event.get():
             if handle_common_event(ev, sfx, viewport):
                 return QUIT_TOKEN
+            if is_back_event(ev):
+                sess.send_rematch(False)
+                return False
             if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
                 clicked = viewport.screen_to_logical(*ev.pos)
             elif ev.type == pygame.FINGERUP:
@@ -175,19 +208,20 @@ def lan_rematch_wait(screen, canvas, viewport, clock, fonts, sfx, sess):
 def second_wind_revive_modal(screen, canvas, viewport, clock, assets, sfx, db):
     fonts = assets["fonts"]
     ad_mgr = get_ad_manager()
+    box = pygame.Rect(WIDTH // 2 - 280, HEIGHT // 2 - 150, 560, 320)
     ad_r = pygame.Rect(WIDTH // 2 - 220, HEIGHT // 2 + 24, 440, 52)
     skip_r = pygame.Rect(WIDTH // 2 - 140, HEIGHT // 2 + 94, 280, 44)
     snapshot = canvas.copy()
+    dim = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+    dim.fill((6, 8, 18, 210))
+    snapshot.blit(dim, (0, 0))
+
     while True:
         canvas.blit(snapshot, (0, 0))
-        dim = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-        dim.fill((6, 8, 18, 210))
-        canvas.blit(dim, (0, 0))
-        box = pygame.Rect(WIDTH // 2 - 280, HEIGHT // 2 - 150, 560, 320)
         pygame.draw.rect(canvas, PANEL_BG, box, border_radius=16)
         pygame.draw.rect(canvas, GOLD, box, width=2, border_radius=16)
-        t1 = fonts["h1"].render("SECOND WIND?", True, GOLD)
-        t2 = fonts["small"].render("Watch a short ad to restore 75% Hull & Full Shield!", True, WHITE)
+        t1 = _fit_surf("SECOND WIND?", fonts["h1"], GOLD, box.width - 48, fonts["h2"])
+        t2 = _fit_surf("Watch a short ad to restore 75% Hull & Full Shield!", fonts["small"], WHITE, box.width - 48)
         canvas.blit(t1, (box.centerx - t1.get_width() // 2, box.y + 30))
         canvas.blit(t2, (box.centerx - t2.get_width() // 2, box.y + 98))
         draw_btn(canvas, ad_r, "WATCH AD & REVIVE", fonts["ui_bold"], GREEN)
@@ -195,7 +229,7 @@ def second_wind_revive_modal(screen, canvas, viewport, clock, assets, sfx, db):
         viewport.present(screen, canvas)
         clicked = None
         for ev in pygame.event.get():
-            if handle_common_event(ev, sfx, viewport):
+            if handle_common_event(ev, sfx, viewport) or is_back_event(ev):
                 return False
             if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
                 clicked = viewport.screen_to_logical(*ev.pos)
@@ -215,27 +249,28 @@ def round_or_match_overlay(screen, canvas, viewport, clock, assets, sfx, db, tit
     fonts = assets["fonts"]
     ad_mgr = get_ad_manager()
     doubled = False
-    snapshot = canvas.copy()
     box = pygame.Rect(WIDTH // 2 - 310, HEIGHT // 2 - 210, 620, 420)
     dbl_r = pygame.Rect(box.x + 70, box.bottom - 144, 480, 46)
     btn1_r = pygame.Rect(box.x + 56, box.bottom - 80, 240, 50)
     btn2_r = pygame.Rect(box.right - 296, box.bottom - 80, 240, 50)
+    snapshot = canvas.copy()
+    dim = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+    dim.fill((6, 8, 18, 200))
+    snapshot.blit(dim, (0, 0))
+
     while True:
         canvas.blit(snapshot, (0, 0))
-        dim = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-        dim.fill((6, 8, 18, 200))
-        canvas.blit(dim, (0, 0))
         pygame.draw.rect(canvas, PANEL_BG, box, border_radius=16)
         pygame.draw.rect(canvas, color, box, width=2, border_radius=16)
-        t1 = fonts["h1"].render(title, True, color)
-        t2 = fonts["hud"].render(subtitle, True, GOLD if is_final_sector and campaign_won else CYAN)
+        t1 = _fit_surf(title, fonts["h1"], color, box.width - 48, fonts["h2"])
+        t2 = _fit_surf(subtitle, fonts["hud"], GOLD if is_final_sector and campaign_won else CYAN, box.width - 48, fonts["small"])
         canvas.blit(t1, (box.centerx - t1.get_width() // 2, box.y + 24))
         canvas.blit(t2, (box.centerx - t2.get_width() // 2, box.y + 78))
         for i, ln in enumerate(lines[:4]):
-            ls = fonts["small"].render(ln, True, WHITE)
+            ls = _fit_surf(ln, fonts["small"], WHITE, box.width - 48)
             canvas.blit(ls, (box.centerx - ls.get_width() // 2, box.y + 128 + i * 32))
         if toast_msg:
-            tt = fonts["tiny"].render(toast_msg, True, GOLD)
+            tt = _fit_surf(toast_msg, fonts["tiny"], GOLD, box.width - 48)
             canvas.blit(tt, (box.centerx - tt.get_width() // 2, box.y + 252))
         if allow_ad_double and shards_earned > 0 and not doubled:
             draw_btn(canvas, dbl_r, f"WATCH AD: 2X SHARDS (+{shards_earned})", fonts["ui_bold"], GOLD)
@@ -247,6 +282,9 @@ def round_or_match_overlay(screen, canvas, viewport, clock, assets, sfx, db, tit
         for ev in pygame.event.get():
             if handle_common_event(ev, sfx, viewport):
                 return QUIT_TOKEN
+            if is_back_event(ev):
+                sfx.play("click")
+                return "MENU"
             if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
                 clicked = viewport.screen_to_logical(*ev.pos)
             elif ev.type == pygame.FINGERUP:
@@ -258,7 +296,7 @@ def round_or_match_overlay(screen, canvas, viewport, clock, assets, sfx, db, tit
                     db["shards"] = db.get("shards", 0) + shards_earned
                 if ad_mgr.show_rewarded(screen, canvas, viewport, clock, fonts, sfx, db, f"+{shards_earned} BONUS SHARDS", on_reward=_bonus):
                     doubled = True
-                elif ad_mgr.last_status == "QUIT":
+                elif getattr(ad_mgr, "last_status", "") == "QUIT":
                     return QUIT_TOKEN
             elif btn1_r.collidepoint(lx, ly):
                 sfx.play("click")

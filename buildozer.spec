@@ -3,10 +3,12 @@ title = Stellar Arena: Overdrive
 package.name = stellararena
 package.domain = com.vortexgen
 source.dir = .
-source.include_exts = py,png,jpg,kv,atlas,ttf,gif,ico,json
+source.include_exts = py,png,jpg,kv,atlas,ttf,gif,ico,json,webp
 version = 1.0.0
 requirements = python3==3.11.9,hostpython3==3.11.9,pygame==2.6.1,pillow,pyjnius,android
 icon.filename = %(source.dir)s/assets/icon.png
+presplash.filename = %(source.dir)s/assets/splash.png
+android.presplash_color = #060A16
 orientation = landscape
 fullscreen = 1
 android.api = 36

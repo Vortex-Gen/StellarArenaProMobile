@@ -15,10 +15,10 @@ from entities import Spaceship, BossShip, AnimatedAsteroid, PowerUp, resolve_ast
 from touch_controls import TouchControls
 from perks import perk_draft_overlay
 from monetization import get_ad_manager
-from platform_android import init_android_platform, trigger_haptic
+from platform_android import init_android_platform, apply_immersive_mode, trigger_haptic
 from ai import update_ai_ship
 from camera import Camera2D, draw_radar_arrows
-from lifecycle import handle_common_event, first_run_consent_modal, QUIT_TOKEN
+from lifecycle import handle_common_event, first_run_consent_modal, is_back_event, QUIT_TOKEN
 from ui import (
     main_menu, hangar_select, settings_and_hud_screen,
     missions_modal, records_and_manual_screen, campaign_select_screen,
@@ -26,6 +26,29 @@ from ui import (
 )
 from ui_overlays import lan_lobby_screen, lan_rematch_wait, second_wind_revive_modal, round_or_match_overlay
 from viewport import Viewport
+
+_ARENA_BG_CACHE = {}
+
+
+def _get_arena_bg(bg_surf, target_size):
+    sw, sh = bg_surf.get_size()
+    tw, th = target_size
+    if sw <= 0 or sh <= 0 or (sw, sh) == (tw, th):
+        return bg_surf
+    key = (id(bg_surf), tw, th)
+    hit = _ARENA_BG_CACHE.get(key)
+    if hit and hit[0] is bg_surf:
+        return hit[1]
+    if len(_ARENA_BG_CACHE) > 8:
+        _ARENA_BG_CACHE.clear()
+    sc = max(tw / float(sw), th / float(sh))
+    nw, nh = max(tw, int(round(sw * sc))), max(th, int(round(sh * sc)))
+    scaled = pygame.transform.smoothscale(bg_surf, (nw, nh))
+    cropped = scaled.subsurface(((nw - tw) // 2, (nh - th) // 2, tw, th)).copy()
+    if pygame.display.get_surface() is not None:
+        cropped = cropped.convert()
+    _ARENA_BG_CACHE[key] = (bg_surf, cropped)
+    return cropped
 
 
 def handle_ship_pair_collision(s1, s2, fx, sfx):
@@ -309,9 +332,10 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
         for ev in pygame.event.get():
             if handle_common_event(ev, sfx, viewport):
                 return QUIT_TOKEN, sector_idx
-            if ev.type == pygame.KEYDOWN and ev.key in (pygame.K_ESCAPE, pygame.K_p):
+            if is_back_event(ev) or (ev.type == pygame.KEYDOWN and ev.key == pygame.K_p):
                 touch_ctrl.reset()
-                act = pause_modal(screen, canvas, viewport, clock, fonts, sfx, settings, touch_ctrl)
+                act = pause_modal(screen, canvas, viewport, clock, fonts, sfx, settings, touch_ctrl, assets=assets)
+                bg_idx = int(settings.get("bg_idx", bg_idx))
                 touch_ctrl.reset()
                 if act != "RESUME":
                     return act, sector_idx
@@ -319,7 +343,8 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
 
         if touch_ctrl.consume_pause():
             touch_ctrl.reset()
-            act = pause_modal(screen, canvas, viewport, clock, fonts, sfx, settings, touch_ctrl)
+            act = pause_modal(screen, canvas, viewport, clock, fonts, sfx, settings, touch_ctrl, assets=assets)
+            bg_idx = int(settings.get("bg_idx", bg_idx))
             touch_ctrl.reset()
             if act != "RESUME":
                 return act, sector_idx
@@ -638,8 +663,11 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
         vx, vy, vw, vh = cam.visible_rect()
 
         arena_surf.fill((6, 10, 22))
-        bg_name, bg_surf = bgs[bg_idx % len(bgs)]
-        arena_surf.blit(bg_surf, (0, 0))
+        if bgs:
+            bg_name, bg_surf = bgs[bg_idx % len(bgs)]
+            arena_surf.blit(_get_arena_bg(bg_surf, arena_surf.get_size()), (0, 0))
+        else:
+            bg_name = "DEEP SPACE"
         stars.update_and_draw(arena_surf, me_ship.vx * 0.12, me_ship.vy * 0.12)
         hazards.draw(arena_surf, 0.0, 0.0)
         if is_lan_client and lan_ast_snap:
@@ -692,6 +720,7 @@ def main():
     info = pygame.display.Info()
     screen = pygame.display.set_mode((info.current_w or WIDTH, info.current_h or HEIGHT), pygame.RESIZABLE)
     pygame.display.set_caption(APP_TITLE)
+    apply_immersive_mode()
     canvas = pygame.Surface((WIDTH, HEIGHT)).convert()
     viewport = Viewport(WIDTH, HEIGHT)
     clock = pygame.time.Clock()
@@ -699,14 +728,17 @@ def main():
     if assets.get("icon"):
         pygame.display.set_icon(assets["icon"])
     sfx = SoundBank(settings.get("sfx_volume", 0.75), settings.get("bgm_volume", 0.45), settings.get("muted", False))
-    if not first_run_consent_modal(screen, canvas, viewport, clock, assets["fonts"], sfx, settings):
+    if not first_run_consent_modal(screen, canvas, viewport, clock, assets["fonts"], sfx, settings, assets=assets, bg_idx=settings.get("bg_idx", 0)):
         pygame.quit()
         return
     touch_ctrl = TouchControls(viewport, settings)
     ad_mgr = get_ad_manager()
     ad_mgr.init(settings)
     ai_diffs, arenas = ["EASY", "NORMAL", "HARD", "INSANE"], ["walls", "warp"]
-    menu_diff, menu_arena, bg_idx = 1, 0, 0
+    menu_diff, menu_arena = 1, 0
+    bg_idx = int(settings.get("bg_idx", 0))
+    if assets.get("bgs"):
+        bg_idx %= len(assets["bgs"])
     running = True
 
     while running:
@@ -725,26 +757,29 @@ def main():
         elif mode == "SETTINGS":
             if settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, sfx, touch_ctrl) == QUIT_TOKEN:
                 break
+            bg_idx = int(settings.get("bg_idx", bg_idx))
         elif mode == "MISSIONS":
-            if missions_modal(screen, canvas, viewport, clock, assets, db, sfx) == QUIT_TOKEN:
+            if missions_modal(screen, canvas, viewport, clock, assets, db, sfx, settings=settings, bg_idx=bg_idx) == QUIT_TOKEN:
                 break
         elif mode == "RECORDS":
-            if records_and_manual_screen(screen, canvas, viewport, clock, assets, db, sfx) == QUIT_TOKEN:
+            if records_and_manual_screen(screen, canvas, viewport, clock, assets, db, sfx, settings=settings, bg_idx=bg_idx) == QUIT_TOKEN:
                 break
         elif mode == "CAMPAIGN":
-            sec = campaign_select_screen(screen, canvas, viewport, clock, assets, db, sfx)
+            sec = campaign_select_screen(screen, canvas, viewport, clock, assets, db, sfx, settings=settings, bg_idx=bg_idx)
             if sec == QUIT_TOKEN:
                 break
             if sec is None:
                 continue
-            sel = hangar_select(screen, canvas, viewport, clock, assets, db, sfx, False, "CAMPAIGN", arena_mode, bg_idx)
+            sel = hangar_select(screen, canvas, viewport, clock, assets, db, sfx, False, "CAMPAIGN", arena_mode, bg_idx, settings=settings)
             if sel == QUIT_TOKEN:
                 break
+            bg_idx = int(settings.get("bg_idx", bg_idx))
             if not sel:
                 continue
             p1_s, p2_s, ar, bg_idx = sel
             while True:
                 act, sec = run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_ctrl, "CAMPAIGN", p1_s, p2_s, "NORMAL", ar, bg_idx, sector_idx=sec)
+                bg_idx = int(settings.get("bg_idx", bg_idx))
                 if act == QUIT_TOKEN:
                     running = False
                     break
@@ -754,13 +789,14 @@ def main():
                 sfx.play_bgm("menu")
                 break
         elif mode == "LAN":
-            sel = hangar_select(screen, canvas, viewport, clock, assets, db, sfx, False, "2P LAN", arena_mode, bg_idx)
+            sel = hangar_select(screen, canvas, viewport, clock, assets, db, sfx, False, "2P LAN", arena_mode, bg_idx, settings=settings)
             if sel == QUIT_TOKEN:
                 break
+            bg_idx = int(settings.get("bg_idx", bg_idx))
             if not sel:
                 continue
             p1_s, _, ar, bg_idx = sel
-            lan_res = lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_s, ar)
+            lan_res = lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_s, ar, settings=settings, bg_idx=bg_idx)
             if lan_res == QUIT_TOKEN:
                 break
             if not lan_res:
@@ -769,11 +805,12 @@ def main():
             while True:
                 sess.reset_match_flags()
                 act, _ = run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_ctrl, "LAN", p1_s, peer_s, "NORMAL", eff_ar, bg_idx, lan_info=(sess, role, peer_s, eff_ar, pmeta))
+                bg_idx = int(settings.get("bg_idx", bg_idx))
                 if act == QUIT_TOKEN:
                     running = False
                     break
                 if act == "AGAIN":
-                    rm = lan_rematch_wait(screen, canvas, viewport, clock, assets["fonts"], sfx, sess)
+                    rm = lan_rematch_wait(screen, canvas, viewport, clock, assets["fonts"], sfx, sess, assets=assets, settings=settings, bg_idx=bg_idx)
                     if rm == QUIT_TOKEN:
                         running = False
                         break
@@ -783,14 +820,16 @@ def main():
             sess.close()
             sfx.play_bgm("menu")
         else:
-            sel = hangar_select(screen, canvas, viewport, clock, assets, db, sfx, (mode == "LOCAL2P"), mode, arena_mode, bg_idx)
+            sel = hangar_select(screen, canvas, viewport, clock, assets, db, sfx, (mode == "LOCAL2P"), mode, arena_mode, bg_idx, settings=settings)
             if sel == QUIT_TOKEN:
                 break
+            bg_idx = int(settings.get("bg_idx", bg_idx))
             if not sel:
                 continue
             p1_s, p2_s, ar, bg_idx = sel
             while True:
                 act, _ = run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_ctrl, mode, p1_s, p2_s, ai_diff or "NORMAL", ar, bg_idx)
+                bg_idx = int(settings.get("bg_idx", bg_idx))
                 if act == QUIT_TOKEN:
                     running = False
                     break

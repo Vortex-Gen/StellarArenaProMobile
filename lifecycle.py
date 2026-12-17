@@ -1,5 +1,6 @@
 import webbrowser
 import pygame
+from assets_loader import draw_screen_bg
 from config import WIDTH, HEIGHT, PANEL_BG, CYAN, GREEN, GOLD, WHITE, GRAY
 from paths import is_android
 from storage import save_settings
@@ -7,14 +8,19 @@ from storage import save_settings
 PRIVACY_POLICY_URL = "https://github.com/Vortex-Gen/StellarArenaProMobile/blob/main/PRIVACY_POLICY.md"
 QUIT_TOKEN = "__QUIT__"
 
-
-
 _FG_HOOKS = []
 
 
 def register_foreground_hook(fn):
     if callable(fn) and fn not in _FG_HOOKS:
         _FG_HOOKS.append(fn)
+
+
+def is_back_event(ev):
+    if ev.type != pygame.KEYDOWN:
+        return False
+    ac_back = getattr(pygame, "K_AC_BACK", None)
+    return ev.key == pygame.K_ESCAPE or (ac_back is not None and ev.key == ac_back)
 
 
 def pause_audio(sfx):
@@ -80,13 +86,13 @@ def _draw_modal_btn(canvas, rect, text, font, color):
     canvas.blit(surf, (rect.centerx - surf.get_width() // 2, rect.centery - surf.get_height() // 2))
 
 
-def first_run_consent_modal(screen, canvas, viewport, clock, fonts, sfx, settings):
+def first_run_consent_modal(screen, canvas, viewport, clock, fonts, sfx, settings, assets=None, bg_idx=None):
     if settings.get("privacy_accepted", False):
         return True
-    box = pygame.Rect(WIDTH // 2 - 330, HEIGHT // 2 - 210, 660, 420)
-    acc_r = pygame.Rect(box.x + 44, box.y + 235, 572, 48)
-    npa_r = pygame.Rect(box.x + 44, box.y + 295, 572, 48)
-    pol_r = pygame.Rect(box.x + 170, box.y + 356, 320, 42)
+    box = pygame.Rect(WIDTH // 2 - 350, HEIGHT // 2 - 210, 700, 420)
+    acc_r = pygame.Rect(box.x + 54, box.y + 235, 592, 48)
+    npa_r = pygame.Rect(box.x + 54, box.y + 295, 592, 48)
+    pol_r = pygame.Rect(box.x + 190, box.y + 356, 320, 42)
     lines = [
         "Saves, ship upgrades, and HUD settings stay locally on your device.",
         "Ads are served via Google AdMob to keep Stellar Arena free.",
@@ -94,7 +100,11 @@ def first_run_consent_modal(screen, canvas, viewport, clock, fonts, sfx, setting
     ]
 
     while True:
-        canvas.fill((6, 10, 22))
+        if assets is not None:
+            idx = settings.get("bg_idx", 0) if bg_idx is None else bg_idx
+            draw_screen_bg(canvas, assets, idx, dim_alpha=125)
+        else:
+            canvas.fill((6, 10, 22))
         pygame.draw.rect(canvas, PANEL_BG, box, border_radius=16)
         pygame.draw.rect(canvas, CYAN, box, width=2, border_radius=16)
         hdr = fonts["h1"].render("PRIVACY & AD CONSENT", True, GOLD)
@@ -110,7 +120,7 @@ def first_run_consent_modal(screen, canvas, viewport, clock, fonts, sfx, setting
 
         clicked = None
         for ev in pygame.event.get():
-            if handle_common_event(ev, sfx, viewport):
+            if handle_common_event(ev, sfx, viewport) or is_back_event(ev):
                 return False
             if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
                 clicked = viewport.screen_to_logical(*ev.pos)

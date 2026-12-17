@@ -70,10 +70,40 @@ jobs:
           print('Patched:', p)
           PY
 
-      - name: Syntax Check and Generate Assets
+      - name: Syntax Check and Verify Assets
         run: |
           python -m py_compile *.py
           python generate_assets.py
+          python - << 'PY'
+          import ast, os, sys
+          req = [
+              "assets/icon.png",
+              "assets/splash.png",
+              "assets/gifs/astroid.gif",
+              "assets/fonts/Orbitron-Bold.ttf",
+              "assets/fonts/JetBrainsMono-Bold.ttf",
+              "assets/backgrounds/bg1.png",
+              "assets/backgrounds/bg2.png",
+              "assets/backgrounds/bg3.png",
+              "assets/backgrounds/bg4.png",
+              "assets/backgrounds/bg5.png",
+          ]
+          tree = ast.parse(open("config.py", encoding="utf-8").read())
+          for node in tree.body:
+              if isinstance(node, ast.Assign):
+                  for tgt in node.targets:
+                      if isinstance(tgt, ast.Name) and tgt.id == "SHIP_CONFIG" and isinstance(node.value, ast.Dict):
+                          for k in node.value.keys:
+                              if isinstance(k, ast.Constant) and isinstance(k.value, str):
+                                  req.append(f"assets/ships/{k.value}")
+          missing = [x for x in req if not (os.path.isfile(x) and os.path.getsize(x) > 0)]
+          for x in req:
+              sz = os.path.getsize(x) if os.path.isfile(x) else 0
+              print(f"[ASSET] {x} ({sz} bytes)")
+          if missing:
+              sys.exit(f"Missing assets: {missing}")
+          print(f"Verified {len(req)} assets OK.")
+          PY
 
       - name: Cache Buildozer Global and Local
         uses: actions/cache@v4

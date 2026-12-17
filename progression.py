@@ -244,7 +244,11 @@ def open_supply_crate(db, crate_id, free_ad=False):
         locked_ships = [k for k in SHIP_CONFIG if not is_ship_unlocked(db, k)]
         if roll < 0.22 and locked_ships:
             sk = random.choice(locked_ships)
-            db.setdefault("unlocked_ships", []).append(sk)
+            unlocked = db.setdefault("unlocked_ships", [])
+            if sk not in unlocked:
+                unlocked.append(sk)
+            if len(unlocked) >= 5:
+                unlock_achievement(db, "collector")
             save_db(db)
             return True, "MYTHIC SHIP DROP!", SHIP_CONFIG[sk]["name"].upper(), GOLD
         elif roll < 0.58:

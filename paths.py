@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 
 
@@ -48,3 +49,32 @@ def resolve_asset(*parts):
         if os.path.exists(path):
             return path
     return None
+
+
+def _natural_key(name):
+    return [int(p) if p.isdigit() else p.lower() for p in re.split(r"(\d+)", name)]
+
+
+def list_asset_files(subfolder, exts=(".png", ".jpg", ".jpeg", ".webp")):
+    exts_low = tuple(e.lower() for e in exts)
+    roots = [
+        resource_path("assets", "baked", subfolder),
+        resource_path("assets", subfolder),
+        resource_path(subfolder),
+    ]
+    seen = {}
+    for folder in roots:
+        if not os.path.isdir(folder):
+            continue
+        try:
+            entries = os.listdir(folder)
+        except OSError:
+            continue
+        for fname in entries:
+            low = fname.lower()
+            if low in seen or not low.endswith(exts_low):
+                continue
+            fp = os.path.join(folder, fname)
+            if os.path.isfile(fp):
+                seen[low] = (fname, fp)
+    return sorted(seen.values(), key=lambda item: _natural_key(item[0]))

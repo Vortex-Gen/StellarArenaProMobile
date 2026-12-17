@@ -3,11 +3,26 @@ import random
 from collections import deque
 import pygame
 from config import (
-    ARENA_W, ARENA_H, SHIP_CONFIG, UPGRADE_CONFIG, TRAILS_CONFIG,
+    ARENA_W, ARENA_H, ROT_STEP, SHIP_CONFIG, UPGRADE_CONFIG, TRAILS_CONFIG,
     WHITE, CYAN, MAGENTA, GREEN, YELLOW, GOLD, GRAY, DARK_GRAY, ORANGE, RED, PURPLE,
 )
 from assets_loader import get_tinted_ship_pack
 from fx import wrapped_delta, wrapped_dist, get_wrapped_positions
+
+_BOSS_ROT_CACHE = {}
+
+
+def _boss_rots(hi_img, fl_img):
+    key = (id(hi_img), id(fl_img), ROT_STEP)
+    hit = _BOSS_ROT_CACHE.get(key)
+    if hit and hit[0] is hi_img and hit[1] is fl_img:
+        return hit[2], hit[3]
+    if len(_BOSS_ROT_CACHE) > 8:
+        _BOSS_ROT_CACHE.clear()
+    r_hi = {d: pygame.transform.rotozoom(hi_img, d - 90, 0.92) for d in range(0, 360, ROT_STEP)}
+    r_fl = {d: pygame.transform.rotozoom(fl_img, d - 90, 0.92) for d in range(0, 360, ROT_STEP)}
+    _BOSS_ROT_CACHE[key] = (hi_img, fl_img, r_hi, r_fl)
+    return r_hi, r_fl
 
 
 class PowerUp:
@@ -449,7 +464,7 @@ class Spaceship:
             self.vx += math.cos(rad) * 15.8
             self.vy -= math.sin(rad) * 15.8
             self.invuln_timer = 26
-            rot = self.rot_hi[int(round(self.angle / 4.0) * 4) % 360]
+            rot = self.rot_hi[int(round(self.angle / float(ROT_STEP)) * ROT_STEP) % 360]
             for step in range(3):
                 fx.add_afterimage(rot, self.x - math.cos(rad) * step * 18, self.y + math.sin(rad) * step * 18, self.accent_color)
             fx.add_particles(self.x, self.y, self.accent_color, 24, (2, 7.5))
@@ -637,7 +652,7 @@ class Spaceship:
             for i in range(1, len(pts)):
                 pygame.draw.line(surface, self._get_trail_color(i), pts[i - 1], pts[i], max(1, int(4 * (i / len(pts)))))
         cache = self.rot_fl if self.hit_flash > 0 else self.rot_hi
-        rotated_img = cache[int(round(self.angle / 4.0) * 4) % 360]
+        rotated_img = cache[int(round(self.angle / float(ROT_STEP)) * ROT_STEP) % 360]
         rad = math.radians(self.angle)
         for px, py in get_wrapped_positions(self.x, self.y, 44, arena_mode):
             sx, sy = px - cam_x, py - cam_y
@@ -678,8 +693,7 @@ class BossShip(Spaceship):
         self.phase_timer = 0
         self.spiral_ang = 0.0
         self.boss_phase = 1
-        self.boss_rot_hi = {deg: pygame.transform.rotozoom(self.high_img, deg - 90, 0.92) for deg in range(0, 360, 4)}
-        self.boss_rot_fl = {deg: pygame.transform.rotozoom(self.flash_img, deg - 90, 0.92) for deg in range(0, 360, 4)}
+        self.boss_rot_hi, self.boss_rot_fl = _boss_rots(self.high_img, self.flash_img)
 
     def update_boss(self, players, bullets, fx, sfx):
         hp_pct = self.health / max(1.0, self.max_hp)
@@ -735,7 +749,7 @@ class BossShip(Spaceship):
     def draw(self, surface, arena_mode, cam_x=0, cam_y=0):
         sx, sy = int(self.x - cam_x), int(self.y - cam_y)
         cache = self.boss_rot_fl if self.hit_flash > 0 else self.boss_rot_hi
-        rot = cache[int(round(self.angle / 4.0) * 4) % 360]
+        rot = cache[int(round(self.angle / float(ROT_STEP)) * ROT_STEP) % 360]
         surface.blit(rot, rot.get_rect(center=(sx, sy)).topleft)
         if self.shield > 0 or self.boss_phase >= 2:
             ring_col = GOLD if self.boss_phase == 3 else (ORANGE if self.boss_phase == 2 else RED)
