@@ -53,6 +53,10 @@ class LanSession:
     def host(self, room_name="STELLAR ROOM"):
         self.close()
         self.role = "host"
+        self.peer_meta = None
+        self.latest_input = None
+        self.latest_state = None
+        self.discovered_rooms.clear()
         try:
             self.server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             self.server_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -90,10 +94,15 @@ class LanSession:
             if now - self._last_bcast >= 0.8:
                 self._last_bcast = now
                 pkt = json.dumps({"app": "STELLAR_ARENA", "ip": self.local_ip, "name": getattr(self, "_room_name", "ROOM")}).encode("utf-8")
-                try:
-                    self.udp_sock.sendto(pkt, ("255.255.255.255", LAN_UDP_PORT))
-                except Exception:
-                    pass
+                targets = ["255.255.255.255"]
+                parts = str(self.local_ip).split(".")
+                if len(parts) == 4 and parts[0] != "127":
+                    targets.append(".".join(parts[:3] + ["255"]))
+                for tgt in targets:
+                    try:
+                        self.udp_sock.sendto(pkt, (tgt, LAN_UDP_PORT))
+                    except Exception:
+                        pass
         if self.role == "host" and self.server_sock and not self.connected:
             try:
                 cs, _ = self.server_sock.accept()
@@ -138,6 +147,9 @@ class LanSession:
                 sk.settimeout(3.0)
                 sk.connect((ip, LAN_TCP_PORT))
                 sk.setblocking(False)
+                if self.role != "client":
+                    sk.close()
+                    return
                 self._connect_sock = sk
                 self._connect_state = "CONNECTED"
             except Exception as exc:

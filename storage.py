@@ -11,10 +11,28 @@ SETTINGS_PATH = os.path.join(get_user_data_dir(), "stellar_settings.json")
 def _atomic_write(path, data):
     tmp_path = path + ".tmp"
     try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         with open(tmp_path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=4)
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(tmp_path, path)
-    except Exception:
+        return True
+    except Exception as exc:
+        print(f"[STORAGE] write failed for {path}: {exc}")
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except OSError:
+            pass
+        return False
+
+
+def _backup_corrupt(path):
+    try:
+        if os.path.exists(path):
+            os.replace(path, path + ".corrupt")
+    except OSError:
         pass
 
 
@@ -65,7 +83,9 @@ def load_db():
         if "default" not in data["unlocked_trails"]:
             data["unlocked_trails"].append("default")
         return data
-    except Exception:
+    except Exception as exc:
+        print(f"[STORAGE] load_db corrupt: {exc}")
+        _backup_corrupt(DB_PATH)
         return default_data
 
 
@@ -93,7 +113,9 @@ def load_settings():
             elif k in data:
                 data[k] = v
         return data
-    except Exception:
+    except Exception as exc:
+        print(f"[STORAGE] load_settings corrupt: {exc}")
+        _backup_corrupt(SETTINGS_PATH)
         return data
 
 
