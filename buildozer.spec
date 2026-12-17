@@ -5,12 +5,12 @@ package.domain = com.vortexgen.stellararena
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,ttf,gif,ico,json
 version = 1.0.0
-requirements = python3,pygame,pillow,pyjnius,android
+requirements = python3==3.11.9,hostpython3==3.11.9,pygame==2.6.1,pillow,pyjnius,android
 icon.filename = %(source.dir)s/assets/icon.png
 orientation = landscape
 fullscreen = 1
 android.api = 36
-android.minapi = 24
+android.minapi = 26
 android.ndk = 28c
 android.accept_sdk_license = True
 android.enable_androidx = True
