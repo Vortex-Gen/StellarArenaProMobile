@@ -1,3 +1,4 @@
+from lifecycle import handle_common_event, QUIT_TOKEN
 import math
 import random
 import pygame
@@ -172,7 +173,9 @@ def perk_draft_overlay(screen, canvas, viewport, clock, fonts, sfx, players):
 
         viewport.present(screen, canvas)
         for ev in pygame.event.get():
-            if ev.type == pygame.QUIT:
+            if handle_common_event(ev, sfx, viewport):
+                return QUIT_TOKEN
+            if False:
                 chosen = choices[0]
                 for p in players:
                     if p and p.health > 0:

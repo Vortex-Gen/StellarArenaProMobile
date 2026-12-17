@@ -1,3 +1,6 @@
+LOCAL2P_HIDDEN_ANDROID = True
+from lifecycle import handle_common_event, QUIT_TOKEN
+from paths import is_android
 import math
 import pygame
 from config import (
@@ -36,13 +39,13 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
     bg_idx = init_bg
     pulse = 0.0
 
-    modes = [
+    modes = [m for m in [
         ("ARCADE", "1P VS AI DUEL", "Tactical 1v1 against adaptive AI", CYAN),
         ("WAVE", "WAVE SURVIVAL", "Endless waves, Perks & Bosses", MAGENTA),
         ("CAMPAIGN", "SECTOR CAMPAIGN", "10 Story Sectors & Star Ranks", GOLD),
         ("LAN", "2P LAN WI-FI", "Auto-scan Wi-Fi / Hotspot duel", GREEN),
         ("LOCAL2P", "2P LOCAL DUEL", "Same-device / Keyboard 2-Player", ORANGE),
-    ]
+    ] if not (is_android() and m[0] == "LOCAL2P")]
     mode_rects = [pygame.Rect(46, 152 + i * 92, 470, 78) for i in range(len(modes))]
 
     diff_rect = pygame.Rect(550, 152, 330, 56)
@@ -115,7 +118,9 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         viewport.present(screen, canvas)
         clicked = None
         for ev in pygame.event.get():
-            if ev.type == pygame.QUIT:
+            if handle_common_event(ev, sfx, viewport):
+                return QUIT_TOKEN
+            if False:
                 return "QUIT", diff_idx, arena_idx, bg_idx
             if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
                 clicked = viewport.screen_to_logical(*ev.pos)

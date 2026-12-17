@@ -24,10 +24,10 @@ def load_fonts():
         "title": _load_font("Orbitron-Bold.ttf", 48),
         "h1": _load_font("Orbitron-Bold.ttf", 34),
         "h2": _load_font("Orbitron-Bold.ttf", 23),
-        "ui_bold": _load_font("JetBrainsMono-Bold.ttf", 17),
-        "hud": _load_font("JetBrainsMono-Bold.ttf", 15),
-        "small": _load_font("JetBrainsMono-Bold.ttf", 13),
-        "tiny": _load_font("JetBrainsMono-Bold.ttf", 11),
+        "ui_bold": _load_font("Orbitron-Bold.ttf", 17),
+        "hud": _load_font("Orbitron-Bold.ttf", 15),
+        "small": _load_font("Orbitron-Bold.ttf", 13),
+        "tiny": _load_font("Orbitron-Bold.ttf", 11),
         "dmg": _load_font("Orbitron-Bold.ttf", 17),
     }
 

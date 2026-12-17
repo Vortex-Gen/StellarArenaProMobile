@@ -1,3 +1,4 @@
+from lifecycle import handle_common_event, QUIT_TOKEN
 import pygame
 from config import (
     WIDTH, HEIGHT, PANEL_BG, CYAN, GREEN, YELLOW,
@@ -48,8 +49,10 @@ def missions_modal(screen, canvas, viewport, clock, assets, db, sfx):
         viewport.present(screen, canvas)
         clicked = None
         for ev in pygame.event.get():
-            if ev.type == pygame.QUIT or (ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE):
-                return
+            if handle_common_event(ev, sfx, viewport):
+                return QUIT_TOKEN
+            if ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE:
+                return None
             if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
                 clicked = viewport.screen_to_logical(*ev.pos)
             elif ev.type == pygame.FINGERUP:
@@ -117,8 +120,10 @@ def records_and_manual_screen(screen, canvas, viewport, clock, assets, db, sfx):
         viewport.present(screen, canvas)
         clicked = None
         for ev in pygame.event.get():
-            if ev.type == pygame.QUIT or (ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE):
-                return
+            if handle_common_event(ev, sfx, viewport):
+                return QUIT_TOKEN
+            if ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE:
+                return None
             if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
                 clicked = viewport.screen_to_logical(*ev.pos)
             elif ev.type == pygame.FINGERUP:
@@ -180,7 +185,9 @@ def campaign_select_screen(screen, canvas, viewport, clock, assets, db, sfx):
         viewport.present(screen, canvas)
         clicked = None
         for ev in pygame.event.get():
-            if ev.type == pygame.QUIT or (ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE):
+            if handle_common_event(ev, sfx, viewport):
+                return QUIT_TOKEN
+            if ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE:
                 return None
             if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
                 clicked = viewport.screen_to_logical(*ev.pos)

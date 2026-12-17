@@ -38,7 +38,6 @@ def load_db():
         "claimed_pass_tiers": [],
         "vip_pass": False,
         "ads_watched": 0,
-        "free_crate_ts": 0,
         "login_streak": 0,
         "last_login_date": "",
         "unlocked_ships": ["ship_first.png", "ship_blue.png"],
@@ -89,8 +88,6 @@ def load_settings():
                         for act, def_key in DEFAULT_CONTROLS[p].items():
                             val = v[p].get(act, def_key)
                             data["controls"][p][act] = int(val) if isinstance(val, int) else def_key
-            elif k == "custom_hud" and isinstance(v, dict):
-                data["custom_hud"] = dict(v)
             elif k == "hud_layout" and isinstance(v, dict):
                 data["hud_layout"] = {str(zk): list(zv) for zk, zv in v.items() if isinstance(zv, (list, tuple))}
             elif k in data:

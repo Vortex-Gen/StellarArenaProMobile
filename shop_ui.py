@@ -1,3 +1,4 @@
+from lifecycle import handle_common_event, QUIT_TOKEN
 import math
 import pygame
 from config import (
@@ -228,7 +229,9 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
         viewport.present(screen, canvas)
         clicked_pos = None
         for ev in pygame.event.get():
-            if ev.type == pygame.QUIT:
+            if handle_common_event(ev, sfx, viewport):
+                return QUIT_TOKEN
+            if False:
                 return
             if ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE:
                 sfx.play("click")
@@ -256,7 +259,7 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                             def _grant_b():
                                 purchase_store_bundle(db, payload["id"])
                             ok = ad_mgr.show_rewarded(screen, canvas, viewport, clock, fonts, sfx, db, payload["desc"], on_reward=_grant_b)
-                            status_msg = f"REWARDED: {payload['desc']}" if ok else "AD CANCELLED"
+                            status_msg = f"REWARDED: {payload['desc']}" if ok else ("AD UNAVAILABLE - CHECK NET" if getattr(ad_mgr, "last_status", "") == "UNAVAILABLE" else "AD CANCELLED")
                             status_col = GREEN if ok else GRAY
                         else:
                             ok, msg = purchase_store_bundle(db, payload["id"])
@@ -278,7 +281,7 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                                 nonlocal crate_banner
                                 crate_banner = (bt, bi, bc)
                             ok = ad_mgr.show_rewarded(screen, canvas, viewport, clock, fonts, sfx, db, "FREE RECON SUPPLY CRATE", on_reward=_open_free)
-                            status_msg = "CRATE UNLOCKED!" if ok else "AD CANCELLED"
+                            status_msg = "CRATE UNLOCKED!" if ok else ("AD UNAVAILABLE - CHECK NET" if getattr(ad_mgr, "last_status", "") == "UNAVAILABLE" else "AD CANCELLED")
                             status_col = GOLD if ok else GRAY
                         else:
                             ok, bt, bi, bc = open_supply_crate(db, payload, free_ad=False)
