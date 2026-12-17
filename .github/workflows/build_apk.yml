@@ -43,6 +43,33 @@ jobs:
           pip install --upgrade pip setuptools wheel
           pip install buildozer cython==0.29.36 pillow
 
+      - name: Patch Buildozer Pre-Release Build-Tools
+        run: |
+          python - << 'PY'
+          import pathlib, re, sys
+          import buildozer.targets.android as a
+          p = pathlib.Path(a.__file__)
+          s = p.read_text(encoding='utf-8')
+          pat = (
+              r'^([ \t]*)build_tools_versions'
+              r'\.append\(parse\(version\)\)'
+          )
+          rep = (
+              r'\1_v = parse(version)\n'
+              r'\1if not _v.is_prerelease:\n'
+              r'\1    build_tools_versions.append(_v)'
+          )
+          s_new, n = re.subn(pat, rep, s, flags=re.M)
+          if n != 1:
+              hits = [
+                  l for l in s.splitlines()
+                  if 'build_tools_versions' in l
+              ]
+              sys.exit(f'Patch failed n={n} hits={hits}')
+          p.write_text(s_new, encoding='utf-8')
+          print('Patched:', p)
+          PY
+
       - name: Syntax Check and Generate Assets
         run: |
           python -m py_compile *.py
