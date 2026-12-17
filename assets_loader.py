@@ -2,7 +2,13 @@ from collections import deque
 import random
 import pygame
 from config import ARENA_W, ARENA_H
-from PIL import Image, ImageSequence
+try:
+    from PIL import Image, ImageSequence
+    HAS_PIL = True
+except Exception:
+    Image = None
+    ImageSequence = None
+    HAS_PIL = False
 from paths import resolve_asset
 from config import WIDTH, HEIGHT, DARK_BLUE, CYAN, MAGENTA, ORANGE, YELLOW, PURPLE, SHIP_CONFIG, SKINS_CONFIG
 

@@ -8,6 +8,15 @@ PRIVACY_POLICY_URL = "https://github.com/Vortex-Gen/StellarArenaProMobile/blob/m
 QUIT_TOKEN = "__QUIT__"
 
 
+
+_FG_HOOKS = []
+
+
+def register_foreground_hook(fn):
+    if callable(fn) and fn not in _FG_HOOKS:
+        _FG_HOOKS.append(fn)
+
+
 def pause_audio(sfx):
     try:
         if sfx and hasattr(sfx, "pause_all"):
@@ -35,6 +44,11 @@ def handle_common_event(ev, sfx=None, viewport=None):
         pause_audio(sfx)
     elif ev.type == pygame.APP_DIDENTERFOREGROUND:
         resume_audio(sfx)
+        for _fn in list(_FG_HOOKS):
+            try:
+                _fn()
+            except Exception:
+                pass
     elif ev.type == pygame.VIDEORESIZE and viewport is not None and hasattr(viewport, "handle_resize"):
         viewport.handle_resize(ev.w, ev.h)
     return False

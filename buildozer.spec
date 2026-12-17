@@ -27,3 +27,4 @@ warn_on_root = 1
 android.release_artifact = aab
 android.debug_artifact = apk
 p4a.bootstrap = sdl2
+source.exclude_dirs = tests,bin,.git,.github,__pycache__,cloudflare_worker
