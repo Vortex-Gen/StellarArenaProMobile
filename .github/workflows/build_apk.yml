@@ -166,9 +166,13 @@ jobs:
                   with zipfile.ZipFile(pkg) as zf:
                       for name in zf.namelist():
                           if name.endswith('.so') and 'arm64-v8a' in name:
+                              data = zf.read(name)
+                              if not data.startswith(b'\x7fELF'):
+                                  print('  SKIP non-ELF:', name, repr(data[:24]))
+                                  continue
                               out = '/tmp/_chk.so'
                               with open(out, 'wb') as f:
-                                  f.write(zf.read(name))
+                                  f.write(data)
                               txt = subprocess.check_output([readelf, '-lW', out], text=True, errors='ignore')
                               for ln in txt.splitlines():
                                   if ln.lstrip().startswith('LOAD'):
