@@ -233,13 +233,34 @@ jobs:
           export P4A_RELEASE_KEYALIAS="$KEY_ALIAS"
           export P4A_RELEASE_KEYALIAS_PASSWD="$KEY_PASSWORD"
           yes | buildozer -v android release
+          ls -la bin/ || true
+          REL_APK=$(find bin -maxdepth 1 -type f -name "*.apk" ! -name "*debug*" ! -name "*unsigned*" | head -n1)
+          [ -n "$REL_APK" ] || REL_APK=$(find .buildozer -type f -path "*/outputs/apk/release/*.apk" ! -name "*unsigned*" | head -n1)
+          if [ -z "$REL_APK" ]; then
+            DIST_DIR=$(find .buildozer -maxdepth 5 -type d -path "*/dists/stellararena" | head -n1)
+            UNSIG=$(find .buildozer -type f -path "*/outputs/apk/release/*.apk" | head -n1)
+            if [ -z "$UNSIG" ] && [ -n "$DIST_DIR" ] && [ -x "$DIST_DIR/gradlew" ]; then
+              (cd "$DIST_DIR" && ./gradlew assembleRelease)
+              UNSIG=$(find "$DIST_DIR" -type f -path "*/outputs/apk/release/*.apk" | head -n1)
+            fi
+            if [ -n "$UNSIG" ]; then
+              ZIPALIGN=$(find "$HOME/.buildozer" .buildozer -name zipalign -type f | head -n1)
+              APKSIGNER=$(find "$HOME/.buildozer" .buildozer -name apksigner -type f | head -n1)
+              "$ZIPALIGN" -f -p 4 "$UNSIG" /tmp/rel-aligned.apk
+              "$APKSIGNER" sign --ks /tmp/release.keystore --ks-key-alias "$KEY_ALIAS" --ks-pass "pass:$KEYSTORE_PASSWORD" --key-pass "pass:$KEY_PASSWORD" --out bin/stellararena-release-signed.apk /tmp/rel-aligned.apk
+              REL_APK="bin/stellararena-release-signed.apk"
+            fi
+          elif [ "$REL_APK" != "bin/stellararena-release-signed.apk" ]; then
+            cp "$REL_APK" bin/stellararena-release-signed.apk
+          fi
+          ls -lh bin/stellararena-release-signed.apk
 
       - name: Upload Signed Release APK Artifact
         if: (github.event_name == 'push' || inputs.build_type == 'both') && env.SIGN_MODE == 'signed'
         uses: actions/upload-artifact@v4
         with:
           name: StellarArenaOverdrive-Release-APK
-          path: bin/*release*.apk
+          path: bin/stellararena-release-signed.apk
 
       - name: Cleanup Keystore
         if: always()
