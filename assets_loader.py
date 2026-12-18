@@ -22,30 +22,55 @@ _SCREEN_BG_CACHE = {}
 _DIM_CACHE = {}
 
 
-def _load_font(font_file, size, fallback_file="Orbitron-Bold.ttf"):
-    for cand in (font_file, fallback_file):
-        if not cand:
-            continue
-        p = resolve_asset("fonts", cand)
-        if p:
+def _load_font(font_file, size, fallback_file="Orbitron-Bold.ttf", allow_sys=False):
+    p = resolve_asset("fonts", font_file) if font_file else None
+    if p:
+        if allow_sys:
+            fb_p = resolve_asset("fonts", fallback_file)
+            same = False
+            try:
+                same = fb_p and os.path.getsize(p) == os.path.getsize(fb_p)
+            except OSError:
+                same = False
+            if not same:
+                try:
+                    return pygame.font.Font(p, size)
+                except Exception:
+                    pass
+        else:
             try:
                 return pygame.font.Font(p, size)
             except Exception:
                 pass
-    return pygame.font.Font(None, int(size * 1.15))
+    if allow_sys:
+        for sys_name in ("jetbrainsmono", "dejavusansmono", "liberationmono", "roboto", "dejavusans", "arial"):
+            sp = pygame.font.match_font(sys_name, bold=True)
+            if sp:
+                try:
+                    return pygame.font.Font(sp, size)
+                except Exception:
+                    pass
+    if fallback_file:
+        fb = resolve_asset("fonts", fallback_file)
+        if fb:
+            try:
+                return pygame.font.Font(fb, size)
+            except Exception:
+                pass
+    return pygame.font.Font(None, int(size * 1.25))
 
 
 def load_fonts():
     return {
         "title": _load_font("Orbitron-Bold.ttf", 44),
-        "h1": _load_font("Orbitron-Bold.ttf", 32),
-        "h2": _load_font("Orbitron-Bold.ttf", 22),
-        "ui_bold": _load_font("Orbitron-Bold.ttf", 16),
-        "hud": _load_font("JetBrainsMono-Bold.ttf", 15),
-        "small": _load_font("JetBrainsMono-Bold.ttf", 13),
-        "tiny": _load_font("JetBrainsMono-Bold.ttf", 11),
-        "dmg": _load_font("JetBrainsMono-Bold.ttf", 17),
-        "mono": _load_font("JetBrainsMono-Bold.ttf", 14),
+        "h1": _load_font("Orbitron-Bold.ttf", 34),
+        "h2": _load_font("Orbitron-Bold.ttf", 24),
+        "ui_bold": _load_font("Orbitron-Bold.ttf", 20),
+        "hud": _load_font("JetBrainsMono-Bold.ttf", 19, allow_sys=True),
+        "small": _load_font("JetBrainsMono-Bold.ttf", 17, allow_sys=True),
+        "tiny": _load_font("JetBrainsMono-Bold.ttf", 15, allow_sys=True),
+        "dmg": _load_font("JetBrainsMono-Bold.ttf", 21, allow_sys=True),
+        "mono": _load_font("JetBrainsMono-Bold.ttf", 17, allow_sys=True),
     }
 
 
@@ -78,8 +103,7 @@ def load_splash_surface(tw=WIDTH, th=HEIGHT):
     if not path:
         return None
     try:
-        raw = pygame.image.load(path)
-        return _cover_crop_pg(raw, tw, th).convert()
+        return _cover_crop_pg(pygame.image.load(path), tw, th).convert()
     except Exception:
         pass
     if HAS_PIL:
@@ -145,13 +169,13 @@ def get_tinted_ship_pack(ship_assets, ship_key, skin_id="default"):
     ck = (ship_key, skin_id)
     if ck in _SKIN_PACK_CACHE:
         return _SKIN_PACK_CACHE[ck]
-    hi_pg, fl_pg, _, _, _, rot_fl = base
+    hi_pg, fl_pg, _, _, _, _ = base
     tinted = hi_pg.copy()
     tr, tg, tb = tint
     mult_col = (min(255, int(tr * 0.65 + 90)), min(255, int(tg * 0.65 + 90)), min(255, int(tb * 0.65 + 90)), 255)
     tinted.fill(mult_col, special_flags=pygame.BLEND_RGBA_MULT)
-    pr_pg = pygame.transform.smoothscale(tinted, (104, 104))
-    hd_pg = pygame.transform.smoothscale(tinted, (36, 36))
+    pr_pg = pygame.transform.smoothscale(tinted, (112, 112))
+    hd_pg = pygame.transform.smoothscale(tinted, (40, 40))
     pack = (tinted, fl_pg, pr_pg, hd_pg, {}, {})
     _SKIN_PACK_CACHE[ck] = pack
     return pack
@@ -168,7 +192,9 @@ def _clean_pil_background(pil_img, bg_mode="white"):
         def is_bg(r, g, b, a):
             if a < 120:
                 return False
-            return (r > 220 and g > 220 and b > 220) if bg_mode == "white" else (r < 28 and g < 28 and b < 28)
+            if bg_mode == "white":
+                return r > 218 and g > 218 and b > 218
+            return r <= 36 and g <= 36 and b <= 36
 
         if all(pixels[cx, cy][3] >= 120 for cx, cy in corners) and any(is_bg(*pixels[cx, cy]) for cx, cy in corners):
             visited = bytearray(w * h)
@@ -208,23 +234,23 @@ def _load_ship_pack(filename):
         try:
             with Image.open(path) as raw:
                 clean = _clean_pil_background(raw, bg_mode="white")
-            hi_pil = clean.resize((136, 136), RESAMPLE_LANCZOS)
+            hi_pil = clean.resize((140, 140), RESAMPLE_LANCZOS)
             fl_pil = Image.new("RGBA", hi_pil.size, (255, 255, 255, 255))
             fl_pil.putalpha(hi_pil.getchannel("A"))
             hi_pg, fl_pg = _pil_to_pg(hi_pil), _pil_to_pg(fl_pil)
-            return hi_pg, fl_pg, _pil_to_pg(clean.resize((104, 104), RESAMPLE_LANCZOS)), _pil_to_pg(clean.resize((36, 36), RESAMPLE_LANCZOS)), {}, {}
+            return hi_pg, fl_pg, _pil_to_pg(clean.resize((112, 112), RESAMPLE_LANCZOS)), _pil_to_pg(clean.resize((40, 40), RESAMPLE_LANCZOS)), {}, {}
         except Exception:
             pass
     try:
         raw = pygame.image.load(path).convert_alpha()
         rw, rh = raw.get_size()
-        sc = 128.0 / float(max(1, rw, rh))
+        sc = 132.0 / float(max(1, rw, rh))
         nw, nh = max(1, int(round(rw * sc))), max(1, int(round(rh * sc)))
         scaled = pygame.transform.smoothscale(raw, (nw, nh))
-        hi_pg = pygame.Surface((136, 136), pygame.SRCALPHA)
-        hi_pg.blit(scaled, ((136 - nw) // 2, (136 - nh) // 2))
+        hi_pg = pygame.Surface((140, 140), pygame.SRCALPHA)
+        hi_pg.blit(scaled, ((140 - nw) // 2, (140 - nh) // 2))
         fl_pg = pygame.mask.from_surface(hi_pg).to_surface(setcolor=(255, 255, 255, 255), unsetcolor=(0, 0, 0, 0)).convert_alpha()
-        return hi_pg, fl_pg, pygame.transform.smoothscale(hi_pg, (104, 104)), pygame.transform.smoothscale(hi_pg, (36, 36)), {}, {}
+        return hi_pg, fl_pg, pygame.transform.smoothscale(hi_pg, (112, 112)), pygame.transform.smoothscale(hi_pg, (40, 40)), {}, {}
     except Exception:
         return None
 
@@ -289,8 +315,8 @@ def _load_asteroid_frames():
                 frame_img = base.copy()
                 frame_img.alpha_composite(frame.convert("RGBA"))
                 clean = _clean_pil_background(frame_img, bg_mode="black")
-                large.append(_pil_to_pg(clean.resize((78, 78), RESAMPLE_LANCZOS)))
-                small.append(_pil_to_pg(clean.resize((42, 42), RESAMPLE_LANCZOS)))
+                large.append(_pil_to_pg(clean.resize((86, 86), RESAMPLE_LANCZOS)))
+                small.append(_pil_to_pg(clean.resize((46, 46), RESAMPLE_LANCZOS)))
                 if disposal == 2:
                     base = Image.new("RGBA", gif.size, (0, 0, 0, 0))
                 elif disposal != 3:
@@ -347,12 +373,12 @@ def load_all_assets(progress_cb=None):
         if pack:
             ships[sf] = pack
     if not ships:
-        fb_hi = pygame.Surface((136, 136), pygame.SRCALPHA)
-        pygame.draw.polygon(fb_hi, CYAN, [(68, 8), (16, 124), (68, 98), (120, 124)])
-        fb_fl = pygame.Surface((136, 136), pygame.SRCALPHA)
-        pygame.draw.polygon(fb_fl, (255, 255, 255), [(68, 8), (16, 124), (68, 98), (120, 124)])
+        fb_hi = pygame.Surface((140, 140), pygame.SRCALPHA)
+        pygame.draw.polygon(fb_hi, CYAN, [(70, 8), (16, 126), (70, 100), (124, 126)])
+        fb_fl = pygame.Surface((140, 140), pygame.SRCALPHA)
+        pygame.draw.polygon(fb_fl, (255, 255, 255), [(70, 8), (16, 126), (70, 100), (124, 126)])
         rot_hi, rot_fl = _build_rot_cache(fb_hi, fb_fl, ROT_STEP)
-        ships["ship_first.png"] = (fb_hi, fb_fl, pygame.transform.smoothscale(fb_hi, (104, 104)), pygame.transform.smoothscale(fb_hi, (36, 36)), rot_hi, rot_fl)
+        ships["ship_first.png"] = (fb_hi, fb_fl, pygame.transform.smoothscale(fb_hi, (112, 112)), pygame.transform.smoothscale(fb_hi, (40, 40)), rot_hi, rot_fl)
 
     cb(0.90, "LOADING ASTEROIDS...")
     ast_lg, ast_sm = _load_asteroid_frames()

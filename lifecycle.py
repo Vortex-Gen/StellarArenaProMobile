@@ -80,8 +80,8 @@ def open_external_url(url):
 
 
 def _draw_modal_btn(canvas, rect, text, font, color):
-    pygame.draw.rect(canvas, (18, 26, 44), rect, border_radius=10)
-    pygame.draw.rect(canvas, color, rect, width=2, border_radius=10)
+    pygame.draw.rect(canvas, (18, 28, 52), rect, border_radius=12)
+    pygame.draw.rect(canvas, color, rect, width=2, border_radius=12)
     surf = font.render(text, True, color)
     canvas.blit(surf, (rect.centerx - surf.get_width() // 2, rect.centery - surf.get_height() // 2))
 
@@ -89,10 +89,10 @@ def _draw_modal_btn(canvas, rect, text, font, color):
 def first_run_consent_modal(screen, canvas, viewport, clock, fonts, sfx, settings, assets=None, bg_idx=None):
     if settings.get("privacy_accepted", False):
         return True
-    box = pygame.Rect(WIDTH // 2 - 350, HEIGHT // 2 - 210, 700, 420)
-    acc_r = pygame.Rect(box.x + 54, box.y + 235, 592, 48)
-    npa_r = pygame.Rect(box.x + 54, box.y + 295, 592, 48)
-    pol_r = pygame.Rect(box.x + 190, box.y + 356, 320, 42)
+    box = pygame.Rect(WIDTH // 2 - 380, HEIGHT // 2 - 225, 760, 450)
+    acc_r = pygame.Rect(box.x + 56, box.y + 235, 648, 56)
+    npa_r = pygame.Rect(box.x + 56, box.y + 305, 648, 56)
+    pol_r = pygame.Rect(box.x + 210, box.y + 375, 340, 48)
     lines = [
         "Saves, ship upgrades, and HUD settings stay locally on your device.",
         "Ads are served via Google AdMob to keep Stellar Arena free.",
@@ -122,7 +122,7 @@ def first_run_consent_modal(screen, canvas, viewport, clock, fonts, sfx, setting
         for ev in pygame.event.get():
             if handle_common_event(ev, sfx, viewport) or is_back_event(ev):
                 return False
-            if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
+            if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1:
                 clicked = viewport.screen_to_logical(*ev.pos)
             elif ev.type == pygame.FINGERUP:
                 clicked = viewport.norm_to_logical(ev.x, ev.y)

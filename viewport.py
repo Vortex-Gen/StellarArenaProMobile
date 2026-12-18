@@ -29,10 +29,31 @@ class Viewport:
         self.offset_y = (self.win_h - dh) // 2
         self.dst_rect = pygame.Rect(self.offset_x, self.offset_y, dw, dh)
 
+    def _sync_sdl_window(self):
+        pw, ph = 0, 0
+        try:
+            ws = pygame.display.get_window_size()
+            if ws and ws[0] > 0 and ws[1] > 0:
+                pw, ph = int(ws[0]), int(ws[1])
+        except Exception:
+            pass
+        if pw <= 0 or ph <= 0:
+            try:
+                ds = pygame.display.get_desktop_sizes()
+                if ds and ds[0][0] > 0 and ds[0][1] > 0:
+                    pw, ph = int(ds[0][0]), int(ds[0][1])
+            except Exception:
+                pass
+        if pw > 0 and ph > 0:
+            if self.logical_w > self.logical_h and pw < ph:
+                pw, ph = ph, pw
+            if (pw, ph) != (self.win_w, self.win_h):
+                self.handle_resize(pw, ph)
+
     def screen_to_logical(self, sx, sy):
         if self.sdl_scaled:
-            lx = max(0, min(self.logical_w - 1, int(sx)))
-            ly = max(0, min(self.logical_h - 1, int(sy)))
+            lx = max(0, min(self.logical_w - 1, int(round(sx))))
+            ly = max(0, min(self.logical_h - 1, int(round(sy))))
             return lx, ly
         if self.scale <= 0:
             return 0, 0
@@ -41,26 +62,19 @@ class Viewport:
         return max(0, min(self.logical_w - 1, lx)), max(0, min(self.logical_h - 1, ly))
 
     def norm_to_logical(self, nx, ny):
-        if self.sdl_scaled and self.scale > 0:
-            sx = nx * self.win_w
-            sy = ny * self.win_h
-            lx = int((sx - self.offset_x) / self.scale)
-            ly = int((sy - self.offset_y) / self.scale)
-            return max(0, min(self.logical_w - 1, lx)), max(0, min(self.logical_h - 1, ly))
-        return self.screen_to_logical(nx * self.win_w, ny * self.win_h)
+        if self.sdl_scaled:
+            self._sync_sdl_window()
+            if self.scale > 0:
+                sx = float(nx) * self.win_w
+                sy = float(ny) * self.win_h
+                lx = int((sx - self.offset_x) / self.scale)
+                ly = int((sy - self.offset_y) / self.scale)
+                return max(0, min(self.logical_w - 1, lx)), max(0, min(self.logical_h - 1, ly))
+        return self.screen_to_logical(float(nx) * self.win_w, float(ny) * self.win_h)
 
     def present(self, screen, canvas):
         if self.sdl_scaled:
-            try:
-                ds = pygame.display.get_desktop_sizes()
-                if ds and ds[0][0] > 0 and ds[0][1] > 0:
-                    pw, ph = ds[0]
-                    if self.logical_w > self.logical_h and pw < ph:
-                        pw, ph = ph, pw
-                    if (pw, ph) != (self.win_w, self.win_h):
-                        self.handle_resize(pw, ph)
-            except Exception:
-                pass
+            self._sync_sdl_window()
             screen.blit(canvas, (0, 0))
             pygame.display.flip()
             return
