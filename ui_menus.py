@@ -185,7 +185,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         clock.tick(60)
 
 
-def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=False, mode_label="1P ARCADE", arena_mode="walls", bg_idx=0, settings=None):
+def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=False, mode_label="1P ARCADE", arena_mode="walls", bg_idx=0, settings=None, lock_arena=False):
     fonts = assets["fonts"]
     ships = assets["ships"]
     bgs = assets.get("bgs") or []
@@ -221,7 +221,7 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
             draw_btn(canvas, slot_btn, f"SELECT: P{active_slot}", fonts["ui_bold"], CYAN if active_slot == 1 else MAGENTA)
         t_hang = _fit_surf(f"{mode_label} HANGAR", fonts["h2"], CYAN, ar_btn.x - title_x - 14, fonts["ui_bold"])
         canvas.blit(t_hang, (title_x, 39 - t_hang.get_height() // 2))
-        draw_btn(canvas, ar_btn, f"ARENA: {arenas[ar_idx].upper()}", fonts["small"], PURPLE)
+        draw_btn(canvas, ar_btn, f"SECTOR: {arenas[ar_idx].upper()}" if lock_arena else f"ARENA: {arenas[ar_idx].upper()}", fonts["small"], GRAY if lock_arena else PURPLE)
         bg_lbl = f"BG: {bg_name} ({bg_idx + 1}/{len(bgs)})" if bgs else "BG: DEFAULT"
         draw_btn(canvas, bg_btn, bg_lbl, fonts["small"], YELLOW)
 
@@ -327,7 +327,7 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
             if two_player and slot_btn.collidepoint(lx, ly):
                 active_slot = 2 if active_slot == 1 else 1
                 sfx.play("click")
-            elif ar_btn.collidepoint(lx, ly):
+            elif ar_btn.collidepoint(lx, ly) and not lock_arena:
                 ar_idx = (ar_idx + 1) % len(arenas)
                 sfx.play("click")
             elif bg_btn.collidepoint(lx, ly) and bgs:

@@ -189,26 +189,27 @@ class RemoteAdGuard:
         self.refresh_async(force=True)
 
     def refresh_async(self, force=False):
-        if self._is_local_owner():
-            with self._lock:
-                self.ads_enabled = False
-                self.settled = True
-                self.last_mode = "owner_device"
-            return
+        is_owner = self._is_local_owner()
         st = self.get_network_state(verify_tcp=False)
         transport, connected = st["transport"], st["connected"]
         bypass_ok = self._bypass_url_active()
         with self._lock:
             now = time.monotonic()
             self.last_transport = transport
-            if (not connected) or transport == "none":
+            if is_owner:
+                self.ads_enabled = False
+                self.settled = True
+                self.last_mode = "owner_device"
+                if (not bypass_ok) or (not connected) or transport == "none":
+                    return
+            elif (not connected) or transport == "none":
                 self._req_gen += 1
                 self.checking = False
                 self.ads_enabled = True
                 self.settled = True
                 self.last_mode = "offline"
                 return
-            if not bypass_ok:
+            elif not bypass_ok:
                 self._req_gen += 1
                 self.checking = False
                 self.ads_enabled = True
@@ -256,20 +257,21 @@ class RemoteAdGuard:
         threading.Thread(target=_worker, daemon=True).start()
 
     def _sync_transport_transition(self):
-        if self._is_local_owner():
-            with self._lock:
-                self.ads_enabled = False
-                self.settled = True
-                self.last_mode = "owner_device"
-            return self.detect_transport()
+        is_owner = self._is_local_owner()
         st = self.get_network_state(verify_tcp=False)
         transport, connected = st["transport"], st["connected"]
         bypass_ok = self._bypass_url_active()
         need_refresh = False
         with self._lock:
+            if is_owner:
+                self.ads_enabled = False
+                self.settled = True
+                self.last_mode = "owner_device"
             if transport != self.last_transport:
                 self.last_transport = transport
-                if (not connected) or transport == "none":
+                if is_owner:
+                    need_refresh = bool(bypass_ok and connected and transport != "none")
+                elif (not connected) or transport == "none":
                     self._req_gen += 1
                     self.checking = False
                     self.ads_enabled = True

@@ -7,6 +7,7 @@ from monetization import get_ad_manager
 from net_lan import LanSession
 from storage import load_settings
 from ui_menus import draw_btn
+from progression import get_ship_upgrades
 
 
 def _resolve_bg_idx(settings=None, bg_idx=None):
@@ -55,6 +56,7 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
         "arena": arena_mode,
         "skin": db.get("equipped_skin", "default"),
         "trail": db.get("equipped_trail", "default"),
+        "upgrades": get_ship_upgrades(db, p1_ship),
     }
 
     while True:

@@ -61,41 +61,25 @@ def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, s
                     save_settings(settings)
                     sfx.play("click")
                     break
-                pos, is_down, is_up = None, False, False
+                down_pos = None
                 if ev.type == pygame.FINGERDOWN:
-                    pos, is_down = viewport.norm_to_logical(ev.x, ev.y), True
-                elif ev.type == pygame.FINGERMOTION and touch_ctrl._drag_role:
-                    pos = viewport.norm_to_logical(ev.x, ev.y)
-                elif ev.type == pygame.FINGERUP:
-                    pos, is_up = viewport.norm_to_logical(ev.x, ev.y), True
+                    down_pos = viewport.norm_to_logical(ev.x, ev.y)
                 elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and not getattr(ev, "touch", False):
-                    pos, is_down = viewport.screen_to_logical(*ev.pos), True
-                elif ev.type == pygame.MOUSEMOTION and touch_ctrl._drag_role and not getattr(ev, "touch", False):
-                    pos = viewport.screen_to_logical(*ev.pos)
-                elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
-                    pos, is_up = viewport.screen_to_logical(*ev.pos), True
-                if pos:
-                    lx, ly = pos
-                    if is_down:
-                        if done_r.collidepoint(lx, ly):
-                            touch_ctrl._drag_role = None
-                            hud_edit_mode = False
-                            save_settings(settings)
-                            sfx.play("win")
-                        elif rst_r.collidepoint(lx, ly):
-                            touch_ctrl._drag_role = None
-                            touch_ctrl.reset_custom_zones()
-                            sfx.play("click")
-                        else:
-                            for zname, (zx, zy, zr) in touch_ctrl.get_all_zones().items():
-                                if math.hypot(lx - zx, ly - zy) <= zr * 1.3:
-                                    touch_ctrl._drag_role = zname
-                                    break
-                    elif is_up:
+                    down_pos = viewport.screen_to_logical(*ev.pos)
+                if down_pos:
+                    lx, ly = down_pos
+                    if done_r.collidepoint(lx, ly):
                         touch_ctrl._drag_role = None
+                        hud_edit_mode = False
                         save_settings(settings)
-                    elif touch_ctrl._drag_role:
-                        touch_ctrl.update_zone(touch_ctrl._drag_role, lx, ly)
+                        sfx.play("win")
+                        continue
+                    if rst_r.collidepoint(lx, ly):
+                        touch_ctrl._drag_role = None
+                        touch_ctrl.reset_custom_zones()
+                        sfx.play("click")
+                        continue
+                touch_ctrl.handle_edit_event(ev)
             clock.tick(60)
             continue
 
@@ -205,7 +189,7 @@ def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, s
         clock.tick(60)
 
 
-def pause_modal(screen, canvas, viewport, clock, fonts, sfx, settings, touch_ctrl, assets=None):
+def pause_modal(screen, canvas, viewport, clock, fonts, sfx, settings, touch_ctrl, assets=None, hide_restart=False):
     snapshot = canvas.copy()
     dim = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
     dim.fill((4, 6, 14, 185))
@@ -243,7 +227,7 @@ def pause_modal(screen, canvas, viewport, clock, fonts, sfx, settings, touch_ctr
         if bg_r is not None:
             bi = int(settings.get("bg_idx", 0)) % len(bgs)
             draw_btn(canvas, bg_r, f"BG: {bgs[bi][0]} ({bi + 1}/{len(bgs)})", fonts["hud"], CYAN)
-        draw_btn(canvas, rst_r, "RESTART MATCH", fonts["ui_bold"], ORANGE)
+        draw_btn(canvas, rst_r, "RESTART MATCH" if not hide_restart else "RESTART (N/A IN LAN)", fonts["ui_bold"] if not hide_restart else fonts["tiny"], ORANGE if not hide_restart else GRAY)
         draw_btn(canvas, menu_r, "ABORT TO MENU", fonts["ui_bold"], RED)
         viewport.present(screen, canvas)
         clicked = None
@@ -270,7 +254,7 @@ def pause_modal(screen, canvas, viewport, clock, fonts, sfx, settings, touch_ctr
                 save_settings(settings)
                 bg_changed = True
                 sfx.play("click")
-            elif rst_r.collidepoint(lx, ly):
+            elif (not hide_restart) and rst_r.collidepoint(lx, ly):
                 sfx.play("click")
                 return "RESTART"
             elif menu_r.collidepoint(lx, ly):

@@ -297,7 +297,32 @@ class AdMobManager:
     ):
         dim_snap = _dim_copy(canvas, 212)
         guard = get_ad_guard()
-        guard.wait_settled(1.8)
+        guard._sync_transport_transition()
+        if guard._bypass_url_active() and guard.detect_transport() != "none" and not guard.settled:
+            chk_t0 = time.monotonic()
+            while (time.monotonic() - chk_t0) < 1.8 and not guard.settled:
+                br = self._draw_ad_dialog(
+                    canvas, fonts, dim_snap,
+                    "CHECKING NETWORK", reward_desc,
+                    "PLEASE WAIT...", "CANCEL", RED,
+                    pre_dimmed=True,
+                )
+                viewport.present(screen, canvas)
+                clicked = None
+                for ev in pygame.event.get():
+                    if handle_common_event(ev, sfx, viewport):
+                        self.last_status = "QUIT"
+                        return False
+                    if is_back_event(ev):
+                        self.last_status = "CANCELLED"
+                        return False
+                    pos = _click_pos(ev, viewport)
+                    if pos:
+                        clicked = pos
+                if clicked and br.collidepoint(*clicked):
+                    self.last_status = "CANCELLED"
+                    return False
+                clock.tick(60)
         home_bypass = guard.is_home_bypass()
         pause_audio(sfx)
         used_native = False

@@ -8,7 +8,7 @@ from config import (
 )
 from storage import load_db, save_db, load_settings, save_settings, unlock_achievement
 from progression import get_ship_upgrades, advance_daily_mission, add_pilot_xp
-from assets_loader import load_all_assets
+from assets_loader import load_all_assets, load_splash_surface
 from audio import SoundBank
 from fx import ParallaxStarfield, FXManager, wrapped_delta, wrapped_dist, get_wrapped_positions
 from entities import Spaceship, BossShip, AnimatedAsteroid, PowerUp, resolve_asteroid_collisions, ArenaHazards, DefenseDrone
@@ -263,6 +263,7 @@ def _sync_lan_ship_visuals(shp, sd, fx):
     shp.vx, shp.vy = float(sd.get("vx", 0.0)), float(sd.get("vy", 0.0))
     shp.health, shp.shield = float(sd["hp"]), float(sd["sh"])
     shp.overdrive_timer = int(sd.get("od", 0))
+    shp.overdrive_charge = float(sd.get("odc", shp.overdrive_charge))
     shp.reflect_timer = int(sd.get("rf", 0))
     shp.missiles = int(sd.get("msl", shp.missiles))
     shp.ability_cd = int(sd.get("acd", 0))
@@ -342,7 +343,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
 
     eq_skin, eq_trail = db.get("equipped_skin", "default"), db.get("equipped_trail", "default")
     if is_lan_client:
-        p1 = Spaceship(ships_assets, 230, ARENA_H // 2, p2_ship, "left", {}, lan_info[4].get("skin", "default"), lan_info[4].get("trail", "default"))
+        p1 = Spaceship(ships_assets, 230, ARENA_H // 2, p2_ship, "left", lan_info[4].get("upgrades", {}), lan_info[4].get("skin", "default"), lan_info[4].get("trail", "default"))
         p2 = Spaceship(ships_assets, ARENA_W - 230, ARENA_H // 2, p1_ship, "right", get_ship_upgrades(db, p1_ship), eq_skin, eq_trail)
         me_ship, opp_ship = p2, p1
     else:
@@ -360,7 +361,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
 
     if mode in ("ARCADE", "LOCAL2P", "LAN"):
         if not is_lan_client:
-            p2_upgs = get_ship_upgrades(db, p2_ship) if mode == "LOCAL2P" else {}
+            p2_upgs = get_ship_upgrades(db, p2_ship) if mode == "LOCAL2P" else (lan_info[4].get("upgrades", {}) if lan_info else {})
             p2_skin = lan_info[4].get("skin", "default") if lan_info else "default"
             p2_trail = lan_info[4].get("trail", "default") if lan_info else "default"
             p2 = Spaceship(ships_assets, ARENA_W - 230, ARENA_H // 2, p2_ship, "right", p2_upgs, p2_skin, p2_trail)
@@ -432,7 +433,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                 return QUIT_TOKEN, sector_idx
             if is_back_event(ev) or (ev.type == pygame.KEYDOWN and ev.key == pygame.K_p):
                 touch_ctrl.reset()
-                act = pause_modal(screen, canvas, viewport, clock, fonts, sfx, settings, touch_ctrl, assets=assets)
+                act = pause_modal(screen, canvas, viewport, clock, fonts, sfx, settings, touch_ctrl, assets=assets, hide_restart=(mode == "LAN"))
                 bg_idx = int(settings.get("bg_idx", bg_idx))
                 touch_ctrl.reset()
                 if act != "RESUME":
@@ -441,7 +442,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
 
         if touch_ctrl.consume_pause():
             touch_ctrl.reset()
-            act = pause_modal(screen, canvas, viewport, clock, fonts, sfx, settings, touch_ctrl, assets=assets)
+            act = pause_modal(screen, canvas, viewport, clock, fonts, sfx, settings, touch_ctrl, assets=assets, hide_restart=(mode == "LAN"))
             bg_idx = int(settings.get("bg_idx", bg_idx))
             touch_ctrl.reset()
             if act != "RESUME":
@@ -676,7 +677,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                             "x": round(s.x, 1), "y": round(s.y, 1), "a": round(s.angle, 1),
                             "vx": round(s.vx, 2), "vy": round(s.vy, 2),
                             "hp": round(s.health, 1), "sh": round(s.shield, 1),
-                            "od": s.overdrive_timer, "rf": s.reflect_timer,
+                            "od": s.overdrive_timer, "odc": round(s.overdrive_charge, 1), "rf": s.reflect_timer,
                             "msl": s.missiles, "acd": s.ability_cd,
                             "thr": s.thrusting, "inv": s.invuln_timer,
                             "hf": getattr(s, "hit_flash", 0), "dmg": int(s.damage_dealt),
@@ -852,7 +853,23 @@ def main():
     canvas = pygame.Surface((WIDTH, HEIGHT)).convert()
     viewport = Viewport(WIDTH, HEIGHT)
     clock = pygame.time.Clock()
-    assets = load_all_assets()
+    splash_surf = load_splash_surface(WIDTH, HEIGHT)
+    load_font = pygame.font.Font(None, 26)
+    def _on_load_progress(pct, msg):
+        if splash_surf is not None:
+            canvas.blit(splash_surf, (0, 0))
+        else:
+            canvas.fill((6, 10, 22))
+        bw, bh = 520, 18
+        bx, by = (WIDTH - bw) // 2, HEIGHT - 84
+        pygame.draw.rect(canvas, (16, 24, 44), (bx, by, bw, bh), border_radius=9)
+        pygame.draw.rect(canvas, CYAN, (bx, by, max(12, int(bw * max(0.0, min(1.0, pct)))), bh), border_radius=9)
+        pygame.draw.rect(canvas, WHITE, (bx, by, bw, bh), width=1, border_radius=9)
+        ts = load_font.render(str(msg), True, WHITE)
+        canvas.blit(ts, (WIDTH // 2 - ts.get_width() // 2, by - 30))
+        pygame.event.pump()
+        viewport.present(screen, canvas)
+    assets = load_all_assets(progress_cb=_on_load_progress)
     if assets.get("icon"):
         pygame.display.set_icon(assets["icon"])
     sfx = SoundBank(settings.get("sfx_volume", 0.75), settings.get("bgm_volume", 0.45), settings.get("muted", False))
@@ -898,7 +915,10 @@ def main():
                 break
             if sec is None:
                 continue
-            sel = hangar_select(screen, canvas, viewport, clock, assets, db, sfx, False, "CAMPAIGN", arena_mode, bg_idx, settings=settings)
+            sec_cfg = CAMPAIGN_SECTORS[sec % len(CAMPAIGN_SECTORS)]
+            raw_ar = sec_cfg.get("arena_mode", sec_cfg.get("arena", arena_mode))
+            sec_ar = "walls" if raw_ar == "cage" else raw_ar
+            sel = hangar_select(screen, canvas, viewport, clock, assets, db, sfx, False, "CAMPAIGN", sec_ar, bg_idx, settings=settings, lock_arena=True)
             if sel == QUIT_TOKEN:
                 break
             bg_idx = int(settings.get("bg_idx", bg_idx))
@@ -938,7 +958,7 @@ def main():
                 if act == QUIT_TOKEN:
                     running = False
                     break
-                if act == "AGAIN":
+                if act in ("AGAIN", "RESTART"):
                     rm = lan_rematch_wait(screen, canvas, viewport, clock, assets["fonts"], sfx, sess, assets=assets, settings=settings, bg_idx=bg_idx)
                     if rm == QUIT_TOKEN:
                         running = False
