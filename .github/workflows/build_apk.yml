@@ -113,7 +113,7 @@ jobs:
           path: |
             .buildozer
             ~/.buildozer
-          key: buildozer-android36-ndk28c-simd1-${{ hashFiles('buildozer.spec') }}
+          key: buildozer-android36-ndk28c-simd2-${{ hashFiles('buildozer.spec', '.github/patch_p4a_pygame.py') }}
 
       - name: Clone and Patch p4a Pygame SIMD
         run: |
@@ -141,7 +141,7 @@ jobs:
           fi
           FAIL=0
           for so in $SOS; do
-            BAD=$("$NM" -Du "$so" | grep -iE "sse2|avx2|alphablit_" || true)
+            BAD=$("$NM" -Du "$so" | grep -iE "sse2|avx2|alphablit_" | grep -vw "SDL_HasSSE2" || true)
             if [ -n "$BAD" ]; then
               echo "MISSING in $so:"
               echo "$BAD"

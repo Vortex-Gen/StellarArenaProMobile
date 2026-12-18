@@ -12,9 +12,13 @@ addon = '''
 def _simd_patch_dir(build_dir):
     import pathlib, re
     bdir = pathlib.Path(build_dir)
-    sse2 = bdir / "src_c" / "simd_blitters_sse2.c"
-    if not sse2.exists():
-        print("[SIMD-PATCH] missing:", sse2)
+    extras = [
+        f"src_c/{name}"
+        for name in ("simd_blitters_sse2.c", "simd_blitters_avx2.c")
+        if (bdir / "src_c" / name).exists()
+    ]
+    if not extras:
+        print("[SIMD-PATCH] no simd blitters in:", bdir)
         return
     for rel in (
         "buildconfig/Setup.Android.SDL2.in",
@@ -25,17 +29,19 @@ def _simd_patch_dir(build_dir):
         if not t.exists():
             continue
         txt = t.read_text(encoding="utf-8")
-        if "src_c/simd_blitters_sse2.c" in txt:
+        missing = [e for e in extras if e not in txt]
+        if not missing:
             continue
+        ins = " ".join(missing)
         new, n = re.subn(
             r"(?m)^(surface\\s+.*src_c/alphablit\\.c\\b)",
-            r"\\1 src_c/simd_blitters_sse2.c",
+            lambda m: f"{m.group(1)} {ins}",
             txt,
             count=1,
         )
         if n == 1:
             t.write_text(new, encoding="utf-8")
-            print("[SIMD-PATCH] patched:", t)
+            print("[SIMD-PATCH] patched:", t, "->", ins)
 
 _orig_pre = recipe.prebuild_arch
 def _new_pre(arch):
