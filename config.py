@@ -2,8 +2,8 @@ import pygame
 
 WIDTH, HEIGHT = 1280, 720
 ARENA_W, ARENA_H = 1440, 860
-SAFE_MARGIN_X = 44
-SAFE_MARGIN_Y = 12
+SAFE_MARGIN_X = 48
+SAFE_MARGIN_Y = 26
 FPS = 60
 ROT_STEP = 6
 APP_TITLE = "Stellar Arena: Overdrive"
@@ -100,64 +100,84 @@ SHARD_REWARDS = {
 
 SHIP_CONFIG = {
     "ship_first.png": {
-        "name": "Valkyrie Prime", "max_hp": 115, "max_shield": 65, "speed": 0.68,
-        "weapon": "twin", "ability": "EMP Pulse",
-        "desc": "Balanced interceptor. Fires twin plasma bolts & EMP shockwave.",
-        "color": CYAN, "tier": "STARTER", "unlock_cost": 0, "unlock_currency": "free",
-    },
-    "ship_blue.png": {
-        "name": "Apex Orion", "max_hp": 125, "max_shield": 75, "speed": 0.62,
-        "weapon": "single_heavy", "ability": "Aegis Overcharge",
-        "desc": "Heavy railgun cruiser with bullet-reflecting Aegis shield.",
-        "color": (80, 175, 255), "tier": "STARTER", "unlock_cost": 0, "unlock_currency": "free",
+        "name": "Valkyrie Prime", "max_hp": 115, "max_shield": 65, "speed": 0.70, "radius": 26,
+        "weapon": "twin", "ability": "Afterburner Blitz",
+        "desc": "Quad-thruster strike jet. Nose + twin pod guns & flare overdrive.",
+        "color": CYAN, "bullet_color": CYAN, "tier": "STARTER", "unlock_cost": 0, "unlock_currency": "free",
+        "muzzles": [(32, 0, 0.75), (12, -16, 0.65), (12, 16, 0.65)],
+        "thrusters": [(-28, -5, 4, CYAN), (-28, 5, 4, CYAN), (-23, -15, 6, ORANGE), (-23, 15, 6, ORANGE)],
     },
     "ship_cyan.png": {
-        "name": "Neon Striker", "max_hp": 95, "max_shield": 55, "speed": 0.84,
-        "weapon": "rapid", "ability": "Phase Dash",
-        "desc": "Ultra-fast dogfighter with rapid-fire cannon & phase blink.",
-        "color": CYAN, "tier": "PRO", "unlock_cost": 350, "unlock_currency": "shards",
-    },
-    "ship_golg.png": {
-        "name": "Solar Phantom", "max_hp": 110, "max_shield": 60, "speed": 0.72,
-        "weapon": "spread", "ability": "Solar Nova",
-        "desc": "Tri-spread laser bomber with 360-degree solar flare burst.",
-        "color": YELLOW, "tier": "PRO", "unlock_cost": 500, "unlock_currency": "shards",
-    },
-    "ship_magenta.png": {
-        "name": "Cyber Phantom", "max_hp": 100, "max_shield": 55, "speed": 0.79,
-        "weapon": "twin", "ability": "Phase Dash",
-        "desc": "Agile stealth wing with twin pulse guns & ghost phase dash.",
-        "color": MAGENTA, "tier": "ELITE", "unlock_cost": 700, "unlock_currency": "shards",
-    },
-    "ship_orange.png": {
-        "name": "Inferno Hawk", "max_hp": 115, "max_shield": 55, "speed": 0.74,
-        "weapon": "spread", "ability": "Solar Nova",
-        "desc": "Aggressive assault craft built for close-range solar bursts.",
-        "color": ORANGE, "tier": "ELITE", "unlock_cost": 900, "unlock_currency": "shards",
+        "name": "Cyber Striker", "max_hp": 105, "max_shield": 65, "speed": 0.76, "radius": 25,
+        "weapon": "twin", "ability": "EMP Pulse",
+        "desc": "Twin-fang cyber interceptor. Parallel plasma bolts & EMP jammer.",
+        "color": (0, 230, 255), "bullet_color": (80, 245, 255), "tier": "STARTER", "unlock_cost": 0, "unlock_currency": "free",
+        "muzzles": [(30, -11, 1.0), (30, 11, 1.0)],
+        "thrusters": [(-25, -12, 6, CYAN), (-25, 12, 6, CYAN)],
     },
     "ship_sky.png": {
-        "name": "Hyperion Star", "max_hp": 105, "max_shield": 70, "speed": 0.75,
-        "weapon": "rapid", "ability": "EMP Pulse",
-        "desc": "High-cadence strafing fighter that jams enemy systems.",
-        "color": (135, 225, 255), "tier": "ELITE", "unlock_cost": 1200, "unlock_currency": "shards",
+        "name": "Apex Orion", "max_hp": 105, "max_shield": 70, "speed": 0.75, "radius": 24,
+        "weapon": "single_heavy", "ability": "Hyper Rail",
+        "desc": "Sleek needle railgun cruiser. Fires piercing hyper-rail beams.",
+        "color": (120, 210, 255), "bullet_color": (110, 225, 255), "tier": "PRO", "unlock_cost": 350, "unlock_currency": "shards",
+        "muzzles": [(36, 0, 1.0)],
+        "thrusters": [(-29, 0, 7, (90, 195, 255)), (-23, -12, 4, CYAN), (-23, 12, 4, CYAN)],
     },
     "ship_water.png": {
-        "name": "Aegis Leviathan", "max_hp": 145, "max_shield": 90, "speed": 0.56,
-        "weapon": "single_heavy", "ability": "Aegis Overcharge",
-        "desc": "Armored dreadnought with massive hull & reflect shield.",
-        "color": GREEN, "tier": "MYTHIC", "unlock_cost": 30, "unlock_currency": "gems",
+        "name": "Stealth Raptor", "max_hp": 110, "max_shield": 65, "speed": 0.79, "radius": 24,
+        "weapon": "rapid", "ability": "Aegis Overcharge",
+        "desc": "Vectored-nozzle stealth fighter with rapid nose rotary cannons.",
+        "color": GREEN, "bullet_color": (110, 255, 185), "tier": "PRO", "unlock_cost": 500, "unlock_currency": "shards",
+        "muzzles": [(28, -6, 0.95), (28, 6, 0.95)],
+        "thrusters": [(-28, -7, 5, (100, 255, 190)), (-28, 7, 5, (100, 255, 190))],
     },
-    "suyg-removebg-preview.png": {
-        "name": "Quantum Dreadnought", "max_hp": 135, "max_shield": 85, "speed": 0.60,
-        "weapon": "spread", "ability": "EMP Pulse",
-        "desc": "Heavy tri-beam gunship with wide anti-missile EMP wave.",
-        "color": PURPLE, "tier": "MYTHIC", "unlock_cost": 50, "unlock_currency": "gems",
+    "ship_golg.png": {
+        "name": "Solar Striker", "max_hp": 98, "max_shield": 58, "speed": 0.85, "radius": 23,
+        "weapon": "rapid", "ability": "Phase Dash",
+        "desc": "Ultra-fast gold delta stealth wedge with rapid pulse & blink dash.",
+        "color": YELLOW, "bullet_color": GOLD, "tier": "ELITE", "unlock_cost": 700, "unlock_currency": "shards",
+        "muzzles": [(34, 0, 0.9), (18, -10, 0.55), (18, 10, 0.55)],
+        "thrusters": [(-26, -10, 6, GOLD), (-26, 10, 6, GOLD)],
+    },
+    "ship_orange.png": {
+        "name": "Solar Phoenix", "max_hp": 122, "max_shield": 65, "speed": 0.69, "radius": 29,
+        "weapon": "spread", "ability": "Solar Nova",
+        "desc": "Molten hammerhead cruiser firing 3-way spread & 360-degree Solar Nova.",
+        "color": ORANGE, "bullet_color": ORANGE, "tier": "ELITE", "unlock_cost": 900, "unlock_currency": "shards",
+        "muzzles": [(28, -14, 0.9), (32, 0, 1.0), (28, 14, 0.9)],
+        "thrusters": [(-27, 0, 7, GOLD), (-24, -14, 5, ORANGE), (-24, 14, 5, ORANGE)],
     },
     "tehrt-removebg-preview.png": {
-        "name": "Shadow Reaper", "max_hp": 110, "max_shield": 65, "speed": 0.78,
-        "weapon": "rapid", "ability": "Phase Dash",
-        "desc": "Deadly rapid-fire hunter with high-speed tactical blink.",
-        "color": RED, "tier": "MYTHIC", "unlock_cost": 75, "unlock_currency": "gems",
+        "name": "Crimson Reaper", "max_hp": 112, "max_shield": 62, "speed": 0.78, "radius": 27,
+        "weapon": "twin", "ability": "Phase Dash",
+        "desc": "Twin-claw crimson assassin with wide arm cannons & shadow blink.",
+        "color": RED, "bullet_color": RED, "tier": "ELITE", "unlock_cost": 1200, "unlock_currency": "shards",
+        "muzzles": [(22, -21, 1.05), (22, 21, 1.05)],
+        "thrusters": [(-26, 0, 5, RED), (-28, -21, 6, ORANGE), (-28, 21, 6, ORANGE)],
+    },
+    "suyg-removebg-preview.png": {
+        "name": "Hyperion Gunship", "max_hp": 132, "max_shield": 80, "speed": 0.63, "radius": 30,
+        "weapon": "spread", "ability": "Missile Salvo",
+        "desc": "Broad-wing gunship with 4 cannons & 3x homing micro-missile salvo.",
+        "color": (50, 225, 215), "bullet_color": (60, 245, 220), "tier": "MYTHIC", "unlock_cost": 30, "unlock_currency": "gems",
+        "muzzles": [(28, -8, 0.75), (28, 8, 0.75), (12, -26, 0.65), (12, 26, 0.65)],
+        "thrusters": [(-29, 0, 6, CYAN), (-24, -14, 5, ORANGE), (-24, 14, 5, ORANGE)],
+    },
+    "ship_blue.png": {
+        "name": "Aegis Leviathan", "max_hp": 150, "max_shield": 95, "speed": 0.56, "radius": 34,
+        "weapon": "single_heavy", "ability": "Aegis Overcharge",
+        "desc": "4-engine crescent dreadnought with massive armor & reflect shield.",
+        "color": (80, 175, 255), "bullet_color": (95, 195, 255), "tier": "MYTHIC", "unlock_cost": 50, "unlock_currency": "gems",
+        "muzzles": [(34, 0, 1.05), (16, -26, 0.55), (16, 26, 0.55)],
+        "thrusters": [(-30, -13, 5, (80, 175, 255)), (-30, -5, 6, CYAN), (-30, 5, 6, CYAN), (-30, 13, 5, (80, 175, 255))],
+    },
+    "ship_magenta.png": {
+        "name": "Void Arachnid", "max_hp": 125, "max_shield": 85, "speed": 0.68, "radius": 31,
+        "weapon": "spread", "ability": "Void Singularity",
+        "desc": "Alien scythe warship firing void orbs & gravity-pull EMP vortex.",
+        "color": PURPLE, "bullet_color": MAGENTA, "tier": "MYTHIC", "unlock_cost": 75, "unlock_currency": "gems",
+        "muzzles": [(24, -22, 1.0), (24, 22, 1.0)],
+        "thrusters": [(-20, -10, 5, PURPLE), (-20, 10, 5, PURPLE), (-32, 0, 5, MAGENTA)],
     },
 }
 
@@ -200,16 +220,16 @@ MANUAL_SECTIONS = [
         "4. BRAKE/DRIFT: Tap brake button to tighten U-turns & dodge missiles.",
     ]),
     ("WEAPONS & OVERDRIVE", YELLOW, [
-        "TWIN / RAPID / SPREAD / HEAVY: Unique per warplane + Star Shard upgrades!",
+        "UNIQUE HARDPOINTS: Every ship fires from its real wing/nose turrets!",
         "HYPER-OVERDRIVE: Deal damage to charge 100% Golden Overdrive aura!",
         "ROGUELIKE PERKS: Pick 1 of 3 tactical cards after every Wave!",
         "UNLOCKS & SKINS: Earn Shards & Nova Cores to unlock 10 ships & skins.",
     ]),
     ("SPECIAL ABILITIES", GREEN, [
-        "PHASE DASH: High-speed invulnerable blink leaving ghost clones.",
-        "EMP PULSE: Clears enemy bullets, knocks back & jams enemy thrust.",
-        "AEGIS OVERCHARGE: Restores Shield+HP & reflects bullets for 2s!",
-        "SOLAR NOVA: Fires a 12-way radial blaze of solar plasma.",
+        "HYPER RAIL / VOID SINGULARITY: Piercing laser & gravity pull vortex.",
+        "MISSILE SALVO / AFTERBURNER: Multi-rocket barrage & rapid flare blitz.",
+        "EMP PULSE / PHASE DASH: Jam enemies or blink with ghost clones.",
+        "AEGIS OVERCHARGE / SOLAR NOVA: Reflect bullets or 12-way plasma burst.",
     ]),
     ("POWER-UPS & HAZARDS", MAGENTA, [
         "[S] Shield  [+] Repair  [OD] Overdrive  [M] +2 Missiles  [D] Drone",
