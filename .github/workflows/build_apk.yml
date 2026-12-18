@@ -141,7 +141,7 @@ jobs:
           fi
           FAIL=0
           for so in $SOS; do
-            BAD=$("$NM" -Du "$so" | grep -iE "sse2|avx2|alphablit_" | grep -vw "SDL_HasSSE2" || true)
+            BAD=$("$NM" -Du "$so" | grep -iE "sse2|avx2|alphablit_" | grep -vwE "SDL_HasSSE2|SDL_HasAVX2" || true)
             if [ -n "$BAD" ]; then
               echo "MISSING in $so:"
               echo "$BAD"
