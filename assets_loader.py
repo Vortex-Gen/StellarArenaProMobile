@@ -126,6 +126,15 @@ def _build_rot_cache(hi_surf, flash_surf, step=ROT_STEP):
     return rot_hi, rot_fl
 
 
+def ensure_ship_rot_cache(pack):
+    hi_pg, fl_pg, _, _, rot_hi, rot_fl = pack
+    if not rot_hi or not rot_fl:
+        r_hi, r_fl = _build_rot_cache(hi_pg, fl_pg, ROT_STEP)
+        rot_hi.update(r_hi)
+        rot_fl.update(r_fl)
+    return pack
+
+
 def get_tinted_ship_pack(ship_assets, ship_key, skin_id="default"):
     base = ship_assets[ship_key]
     if not skin_id or skin_id == "default" or skin_id not in SKINS_CONFIG:
@@ -143,8 +152,7 @@ def get_tinted_ship_pack(ship_assets, ship_key, skin_id="default"):
     tinted.fill(mult_col, special_flags=pygame.BLEND_RGBA_MULT)
     pr_pg = pygame.transform.smoothscale(tinted, (104, 104))
     hd_pg = pygame.transform.smoothscale(tinted, (36, 36))
-    rot_hi, _ = _build_rot_cache(tinted, fl_pg, ROT_STEP)
-    pack = (tinted, fl_pg, pr_pg, hd_pg, rot_hi, rot_fl)
+    pack = (tinted, fl_pg, pr_pg, hd_pg, {}, {})
     _SKIN_PACK_CACHE[ck] = pack
     return pack
 
@@ -204,8 +212,7 @@ def _load_ship_pack(filename):
             fl_pil = Image.new("RGBA", hi_pil.size, (255, 255, 255, 255))
             fl_pil.putalpha(hi_pil.getchannel("A"))
             hi_pg, fl_pg = _pil_to_pg(hi_pil), _pil_to_pg(fl_pil)
-            rot_hi, rot_fl = _build_rot_cache(hi_pg, fl_pg, ROT_STEP)
-            return hi_pg, fl_pg, _pil_to_pg(clean.resize((104, 104), RESAMPLE_LANCZOS)), _pil_to_pg(clean.resize((36, 36), RESAMPLE_LANCZOS)), rot_hi, rot_fl
+            return hi_pg, fl_pg, _pil_to_pg(clean.resize((104, 104), RESAMPLE_LANCZOS)), _pil_to_pg(clean.resize((36, 36), RESAMPLE_LANCZOS)), {}, {}
         except Exception:
             pass
     try:
@@ -217,8 +224,7 @@ def _load_ship_pack(filename):
         hi_pg = pygame.Surface((136, 136), pygame.SRCALPHA)
         hi_pg.blit(scaled, ((136 - nw) // 2, (136 - nh) // 2))
         fl_pg = pygame.mask.from_surface(hi_pg).to_surface(setcolor=(255, 255, 255, 255), unsetcolor=(0, 0, 0, 0)).convert_alpha()
-        rot_hi, rot_fl = _build_rot_cache(hi_pg, fl_pg, ROT_STEP)
-        return hi_pg, fl_pg, pygame.transform.smoothscale(hi_pg, (104, 104)), pygame.transform.smoothscale(hi_pg, (36, 36)), rot_hi, rot_fl
+        return hi_pg, fl_pg, pygame.transform.smoothscale(hi_pg, (104, 104)), pygame.transform.smoothscale(hi_pg, (36, 36)), {}, {}
     except Exception:
         return None
 

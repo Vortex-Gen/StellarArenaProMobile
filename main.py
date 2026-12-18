@@ -842,16 +842,31 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
 
 
 def main():
+    import os
+    from paths import is_android
+    if is_android():
+        os.environ.setdefault("SDL_HINT_RENDER_DRIVER", "opengles2")
+        os.environ.setdefault("SDL_HINT_RENDER_SCALE_QUALITY", "1")
     pygame.init()
     init_android_platform()
     settings = load_settings()
     db = load_db()
-    info = pygame.display.Info()
-    screen = pygame.display.set_mode((info.current_w or WIDTH, info.current_h or HEIGHT), pygame.RESIZABLE)
+    sdl_scaled = False
+    if is_android():
+        try:
+            screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.SCALED | pygame.FULLSCREEN)
+            sdl_scaled = True
+        except Exception:
+            screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+    else:
+        info = pygame.display.Info()
+        screen = pygame.display.set_mode((info.current_w or WIDTH, info.current_h or HEIGHT), pygame.RESIZABLE)
     pygame.display.set_caption(APP_TITLE)
     apply_immersive_mode()
     canvas = pygame.Surface((WIDTH, HEIGHT)).convert()
-    viewport = Viewport(WIDTH, HEIGHT)
+    viewport = Viewport(WIDTH, HEIGHT, sdl_scaled=sdl_scaled)
+    canvas.fill((6, 10, 22))
+    viewport.present(screen, canvas)
     clock = pygame.time.Clock()
     splash_surf = load_splash_surface(WIDTH, HEIGHT)
     load_font = pygame.font.Font(None, 26)

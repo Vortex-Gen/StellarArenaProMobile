@@ -6,7 +6,7 @@ from config import (
     ARENA_W, ARENA_H, ROT_STEP, SHIP_CONFIG, UPGRADE_CONFIG, TRAILS_CONFIG,
     WHITE, CYAN, MAGENTA, GREEN, YELLOW, GOLD, GRAY, DARK_GRAY, ORANGE, RED, PURPLE,
 )
-from assets_loader import get_tinted_ship_pack
+from assets_loader import get_tinted_ship_pack, ensure_ship_rot_cache
 from fx import wrapped_delta, wrapped_dist, get_wrapped_positions
 
 _BOSS_ROT_CACHE = {}
@@ -372,7 +372,7 @@ class Spaceship:
         self.angle = 0.0 if side == "left" else 180.0
         self.image_key = image_key
         self.name = cfg["name"]
-        pack = get_tinted_ship_pack(ship_assets, image_key, skin_id)
+        pack = ensure_ship_rot_cache(get_tinted_ship_pack(ship_assets, image_key, skin_id))
         self.high_img, self.flash_img, self.prev_img, self.hud_img, self.rot_hi, self.rot_fl = pack
         self.trail_id = trail_id
         self.max_hp = float(cfg["max_hp"] + upg.get("hp", 0) * bon["hp"])

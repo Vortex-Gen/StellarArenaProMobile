@@ -49,24 +49,12 @@ class SoundBank:
             self.sounds["nuke"] = self._synth_noise_sweep(180, 45, 0.45, 0.32)
             self.sounds["error"] = self._synth_sweep(260, 140, 0.10, 0.16, "soft_sq")
 
-            self.bgm_tracks["menu"] = self._synth_bgm_loop(
-                bass_seq=[110.0, 110.0, 87.31, 98.0],
-                arp_seq=[220.0, 261.63, 329.63, 392.0, 329.63, 261.63, 196.0, 246.94],
-                step_dur=0.22,
-                vol=0.22,
-            )
-            self.bgm_tracks["battle"] = self._synth_bgm_loop(
-                bass_seq=[82.41, 82.41, 98.0, 110.0, 82.41, 82.41, 123.47, 98.0],
-                arp_seq=[329.63, 392.0, 493.88, 659.25, 493.88, 392.0, 329.63, 293.66],
-                step_dur=0.14,
-                vol=0.24,
-            )
-            self.bgm_tracks["boss"] = self._synth_bgm_loop(
-                bass_seq=[65.41, 65.41, 73.42, 65.41, 87.31, 82.41, 73.42, 61.74],
-                arp_seq=[261.63, 311.13, 392.0, 523.25, 466.16, 392.0, 311.13, 246.94],
-                step_dur=0.125,
-                vol=0.26,
-            )
+            self.bgm_specs = {
+                "menu": ([110.0, 110.0, 87.31, 98.0], [220.0, 261.63, 329.63, 392.0, 329.63, 261.63, 196.0, 246.94], 0.22, 0.22),
+                "battle": ([82.41, 82.41, 98.0, 110.0, 82.41, 82.41, 123.47, 98.0], [329.63, 392.0, 493.88, 659.25, 493.88, 392.0, 329.63, 293.66], 0.14, 0.24),
+                "boss": ([65.41, 65.41, 73.42, 65.41, 87.31, 82.41, 73.42, 61.74], [261.63, 311.13, 392.0, 523.25, 466.16, 392.0, 311.13, 246.94], 0.125, 0.26),
+            }
+            self.bgm_tracks["menu"] = self._synth_bgm_loop(*self.bgm_specs["menu"])
 
             self.set_volume(self.volume)
             self.set_bgm_volume(self.bgm_volume)
@@ -79,7 +67,7 @@ class SoundBank:
 
     def _synth_bgm_loop(self, bass_seq, arp_seq, step_dur, vol):
         sr = self.sample_rate
-        dup = 2 if sr >= 44100 else 1
+        dup = 4 if sr >= 44100 else (2 if sr >= 22050 else 1)
         eff_sr = sr // dup
         total_steps = len(arp_seq) * 2
         samples = []
@@ -97,11 +85,7 @@ class SoundBank:
                 arp_w = math.sin(a_phase) * math.exp(-3.2 * t)
                 mix = (bass_w * 0.58 + arp_w * 0.42) * vol
                 val = int(max(-32767, min(32767, mix * 32767)))
-                if dup == 2:
-                    samples.append(val)
-                    samples.append(val)
-                else:
-                    samples.append(val)
+                samples.extend([val] * dup)
         return self._make_sound(samples)
 
     def _synth_sweep(self, f0, f1, dur, vol, wave="sine"):
@@ -185,6 +169,11 @@ class SoundBank:
             self.bgm_channel.set_volume(0.0 if self.muted else self.bgm_volume)
 
     def play_bgm(self, track_name="menu"):
+        if track_name not in self.bgm_tracks and track_name in getattr(self, "bgm_specs", {}):
+            try:
+                self.bgm_tracks[track_name] = self._synth_bgm_loop(*self.bgm_specs[track_name])
+            except Exception:
+                return
         if not self.enabled or not self.bgm_channel or track_name not in self.bgm_tracks:
             return
         if self.bgm_volume <= 0.01:

@@ -43,7 +43,6 @@ def apply_immersive_mode():
             Version = autoclass("android.os.Build$VERSION")
             if int(Version.SDK_INT) >= 30:
                 try:
-                    window.setDecorFitsSystemWindows(False)
                     ctrl = window.getInsetsController()
                     if ctrl is not None:
                         InsetsType = autoclass("android.view.WindowInsets$Type")

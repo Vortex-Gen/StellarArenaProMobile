@@ -2,9 +2,10 @@ import pygame
 
 
 class Viewport:
-    def __init__(self, logical_w=1280, logical_h=720):
+    def __init__(self, logical_w=1280, logical_h=720, sdl_scaled=False):
         self.logical_w = int(logical_w)
         self.logical_h = int(logical_h)
+        self.sdl_scaled = bool(sdl_scaled)
         self.win_w = int(logical_w)
         self.win_h = int(logical_h)
         self.scale = 1.0
@@ -29,18 +30,40 @@ class Viewport:
         self.dst_rect = pygame.Rect(self.offset_x, self.offset_y, dw, dh)
 
     def screen_to_logical(self, sx, sy):
+        if self.sdl_scaled:
+            lx = max(0, min(self.logical_w - 1, int(sx)))
+            ly = max(0, min(self.logical_h - 1, int(sy)))
+            return lx, ly
         if self.scale <= 0:
             return 0, 0
         lx = int((sx - self.offset_x) / self.scale)
         ly = int((sy - self.offset_y) / self.scale)
-        lx = max(0, min(self.logical_w - 1, lx))
-        ly = max(0, min(self.logical_h - 1, ly))
-        return lx, ly
+        return max(0, min(self.logical_w - 1, lx)), max(0, min(self.logical_h - 1, ly))
 
     def norm_to_logical(self, nx, ny):
+        if self.sdl_scaled and self.scale > 0:
+            sx = nx * self.win_w
+            sy = ny * self.win_h
+            lx = int((sx - self.offset_x) / self.scale)
+            ly = int((sy - self.offset_y) / self.scale)
+            return max(0, min(self.logical_w - 1, lx)), max(0, min(self.logical_h - 1, ly))
         return self.screen_to_logical(nx * self.win_w, ny * self.win_h)
 
     def present(self, screen, canvas):
+        if self.sdl_scaled:
+            try:
+                ds = pygame.display.get_desktop_sizes()
+                if ds and ds[0][0] > 0 and ds[0][1] > 0:
+                    pw, ph = ds[0]
+                    if self.logical_w > self.logical_h and pw < ph:
+                        pw, ph = ph, pw
+                    if (pw, ph) != (self.win_w, self.win_h):
+                        self.handle_resize(pw, ph)
+            except Exception:
+                pass
+            screen.blit(canvas, (0, 0))
+            pygame.display.flip()
+            return
         sw, sh = screen.get_size()
         if (sw, sh) != (self.win_w, self.win_h):
             self.handle_resize(sw, sh)
