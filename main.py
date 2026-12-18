@@ -10,8 +10,8 @@ from storage import load_db, save_db, load_settings, save_settings, unlock_achie
 from progression import get_ship_upgrades, advance_daily_mission, add_pilot_xp
 from assets_loader import load_all_assets
 from audio import SoundBank
-from fx import ParallaxStarfield, FXManager, wrapped_delta, wrapped_dist
-from entities import Spaceship, BossShip, AnimatedAsteroid, PowerUp, resolve_asteroid_collisions, ArenaHazards
+from fx import ParallaxStarfield, FXManager, wrapped_delta, wrapped_dist, get_wrapped_positions
+from entities import Spaceship, BossShip, AnimatedAsteroid, PowerUp, resolve_asteroid_collisions, ArenaHazards, DefenseDrone
 from touch_controls import TouchControls
 from perks import perk_draft_overlay
 from monetization import get_ad_manager
@@ -79,10 +79,8 @@ def handle_ship_pair_collision(s1, s2, fx, sfx, arena_mode="box"):
         vel_along = (s2.vx - s1.vx) * nx + (s2.vy - s1.vy) * ny
         if vel_along < 0:
             imp = -vel_along * 0.85
-            s1.vx -= imp * nx
-            s1.vy -= imp * ny
-            s2.vx += imp * nx
-            s2.vy += imp * ny
+            s1.vx -= imp * nx; s1.vy -= imp * ny
+            s2.vx += imp * nx; s2.vy += imp * ny
             fx.add_particles((s1.x + s2.x) * 0.5, (s1.y + s2.y) * 0.5, CYAN, 8, (1, 4), 12)
             sfx.play("hit", min_gap=0.12)
 
@@ -187,8 +185,7 @@ def spawn_wave_enemies(ships_assets, wave_num, campaign_sector=None):
                 pool = list(ships_assets.keys())
                 for i in range(extra):
                     sk = pool[(campaign_sector + i) % len(pool)]
-                    ey = 180 + i * 240
-                    e = Spaceship(ships_assets, ARENA_W - 260, ey, sk, "right")
+                    e = Spaceship(ships_assets, ARENA_W - 260, 180 + i * 240, sk, "right")
                     e.max_hp *= (1.0 + campaign_sector * 0.05)
                     e.health = e.max_hp
                     e.personality = pers
@@ -257,6 +254,79 @@ def _apply_lan_fx(ev, fx, sfx):
         sfx.play(ev["k"], min_gap=0.05)
 
 
+def _sync_lan_ship_visuals(shp, sd, fx):
+    ox, oy = shp.x, shp.y
+    nx, ny = float(sd["x"]), float(sd["y"])
+    if abs(nx - ox) > ARENA_W * 0.4 or abs(ny - oy) > ARENA_H * 0.4:
+        shp.trail.clear()
+    shp.x, shp.y, shp.angle = nx, ny, float(sd["a"])
+    shp.vx, shp.vy = float(sd.get("vx", 0.0)), float(sd.get("vy", 0.0))
+    shp.health, shp.shield = float(sd["hp"]), float(sd["sh"])
+    shp.overdrive_timer = int(sd.get("od", 0))
+    shp.reflect_timer = int(sd.get("rf", 0))
+    shp.missiles = int(sd.get("msl", shp.missiles))
+    shp.ability_cd = int(sd.get("acd", 0))
+    shp.thrusting = bool(sd.get("thr", False))
+    shp.invuln_timer = int(sd.get("inv", 0))
+    shp.hit_flash = int(sd.get("hf", 0))
+    shp.damage_dealt = int(sd.get("dmg", shp.damage_dealt))
+    rad = math.radians(shp.angle)
+    shp.trail.append((shp.x - math.cos(rad) * 22, shp.y + math.sin(rad) * 22))
+    if shp.thrusting:
+        fx.add_particles(shp.x - math.cos(rad) * 26, shp.y + math.sin(rad) * 26, GOLD if shp.overdrive_timer > 0 else ORANGE, 2, (1.2, 3.2), 14, 2.2)
+    if sd.get("dr"):
+        if shp.drone is None:
+            shp.drone = DefenseDrone(shp)
+        ang = float(sd.get("da", 0.0))
+        shp.drone.orbit_ang = ang
+        shp.drone.x = shp.x + math.cos(ang) * 54
+        shp.drone.y = shp.y + math.sin(ang) * 54
+    else:
+        shp.drone = None
+
+
+def _draw_lan_asteroids(arena_surf, assets, lan_ast_snap, arena_mode):
+    for a in lan_ast_snap:
+        ax, ay, rad = float(a["x"]), float(a["y"]), int(a.get("r", 35))
+        frames = assets["ast_large"] if a.get("t", 1) else assets["ast_small"]
+        fidx, hf = int(a.get("f", 0)), int(a.get("hf", 0))
+        for px, py in get_wrapped_positions(ax, ay, rad + 6, arena_mode):
+            sx, sy = int(px), int(py)
+            if frames:
+                fr = frames[fidx % len(frames)]
+                arena_surf.blit(fr, fr.get_rect(center=(sx, sy)).topleft)
+                if hf > 0:
+                    pygame.draw.circle(arena_surf, WHITE, (sx, sy), rad, 2)
+            else:
+                pygame.draw.circle(arena_surf, WHITE if hf > 0 else GRAY, (sx, sy), rad)
+
+
+def _draw_lan_powerups(arena_surf, fonts, lan_pu_snap, pu_cache):
+    for p in lan_pu_snap:
+        kind = p.get("k", "shield")
+        pu = pu_cache.get(kind)
+        if pu is None:
+            pu = PowerUp(fonts, kind=kind)
+            pu_cache[kind] = pu
+        pu.x, pu.y = float(p["x"]), float(p["y"])
+        pu.life = int(p.get("l", 300))
+        pu.pulse += 0.1
+        pu.draw(arena_surf, 0.0, 0.0)
+
+
+def _draw_lan_missiles(arena_surf, lan_msl_snap, fx):
+    for m in lan_msl_snap:
+        sx, sy, ang = float(m["x"]), float(m["y"]), float(m.get("a", 0.0))
+        col = tuple(m.get("c", list(ORANGE)))
+        rad = math.radians(ang)
+        tip = (int(sx + math.cos(rad) * 11), int(sy - math.sin(rad) * 11))
+        tl = (int(sx + math.cos(rad + 2.4) * 8), int(sy - math.sin(rad + 2.4) * 8))
+        tr = (int(sx + math.cos(rad - 2.4) * 8), int(sy - math.sin(rad - 2.4) * 8))
+        pygame.draw.polygon(arena_surf, col, [tip, tl, tr])
+        pygame.draw.circle(arena_surf, WHITE, tip, 3)
+        fx.add_particles(sx - math.cos(rad) * 8, sy + math.sin(rad) * 8, ORANGE, 1, (0.4, 1.2), 8, 2.0)
+
+
 def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_ctrl, mode, p1_ship, p2_ship, ai_diff, arena_mode, bg_idx, lan_info=None, sector_idx=0):
     fonts, ships_assets, bgs = assets["fonts"], assets["ships"], assets["bgs"]
     fx = FXManager(fonts)
@@ -305,6 +375,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
 
     sfx.play_bgm("boss" if any(isinstance(e, BossShip) for e in enemies) else "battle")
     bullets, missiles, powerups, lan_ast_snap, lan_msl_snap, lan_pu_snap = [], [], [], [], [], []
+    lan_pu_cache = {}
     asteroids = [AnimatedAsteroid(assets["ast_large"], assets["ast_small"]) for _ in range(4)]
     arena_surf = pygame.Surface((ARENA_W, ARENA_H)).convert()
     pu_timer, accum, step_dt = 300, 0.0, 1.0 / 60.0
@@ -414,24 +485,22 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                     for shp, key_s in ((p1, "p1"), (p2, "p2")):
                         sd = st.get(key_s)
                         if shp and sd:
-                            shp.x, shp.y, shp.angle = sd["x"], sd["y"], sd["a"]
-                            shp.health, shp.shield = sd["hp"], sd["sh"]
-                            shp.overdrive_timer = sd.get("od", 0)
-                            shp.reflect_timer = sd.get("rf", 0)
-                            if "msl" in sd:
-                                shp.missiles = sd["msl"]
-                            if "acd" in sd:
-                                shp.ability_cd = sd["acd"]
-                            if "thr" in sd:
-                                shp.thrusting = sd["thr"]
-                            if "inv" in sd:
-                                shp.invuln_timer = sd["inv"]
-                            if "hf" in sd and hasattr(shp, "hit_flash"):
-                                shp.hit_flash = sd["hf"]
+                            _sync_lan_ship_visuals(shp, sd, fx)
                     bullets = st.get("b", [])
                     lan_ast_snap = st.get("ast", [])
                     lan_msl_snap = st.get("msl", [])
                     lan_pu_snap = st.get("pu", [])
+                    hz = st.get("hz")
+                    hazards.pulse += 0.08
+                    if hz:
+                        hazards.active_kind = hz.get("k")
+                        hazards.timer = hz.get("t", 0)
+                        hazards.pos1 = tuple(hz.get("p1", (ARENA_W // 2, ARENA_H // 2)))
+                        hazards.pos2 = tuple(hz.get("p2", (ARENA_W // 2, ARENA_H // 2)))
+                        hazards.flare_y = hz.get("fy", ARENA_H // 2)
+                        hazards.mines = hz.get("m", [])
+                    else:
+                        hazards.active_kind = None
                 fx.update()
             else:
                 if p1.health > 0:
@@ -453,7 +522,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                         p1.shoot_missile(missiles, enemies, fx, sfx, arena_mode)
                     if p1.drone:
                         p1.drone.update(enemies, bullets, arena_mode, sfx)
-                if p2 is not None and p2.health > 0 and getattr(p2, 'drone', None) is not None:
+                if p2 is not None and p2.health > 0 and getattr(p2, "drone", None) is not None:
                     p2.drone.update([p1], bullets, arena_mode, sfx)
 
                 if mode == "LOCAL2P" and p2 and p2.health > 0:
@@ -491,7 +560,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                     for j in range(i + 1, len(all_ships)):
                         handle_ship_pair_collision(all_ships[i], all_ships[j], fx, sfx, arena_mode)
 
-                if settings.get("arena_events", True) and mode != "LAN":
+                if settings.get("arena_events", True):
                     hazards.update(all_ships, bullets, missiles, arena_mode, fx, sfx)
 
                 for b in bullets[:]:
@@ -602,13 +671,29 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                             break
 
                 if is_lan_host:
+                    def _pack_shp(s):
+                        return {
+                            "x": round(s.x, 1), "y": round(s.y, 1), "a": round(s.angle, 1),
+                            "vx": round(s.vx, 2), "vy": round(s.vy, 2),
+                            "hp": round(s.health, 1), "sh": round(s.shield, 1),
+                            "od": s.overdrive_timer, "rf": s.reflect_timer,
+                            "msl": s.missiles, "acd": s.ability_cd,
+                            "thr": s.thrusting, "inv": s.invuln_timer,
+                            "hf": getattr(s, "hit_flash", 0), "dmg": int(s.damage_dealt),
+                            "dr": 1 if s.drone else 0,
+                            "da": round(s.drone.orbit_ang, 2) if s.drone else 0,
+                        }
+                    hz_pkt = None
+                    if hazards.active_kind:
+                        hz_pkt = {"k": hazards.active_kind, "t": hazards.timer, "p1": list(hazards.pos1), "p2": list(hazards.pos2), "fy": hazards.flare_y, "m": hazards.mines}
                     lan_sess.send_state({
-                        "p1": {"x": p1.x, "y": p1.y, "a": p1.angle, "hp": p1.health, "sh": p1.shield, "od": p1.overdrive_timer, "rf": p1.reflect_timer, "msl": p1.missiles, "acd": p1.ability_cd, "thr": p1.thrusting, "inv": p1.invuln_timer, "hf": getattr(p1, "hit_flash", 0)},
-                        "p2": {"x": p2.x, "y": p2.y, "a": p2.angle, "hp": p2.health, "sh": p2.shield, "od": p2.overdrive_timer, "rf": p2.reflect_timer, "msl": p2.missiles, "acd": p2.ability_cd, "thr": p2.thrusting, "inv": p2.invuln_timer, "hf": getattr(p2, "hit_flash", 0)} if p2 else None,
+                        "p1": _pack_shp(p1),
+                        "p2": _pack_shp(p2) if p2 else None,
                         "b": [{"x": round(b["x"], 1), "y": round(b["y"], 1), "radius": b["radius"], "color": list(b["color"])} for b in bullets[:40]],
-                        "ast": [{"x": round(a.x, 1), "y": round(a.y, 1), "r": int(a.radius)} for a in asteroids[:8]],
-                        "msl": [{"x": round(m.x, 1), "y": round(m.y, 1)} for m in missiles[:10]],
-                        "pu": [{"x": round(p.x, 1), "y": round(p.y, 1)} for p in powerups[:5]],
+                        "ast": [{"x": round(a.x, 1), "y": round(a.y, 1), "r": int(a.radius), "t": 1 if a.size_tier == "large" else 0, "f": int(a.frame_idx), "hf": int(a.hit_flash)} for a in asteroids[:8]],
+                        "msl": [{"x": round(m.x, 1), "y": round(m.y, 1), "a": round(m.angle, 1), "c": list(m.color)} for m in missiles[:10]],
+                        "pu": [{"x": round(p.x, 1), "y": round(p.y, 1), "k": p.kind, "l": int(p.life)} for p in powerups[:5]],
+                        "hz": hz_pkt,
                     })
                 fx.update()
 
@@ -714,23 +799,18 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
             bg_name = "DEEP SPACE"
         stars.update_and_draw(arena_surf, me_ship.vx * 0.12, me_ship.vy * 0.12)
         hazards.draw(arena_surf, 0.0, 0.0)
-        if is_lan_client and lan_ast_snap:
-            for a in lan_ast_snap:
-                pygame.draw.circle(arena_surf, (110, 102, 96), (int(a["x"]), int(a["y"])), int(a["r"]))
+        if is_lan_client:
+            _draw_lan_asteroids(arena_surf, assets, lan_ast_snap, arena_mode)
+            _draw_lan_powerups(arena_surf, fonts, lan_pu_snap, lan_pu_cache)
         else:
             for ast in asteroids:
                 ast.draw(arena_surf, arena_mode, 0.0, 0.0)
-        if is_lan_client:
-            for p in lan_pu_snap:
-                pygame.draw.circle(arena_surf, GOLD, (int(p["x"]), int(p["y"])), 14, 2)
-        else:
             for pu in powerups:
                 pu.draw(arena_surf, 0.0, 0.0)
         for b in bullets:
             pygame.draw.circle(arena_surf, tuple(b["color"]), (int(b["x"]), int(b["y"])), int(b["radius"]))
         if is_lan_client:
-            for m in lan_msl_snap:
-                pygame.draw.circle(arena_surf, ORANGE, (int(m["x"]), int(m["y"])), 6)
+            _draw_lan_missiles(arena_surf, lan_msl_snap, fx)
         else:
             for m in missiles:
                 m.draw(arena_surf, 0.0, 0.0)
@@ -833,7 +913,8 @@ def main():
                     break
                 if act in ("AGAIN", "RESTART", "NEXT_SECTOR"):
                     continue
-                ad_mgr.maybe_show_interstitial(screen, canvas, viewport, clock, assets["fonts"], sfx, db)
+                if ad_mgr.maybe_show_interstitial(screen, canvas, viewport, clock, assets["fonts"], sfx, db) == "QUIT":
+                    running = False
                 sfx.play_bgm("menu")
                 break
         elif mode == "LAN":
@@ -884,7 +965,8 @@ def main():
                 if act in ("AGAIN", "RESTART"):
                     continue
                 if mode != "LOCAL2P":
-                    ad_mgr.maybe_show_interstitial(screen, canvas, viewport, clock, assets["fonts"], sfx, db)
+                    if ad_mgr.maybe_show_interstitial(screen, canvas, viewport, clock, assets["fonts"], sfx, db) == "QUIT":
+                        running = False
                 sfx.play_bgm("menu")
                 break
     pygame.quit()

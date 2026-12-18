@@ -4,6 +4,7 @@ from assets_loader import draw_screen_bg
 from config import WIDTH, HEIGHT, PANEL_BG, CYAN, GREEN, YELLOW, ORANGE, RED, WHITE, GRAY, GOLD
 from storage import save_settings
 from monetization import get_ad_manager
+from network_guard import get_ad_guard
 from ui_menus import draw_btn
 from lifecycle import (
     PRIVACY_POLICY_URL, handle_common_event, is_back_event,
@@ -14,6 +15,8 @@ from lifecycle import (
 def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, sfx, touch_ctrl):
     fonts = assets["fonts"]
     bgs = assets.get("bgs") or []
+    guard = get_ad_guard()
+    guard.refresh_async(force=True)
     back_rect = pygame.Rect(30, 24, 185, 44)
     edit_hud_rect = pygame.Rect(WIDTH - 285, 24, 255, 44)
     policy_rect = pygame.Rect(WIDTH // 2 - 170, HEIGHT - 48, 340, 36)
@@ -124,6 +127,10 @@ def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, s
             vs = fonts["hud"].render(f"<  {v_txt}  >", True, CYAN)
             canvas.blit(vs, (rect.right - vs.get_width() - 28, rect.centery - vs.get_height() // 2))
 
+        dev_s = fonts["tiny"].render(f"DEV ID: {guard.get_device_id()}", True, GRAY)
+        canvas.blit(dev_s, (80, HEIGHT - 36))
+        net_s = fonts["tiny"].render(f"NET: {guard.detect_transport().upper()} | {guard.last_mode.upper()}", True, GREEN if not guard.is_ads_allowed() else GRAY)
+        canvas.blit(net_s, (WIDTH - 80 - net_s.get_width(), HEIGHT - 36))
         draw_btn(canvas, policy_rect, "PRIVACY POLICY", fonts["small"], GRAY)
         viewport.present(screen, canvas)
 
@@ -155,10 +162,8 @@ def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, s
                 continue
             for rect, (key, _) in zip(row_rects, rows):
                 if rect.collidepoint(lx, ly):
-                    if key == "bg_idx":
-                        if bgs:
-                            settings["bg_idx"] = (int(settings.get("bg_idx", 0)) + 1) % len(bgs)
-                            save_settings(settings)
+                    if key == "bg_idx" and bgs:
+                        settings["bg_idx"] = (int(settings.get("bg_idx", 0)) + 1) % len(bgs)
                     elif key == "sfx_volume":
                         nv = round((settings.get("sfx_volume", 0.75) + 0.25) % 1.25, 2)
                         settings["sfx_volume"] = 0.0 if nv > 1.0 else nv
@@ -194,6 +199,7 @@ def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, s
                         settings[key] = "non_personalized" if settings.get(key) != "non_personalized" else "personalized"
                         get_ad_manager().apply_consent(settings)
                     touch_ctrl.sync_from_settings()
+                    save_settings(settings)
                     sfx.play("click")
                     break
         clock.tick(60)

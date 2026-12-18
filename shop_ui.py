@@ -1,4 +1,5 @@
 import math
+import time
 import pygame
 from assets_loader import draw_screen_bg, get_tinted_ship_pack
 from config import (
@@ -9,7 +10,8 @@ from config import (
 from lifecycle import handle_common_event, is_back_event, QUIT_TOKEN
 from monetization import (
     STORE_BUNDLES, purchase_store_bundle,
-    can_claim_free_crate, mark_free_crate_claimed, get_ad_manager,
+    can_claim_free_crate, mark_free_crate_claimed,
+    can_claim_ad_pack, get_ad_manager,
 )
 from progression import (
     unlock_or_equip_skin, unlock_or_equip_trail,
@@ -122,17 +124,31 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                     canvas.blit(_fit_surf(ln, fonts["hud"], WHITE, card.width - 48), (card.x + 24, dy))
                     dy += 24
 
-                btn = pygame.Rect(card.x + 24, card.bottom - 60, 280, 44)
+                btn = pygame.Rect(card.x + 24, card.bottom - 60, 290, 44)
+                can_click = True
                 if b["id"] == "vip_pass" and db.get("vip_pass", False):
-                    lbl, bc = "ACTIVE VIP PILOT", GREEN
-                elif b["ad_required"]:
-                    lbl, bc = "WATCH AD (FREE)", GREEN
+                    lbl, bc, can_click = "ACTIVE VIP PILOT", GREEN, False
+                elif b["id"] == "free_ad_pack":
+                    ok_ad, rem_ad = can_claim_ad_pack(db)
+                    if ok_ad:
+                        lbl, bc = "WATCH AD (FREE)", GREEN
+                    elif rem_ad < 0:
+                        lbl, bc, can_click = "DAILY LIMIT (8/8)", GRAY, False
+                    else:
+                        lbl, bc, can_click = f"READY IN {rem_ad // 60}M {rem_ad % 60:02d}S", GRAY, False
+                elif b["id"] == "starter_supply":
+                    rem_st = int(max(0.0, 900.0 - (time.time() - float(db.get("last_starter_ts", 0.0)))))
+                    if rem_st == 0:
+                        lbl, bc = "CLAIM FREE CACHE", GREEN
+                    else:
+                        lbl, bc, can_click = f"READY IN {rem_st // 60}M {rem_st % 60:02d}S", GRAY, False
                 elif b["cost_shards"] > 0:
                     lbl, bc = f"{b['cost_shards']} SHARDS", CYAN
                 else:
                     lbl, bc = f"{b['cost_gems']} NOVA CORES", GOLD
                 _draw_btn(canvas, btn, lbl, fonts["ui_bold"], bc)
-                click_actions.append((btn, ("bundle", b)))
+                if can_click:
+                    click_actions.append((btn, ("bundle", b)))
 
         elif active_tab == "SKINS & TRAILS":
             prev_box = pygame.Rect(46, 148, 330, 500)
@@ -219,19 +235,16 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                 pygame.draw.rect(canvas, ccol, box, width=2, border_radius=16)
                 ct = _fit_surf(cname, fonts["h2"], ccol, box.width - 32, fonts["ui_bold"])
                 canvas.blit(ct, (box.centerx - ct.get_width() // 2, box.y + 24))
-
                 rad_c = 44 + int(math.sin(pulse + i) * 4)
                 pygame.draw.rect(canvas, (24, 34, 62), (box.centerx - rad_c, box.y + 92, rad_c * 2, rad_c * 2), border_radius=14)
                 pygame.draw.rect(canvas, ccol, (box.centerx - rad_c, box.y + 92, rad_c * 2, rad_c * 2), width=3, border_radius=14)
                 qm = fonts["h1"].render("?", True, WHITE)
                 canvas.blit(qm, (box.centerx - qm.get_width() // 2, box.y + 92 + rad_c - qm.get_height() // 2))
-
                 dy = box.y + 214
                 for ln in _wrap_lines(cdesc, fonts["small"], box.width - 36, max_lines=2):
                     ds = _fit_surf(ln, fonts["small"], WHITE, box.width - 36)
                     canvas.blit(ds, (box.centerx - ds.get_width() // 2, dy))
                     dy += 24
-
                 btn = pygame.Rect(box.x + 28, box.bottom - 66, box.width - 56, 46)
                 _draw_btn(canvas, btn, blbl, fonts["ui_bold"], ccol if enabled else GRAY)
                 if enabled:
@@ -250,8 +263,7 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
             canvas.blit(fonts["h2"].render("7-DAY DAILY CHECK-IN", True, GREEN), (52, 146))
             for idx, (_, _, rlbl) in enumerate(rewards):
                 d_num = idx + 1
-                dx = 52 + idx * 168
-                d_rect = pygame.Rect(dx, 188, 156, 130)
+                d_rect = pygame.Rect(52 + idx * 168, 188, 156, 130)
                 is_cur = (d_num == next_day)
                 is_done = (d_num < next_day) or (is_cur and not can_claim)
                 pygame.draw.rect(canvas, (22, 36, 62) if (is_cur and can_claim) else PANEL_BG, d_rect, border_radius=10)
@@ -276,8 +288,7 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
             pp_hdr = _fit_surf(f"PILOT PASS TRACK  (PASS XP: {pxp})", fonts["h2"], GOLD, WIDTH - 104, fonts["ui_bold"])
             canvas.blit(pp_hdr, (52, 398))
             for tier in range(1, 7):
-                tx = 52 + (tier - 1) * 198
-                t_rect = pygame.Rect(tx, 442, 186, 168)
+                t_rect = pygame.Rect(52 + (tier - 1) * 198, 442, 186, 168)
                 req = tier * 300
                 unlocked = pxp >= req
                 is_claimed = tier in claimed_tiers
@@ -338,7 +349,7 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                                 return QUIT_TOKEN
                             if ok and ad_res[0]:
                                 status_msg, status_col = ad_res[1], GREEN
-                            elif ok and not ad_res[0]:
+                            elif ok:
                                 status_msg, status_col = ad_res[1] or "CLAIM FAILED", RED
                             else:
                                 status_msg = "AD UNAVAILABLE - CHECK NET" if getattr(ad_mgr, "last_status", "") == "UNAVAILABLE" else "AD CANCELLED"
@@ -385,5 +396,4 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                         status_msg, status_col = msg, GREEN if ok else RED
                         sfx.play("achievement" if ok else "error")
                     break
-
         clock.tick(60)

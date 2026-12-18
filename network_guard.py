@@ -1,15 +1,19 @@
+import hashlib
 import json
 import socket
 import threading
 import time
+import urllib.parse
 import urllib.request
 from paths import is_android
 
-# Production mein khaali rakho. Sirf debug QA ke liye HTTPS URL daalo.
-AD_GUARD_URL = ""
-ALLOW_BYPASS_IN_RELEASE = False
+# Apna Cloudflare Worker HTTPS URL yahan daalo deploy karne ke baad:
+AD_GUARD_URL = "https://stellar-guard.syedmohammedali1412.workers.dev"
+ALLOW_BYPASS_IN_RELEASE = True
+# Optional: Apna 16-char DEV ID (Settings ke bottom me dikhega) yahan bhi daal sakte ho:
+OWNER_DEVICE_IDS = set()
 CHECK_INTERVAL_SEC = 30.0
-HTTP_TIMEOUT_SEC = 1.5
+HTTP_TIMEOUT_SEC = 1.6
 PENDING_GRACE_SEC = 2.2
 NET_CACHE_SEC = 1.0
 
@@ -27,6 +31,7 @@ class RemoteAdGuard:
         self.url = (url or "").strip()
         self._lock = threading.Lock()
         self._debug_cached = None
+        self._dev_id_cached = None
         self.ads_enabled = True
         self.checking = False
         self.last_check_ts = 0.0
@@ -36,7 +41,8 @@ class RemoteAdGuard:
         self._net_cache = ("wifi", True, True)
         self._net_cache_ts = 0.0
         self._req_gen = 0
-        self.settled = not self._bypass_url_active()
+        self.settled = False
+        self._apply_local_owner_check()
 
     def _is_debug_build(self):
         if self._debug_cached is not None:
@@ -57,21 +63,62 @@ class RemoteAdGuard:
         except Exception:
             return False
 
+    def get_device_id(self):
+        if self._dev_id_cached:
+            return self._dev_id_cached
+        raw = ""
+        if is_android():
+            try:
+                from jnius import autoclass
+                PA = autoclass("org.kivy.android.PythonActivity")
+                act = PA.mActivity
+                if act is not None:
+                    Secure = autoclass("android.provider.Settings$Secure")
+                    aid = Secure.getString(act.getContentResolver(), Secure.ANDROID_ID)
+                    if aid:
+                        raw = f"AND:{aid}"
+            except Exception:
+                raw = ""
+        if not raw:
+            try:
+                raw = f"HOST:{socket.gethostname()}"
+            except Exception:
+                raw = "HOST:LOCAL"
+        digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16].upper()
+        if is_android() and raw.startswith("AND:"):
+            self._dev_id_cached = digest
+        return digest
+
+    def _is_local_owner(self):
+        if not OWNER_DEVICE_IDS:
+            return False
+        return self.get_device_id() in {x.strip().upper() for x in OWNER_DEVICE_IDS}
+
+    def _apply_local_owner_check(self):
+        if self._is_local_owner():
+            self.ads_enabled = False
+            self.settled = True
+            self.last_mode = "owner_device"
+            return True
+        self.settled = not self._bypass_url_active()
+        return False
+
     def _bypass_url_active(self, url_val=None):
-        u = self.url if url_val is None else url_val
-        if not u.startswith("https://"):
+        u = (self.url if url_val is None else url_val).strip()
+        if not u.startswith("https://") or "YOUR-WORKER" in u:
             return False
         return bool(ALLOW_BYPASS_IN_RELEASE or self._is_debug_build())
 
     def set_url(self, url):
         new_url = (url or "").strip()
-        bypass_ok = self._bypass_url_active(new_url)
         with self._lock:
             self.url = new_url
             self._req_gen += 1
             self.checking = False
+            if self._apply_local_owner_check():
+                return
             self.ads_enabled = True
-            if not bypass_ok:
+            if not self._bypass_url_active(new_url):
                 self.settled = True
                 self.last_mode = "release_locked" if new_url.startswith("https://") else "no_guard_url"
             else:
@@ -137,29 +184,23 @@ class RemoteAdGuard:
         st = self.get_network_state(verify_tcp=verify_tcp)
         return bool(st["connected"] and st["validated"])
 
-    def _invalidate_transport_cache(self):
-        self._net_cache_ts = 0.0
-
     def on_foreground(self):
-        self._invalidate_transport_cache()
+        self._net_cache_ts = 0.0
         self.refresh_async(force=True)
 
     def refresh_async(self, force=False):
+        if self._is_local_owner():
+            with self._lock:
+                self.ads_enabled = False
+                self.settled = True
+                self.last_mode = "owner_device"
+            return
         st = self.get_network_state(verify_tcp=False)
-        transport = st["transport"]
-        connected = st["connected"]
+        transport, connected = st["transport"], st["connected"]
         bypass_ok = self._bypass_url_active()
         with self._lock:
             now = time.monotonic()
             self.last_transport = transport
-            if transport == "mobile":
-                self._req_gen += 1
-                self.checking = False
-                self.ads_enabled = True
-                self.settled = True
-                self.last_mode = "mobile_live"
-                self.last_check_ts = now
-                return
             if (not connected) or transport == "none":
                 self._req_gen += 1
                 self.checking = False
@@ -172,7 +213,7 @@ class RemoteAdGuard:
                 self.checking = False
                 self.ads_enabled = True
                 self.settled = True
-                self.last_mode = "release_locked" if self.url.startswith("https://") else "no_guard_url"
+                self.last_mode = "mobile_live" if transport == "mobile" else "no_guard_url"
                 return
             if self.checking and not force:
                 return
@@ -182,7 +223,9 @@ class RemoteAdGuard:
             gen = self._req_gen
             self.checking = True
             self.last_check_ts = now
-            url_now = self.url
+            sep = "&" if "?" in self.url else "?"
+            dev_q = urllib.parse.quote(self.get_device_id())
+            url_now = f"{self.url}{sep}dev={dev_q}&t={urllib.parse.quote(transport)}"
         self._start_worker(gen, url_now)
 
     def _start_worker(self, gen, url_now):
@@ -190,25 +233,21 @@ class RemoteAdGuard:
             new_ads = True
             new_mode = "fallback_live"
             try:
-                req = urllib.request.Request(
-                    url_now, headers={"User-Agent": "StellarArenaOverdrive/1.0"}
-                )
+                req = urllib.request.Request(url_now, headers={"User-Agent": "StellarArenaOverdrive/1.0"})
                 with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_SEC) as resp:
-                    raw = resp.read(4096).decode("utf-8", errors="ignore")
-                    data = json.loads(raw)
+                    data = json.loads(resp.read(4096).decode("utf-8", errors="ignore"))
                     if isinstance(data, dict) and "ads" in data:
                         new_ads = bool(data["ads"])
-                        new_mode = str(data.get("mode", "home_wifi" if not new_ads else "live"))
+                        new_mode = str(data.get("mode", "bypass" if not new_ads else "live"))
             except Exception:
                 new_ads = True
                 new_mode = "timeout_live"
             finally:
                 with self._lock:
-                    stale = (gen != self._req_gen)
-                    if not stale:
-                        if self.last_transport == "mobile":
-                            self.ads_enabled = True
-                            self.last_mode = "mobile_live"
+                    if gen == self._req_gen:
+                        if self._is_local_owner():
+                            self.ads_enabled = False
+                            self.last_mode = "owner_device"
                         else:
                             self.ads_enabled = new_ads
                             self.last_mode = new_mode
@@ -217,28 +256,26 @@ class RemoteAdGuard:
         threading.Thread(target=_worker, daemon=True).start()
 
     def _sync_transport_transition(self):
+        if self._is_local_owner():
+            with self._lock:
+                self.ads_enabled = False
+                self.settled = True
+                self.last_mode = "owner_device"
+            return self.detect_transport()
         st = self.get_network_state(verify_tcp=False)
-        transport = st["transport"]
-        connected = st["connected"]
+        transport, connected = st["transport"], st["connected"]
         bypass_ok = self._bypass_url_active()
         need_refresh = False
         with self._lock:
-            prev = self.last_transport
-            if transport != prev:
+            if transport != self.last_transport:
                 self.last_transport = transport
-                if transport == "mobile":
-                    self._req_gen += 1
-                    self.checking = False
-                    self.ads_enabled = True
-                    self.settled = True
-                    self.last_mode = "mobile_live"
-                elif (not connected) or transport == "none":
+                if (not connected) or transport == "none":
                     self._req_gen += 1
                     self.checking = False
                     self.ads_enabled = True
                     self.settled = True
                     self.last_mode = "offline"
-                elif prev in ("", "mobile", "none") and bypass_ok:
+                elif bypass_ok:
                     self.settled = False
                     self._pending_since = time.monotonic()
                     need_refresh = True
@@ -247,8 +284,10 @@ class RemoteAdGuard:
         return transport
 
     def wait_settled(self, timeout=1.8):
+        if self._is_local_owner():
+            return
         transport = self._sync_transport_transition()
-        if transport in ("mobile", "none"):
+        if transport == "none":
             return
         t0 = time.monotonic()
         while (time.monotonic() - t0) < timeout:
@@ -258,11 +297,11 @@ class RemoteAdGuard:
             time.sleep(0.05)
 
     def is_ads_allowed(self):
-        transport = self._sync_transport_transition()
+        if self._is_local_owner():
+            return False
+        self._sync_transport_transition()
         bypass_ok = self._bypass_url_active()
         with self._lock:
-            if transport in ("mobile", "none"):
-                return True
             if not bypass_ok:
                 return True
             if (not self.settled) and (time.monotonic() - self._pending_since) < PENDING_GRACE_SEC:
@@ -270,13 +309,12 @@ class RemoteAdGuard:
             return bool(self.ads_enabled)
 
     def is_home_bypass(self):
+        if self._is_local_owner():
+            return True
         transport = self._sync_transport_transition()
-        bypass_ok = self._bypass_url_active()
+        if transport == "none" or not self._bypass_url_active():
+            return False
         with self._lock:
-            if transport in ("mobile", "none"):
-                return False
-            if not bypass_ok:
-                return False
             return bool(self.settled and not self.ads_enabled)
 
 
