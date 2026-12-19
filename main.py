@@ -10,7 +10,7 @@ from storage import load_db, save_db, load_settings, save_settings, unlock_achie
 from progression import get_ship_upgrades, advance_daily_mission, add_pilot_xp, apply_ranked_result, get_ship_evo_level
 from assets_loader import load_all_assets, load_splash_surface
 from audio import SoundBank
-from fx import ParallaxStarfield, FXManager
+from fx import ParallaxStarfield, FXManager, wrapped_delta, wrapped_dist
 from entities import Spaceship, BossShip, AnimatedAsteroid, PowerUp, resolve_asteroid_collisions, ArenaHazards
 from touch_controls import TouchControls
 from perks import perk_draft_overlay, pick_random_perks, apply_perk_to_ship
@@ -226,8 +226,8 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                         if settings.get("aim_assist", True) and enemies:
                             ae = [e for e in enemies if e.health > 0]
                             if ae:
-                                tgt = min(ae, key=lambda e: math.hypot(e.x - p1.x, e.y - p1.y))
-                                diff = (math.degrees(math.atan2(-(tgt.y - p1.y), tgt.x - p1.x)) % 360 - p1.angle + 180) % 360 - 180
+                                tgt = min(ae, key=lambda e: wrapped_dist(p1.x, p1.y, e.x, e.y, arena_mode))
+                                adx, ady = wrapped_delta(p1.x, p1.y, tgt.x, tgt.y, arena_mode); diff = (math.degrees(math.atan2(-ady, adx)) % 360 - p1.angle + 180) % 360 - 180
                                 if abs(diff) < 14: p1.angle = (p1.angle + diff * 0.28) % 360
                         p1.shoot(bullets, fx, sfx, enemies, missiles, arena_mode)
                     if bool(keys[c1["ability"]]) or t_act["ability"]: p1.activate_ability(bullets, enemies, fx, sfx, arena_mode, missiles=missiles)
@@ -259,7 +259,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                 for en in enemies:
                     if en.health > 0:
                         if isinstance(en, BossShip): en.update_boss(allies, bullets, fx, sfx)
-                        else: update_ai_ship(en, p1, asteroids, powerups, bullets, missiles, arena_mode, eff_ai_diff, fx, sfx, getattr(en, "personality", "BALANCED"))
+                        else: update_ai_ship(en, min((a for a in allies if a.health > 0 and a.downed_timer == 0), key=lambda a: wrapped_dist(en.x, en.y, a.x, a.y, arena_mode), default=p1), asteroids, powerups, bullets, missiles, arena_mode, eff_ai_diff, fx, sfx, getattr(en, "personality", "BALANCED"))
 
             if is_coop:
                 for al in allies:
@@ -308,7 +308,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                         for a in allies:
                             if a.downed_timer > 0: a.downed_timer = 0; a.health = a.max_hp * 0.6
                             apply_perk_to_ship(a, pk["id"])
-                        ann_txt, ann_col, ann_timer = f"WAVE {wave_num}! SQUAD +{pk['title']}", GOLD, 130
+                        ann_txt, ann_col, ann_timer = f"WAVE {wave_num}! SQUAD +{pk['title']}", GOLD, 130; is_lan_host and emit_lan_fx(lan_sess, {"t": "txt", "x": WIDTH // 2, "y": 140, "s": ann_txt, "c": list(GOLD)})
                     else:
                         touch_ctrl.reset()
                         if perk_draft_overlay(screen, canvas, viewport, clock, fonts, sfx, [me_ship]) == QUIT_TOKEN: return QUIT_TOKEN, sector_idx
@@ -321,7 +321,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                 if is_lan_host:
                     lan_sess.send_match_over({"winner": "coop" if is_coop else "p1"}); lan_sess.flush_tx_wait(0.4)
                     return _finish_match(True), sector_idx
-                pending_end, end_delay_t, fx.slowmo_timer = True, 34, 34
+                pending_end, end_delay_t, fx.slowmo_timer = True, 18, 54
 
         cx, cy, _ = cam.update(allies, "FOLLOW", fx.shake)
         if bgs: canvas.blit(get_arena_bg(bgs[bg_idx % len(bgs)][1], (WIDTH, HEIGHT)), (0, 0))

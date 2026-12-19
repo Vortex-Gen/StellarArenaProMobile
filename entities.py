@@ -122,20 +122,20 @@ class Spaceship:
         rad = math.radians(self.angle)
         if self.ult_type == "orbital_beam":
             fx.add_beam(self.x, self.y, self.x + math.cos(rad) * 1200, self.y - math.sin(rad) * 1200, GOLD, 24, 16)
-            for en in enemies:
+            for en in (enemies or ()):
                 if en.health > 0:
                     dx, dy = wrapped_delta(self.x, self.y, en.x, en.y, arena_mode)
                     if abs(math.sin(math.radians(math.degrees(math.atan2(-dy, dx)) - self.angle))) * math.hypot(dx, dy) < 62:
                         en.take_damage(75, fx, sfx, self, False, True)
             fx.add_text(self.x, self.y - 34, "ORBITAL BEAM!", GOLD)
         elif self.ult_type == "time_freeze":
-            for en in enemies:
+            for en in (enemies or ()):
                 if en.health > 0: en.chrono_timer = 260; en.take_damage(24, fx, sfx, self, False)
             fx.add_text(self.x, self.y - 34, "CHRONO FREEZE!", CYAN)
         elif self.ult_type == "emp_storm":
             for b in bullets[:]:
                 if b["side"] != self.side: bullets.remove(b)
-            for en in enemies:
+            for en in (enemies or ()):
                 if en.health > 0:
                     fx.add_lightning(self.x, self.y, en.x, en.y, CYAN, 14)
                     en.jam_timer = 150; en.take_damage(52, fx, sfx, self, False, True)
@@ -165,7 +165,7 @@ class Spaceship:
             fx.add_shockwave(self.x, self.y, CYAN, 190); fx.trigger_shake(7, 2)
             for b in bullets[:]:
                 if b["side"] != self.side and wrapped_dist(b["x"], b["y"], self.x, self.y, arena_mode) < 190: bullets.remove(b)
-            for en in enemies:
+            for en in (enemies or ()):
                 if en.health > 0 and wrapped_dist(self.x, self.y, en.x, en.y, arena_mode) < 190:
                     en.jam_timer = 105; en.take_damage(15, fx, sfx, self, False); fx.add_lightning(self.x, self.y, en.x, en.y, CYAN, 10)
         elif ab == "Aegis Overcharge":
@@ -187,7 +187,7 @@ class Spaceship:
             fx.add_shockwave(self.x, self.y, PURPLE, 210); fx.trigger_shake(7, 2)
             for b in bullets[:]:
                 if b["side"] != self.side and wrapped_dist(b["x"], b["y"], self.x, self.y, arena_mode) < 210: bullets.remove(b)
-            for en in enemies:
+            for en in (enemies or ()):
                 if en.health > 0:
                     dx, dy = wrapped_delta(en.x, en.y, self.x, self.y, arena_mode); d = math.hypot(dx, dy)
                     if 20 < d < 240: en.vx += (dx / d) * 8.5; en.vy += (dy / d) * 8.5; en.jam_timer = 85; en.take_damage(16, fx, sfx, self, False)
@@ -267,9 +267,9 @@ class Spaceship:
         if self.cooldown > 0 or self.downed_timer > 0: return
         mz = self.muzzles or [(28, 0, 1.0)]
         wm = self.weapon_mode
-        if wm == "chain" and enemies:
+        if wm == "chain":
             mx, my = self._hardpoint_pos(30, 0); rad = math.radians(self.angle)
-            valid = [e for e in enemies if e.health > 0 and wrapped_dist(mx, my, e.x, e.y, arena_mode) < 440]
+            valid = [e for e in (enemies or ()) if e.health > 0 and wrapped_dist(mx, my, e.x, e.y, arena_mode) < 440]
             hit = next((e for e in sorted(valid, key=lambda x: wrapped_dist(mx, my, x.x, x.y, arena_mode))
                         if abs((math.degrees(math.atan2(-(e.y - my), e.x - mx)) - self.angle + 180) % 360 - 180) < 32), None)
             if hit:
@@ -280,23 +280,28 @@ class Spaceship:
                 sfx.play("rapid"); cd = 13
             else:
                 fx.add_lightning(mx, my, mx + math.cos(rad) * 260, my - math.sin(rad) * 260, CYAN, 6); sfx.play("rapid"); cd = 13
-        elif wm == "beam" and enemies:
+        elif wm == "beam":
             mx, my = self._hardpoint_pos(34, 0); rad = math.radians(self.angle)
             fx.add_beam(mx, my, mx + math.cos(rad) * 620, my - math.sin(rad) * 620, GOLD if self.overdrive_timer > 0 else CYAN, 9, 5)
-            for en in enemies:
+            for en in (enemies or ()):
                 if en.health > 0:
                     dx, dy = wrapped_delta(mx, my, en.x, en.y, arena_mode); d = math.hypot(dx, dy)
                     if d < 620 and abs((math.degrees(math.atan2(-dy, dx)) - self.angle + 180) % 360 - 180) < 12:
                         en.take_damage(10.5, fx, sfx, self, False)
             sfx.play("laser", min_gap=0.07); cd = 7
-        elif wm == "swarm" and missiles is not None and enemies and len([m for m in missiles if m.owner is self and m.is_drone]) < 4:
-            valid = [e for e in enemies if e.health > 0]
-            tgt = min(valid, key=lambda e: wrapped_dist(self.x, self.y, e.x, e.y, arena_mode)) if valid else None
-            for fwd, side_o, _ in mz[:2]:
-                bx, by = self._hardpoint_pos(fwd, side_o)
-                missiles.append(HomingMissile(bx, by, self.angle + (-12 if side_o < 0 else 12), self.side, tgt, GREEN, self, 10.5, True))
-                fx.add_muzzle(bx, by, GREEN, 7)
-            sfx.play("missile"); cd = 22
+        elif wm == "swarm":
+            valid = [e for e in (enemies or ()) if e.health > 0]
+            if missiles is not None and len([m for m in missiles if m.owner is self and m.is_drone]) < 4:
+                tgt = min(valid, key=lambda e: wrapped_dist(self.x, self.y, e.x, e.y, arena_mode)) if valid else None
+                for fwd, side_o, _ in mz[:2]:
+                    bx, by = self._hardpoint_pos(fwd, side_o)
+                    missiles.append(HomingMissile(bx, by, self.angle + (-12 if side_o < 0 else 12), self.side, tgt, GREEN, self, 10.5, True))
+                    fx.add_muzzle(bx, by, GREEN, 7)
+                sfx.play("missile"); cd = 22
+            else:
+                for fwd, side_o, sc in mz[:2]:
+                    bx, by, c = self._spawn_bullet(bullets, self.angle, 1.05, 8.0 * sc, 3.6, fwd, side_o, "bolt", GREEN); fx.add_muzzle(bx, by, c, 6)
+                sfx.play("rapid"); cd = 12
         elif wm == "flak":
             bx, by, c = self._spawn_bullet(bullets, self.angle, 0.88, 17.0, 6.8, 30, 0, "flak"); fx.add_muzzle(bx, by, c, 10); sfx.play("heavy"); cd = 18
         elif wm == "katana":

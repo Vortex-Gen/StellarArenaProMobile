@@ -245,7 +245,7 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
         eq_skin = db.get("equipped_skin", "default")
         pack = get_tinted_ship_pack(ships, sel_key, eq_skin)
         aq = int(round((math.sin(pulse) * 14) / 2.0) * 2)
-        rot_s = rot_cache.setdefault((sel_key, eq_skin, aq), pygame.transform.rotozoom(pack[0], aq, 1.25))
+        rk = (sel_key, eq_skin, aq); rot_s = rot_cache[rk] if rk in rot_cache else rot_cache.setdefault(rk, pygame.transform.rotozoom(pack[0], aq, 1.25))
         canvas.blit(rot_s, rot_s.get_rect(center=(prev_box.centerx, prev_box.y + 84)).topleft)
         evo_lv, wins, nxt_w = get_ship_evo_level(db, sel_key)
         stitle = fit_surf(f"{sel_cfg.get('name', '').upper()} (EVO {evo_lv})", fonts["h2"], GOLD if evo_lv >= 3 else sel_cfg.get("color", CYAN), prev_box.width - 28)
