@@ -1,707 +1,178 @@
 name: Build Android APK and AAB
+
 on:
-push:
-branches: [ main ]
-workflow_dispatch:
-inputs:
-build_type:
-description: Select artifact to build
-required: true
-default: both
-type: choice
-options: [both, apk, aab]
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: Select artifact to build
+        required: true
+        default: both
+        type: choice
+        options: [both, apk, aab]
+
 jobs:
-build:
-runs-on: ubuntu-22.04
-steps:
-- uses: actions/checkout@v4
-- uses: actions/setup-java@v4
-with:
-distribution: temurin
-java-version: '17'
-- uses: actions/setup-python@v5
-with:
-python-version: '3.10'
-- name: Install System Dependencies
-run: |
-sudo apt-get update
-sudo apt-get install -y build-essential git zip unzip openjdk-17-jdk python3-pip autoconf libtool pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 cmake libffi-dev libssl-dev automake libltdl-dev
-- name: Install Buildozer, Cython and Pillow
-run: |
-pip install --upgrade pip setuptools wheel
-pip install buildozer cython==0.29.36 pillow
-- name: Patch Buildozer Pre-Release Build-Tools
-run: |
-python - << 'PY'
-import pathlib, re, sys, buildozer.targets.android as a
-p = pathlib.Path(a.file); s = p.read_text(encoding='utf-8')
-pat = r'^([ \t])build_tools_versions.append
-)'
-rep = r'\1_v = parse(version)\n\1if not _v.is_prerelease:\n\1 build_tools_versions.append(_v)'
-s_new, n = re.subn(pat, rep, s, flags=re.M)
-if n != 1: sys.exit(f'Patch failed n={n}')
-p.write_text(s_new, encoding='utf-8')
-PY
-- name: Syntax Check and Verify Assets
-run: |
-python -m py_compile .py
-pip install --quiet ruff
-ruff check --select F821 .py
-python generate_assets.py
-python - << 'PY'
-import ast, os, sys
-req = [
-"assets/icon.png", "assets/splash.png", "assets/gifs/astroid.gif",
-"assets/fonts/Orbitron-Bold.ttf", "assets/fonts/JetBrainsMono-Bold.ttf",
-"assets/ships/ship_overlord.png",
-"assets/pets/drone_wingman.png", "assets/pets/drone_medic.png", "assets/pets/drone_striker.png",
-"assets/pilots/pilot_nova.png", "assets/pilots/pilot_viper.png",
-"assets/pilots/pilot_titan.png", "assets/pilots/pilot_kael.png",
-] + [f"assets/backgrounds/bg{i}.png" for i in range(1, 6)]
-tree = ast.parse(open("config.py", encoding="utf-8").read())
-for node in tree.body:
-if isinstance(node, ast.Assign):
-for tgt in node.targets:
-if isinstance(tgt, ast.Name) and tgt.id == "SHIP_CONFIG" and isinstance(node.value, ast.Dict):
-for k in node.value.keys:
-if isinstance(k, ast.Constant) and isinstance(k.value, str): req.append(f"assets/ships/{k.value}")
-missing = [x for x in req if not (os.path.isfile(x) and os.path.getsize(x) > 0)]
-if missing: sys.exit(f"Missing assets: {missing}")
-print(f"Verified {len(req)} assets OK.")
-PY
-- uses: actions/cache@v4
-with:
-path: |
-.buildozer
-~/.buildozer
-key: buildozer-android36-ndk28c-simd2-
-(find "
-H
-O
-M
-E
-/
-.
-b
-u
-i
-l
-d
-o
-z
-e
-r
-"
-.
-b
-u
-i
-l
-d
-o
-z
-e
-r
-−
-n
-a
-m
-e
-l
-l
-v
-m
-−
-n
-m
-−
-t
-y
-p
-e
-f
-2
->
-/
-d
-e
-v
-/
-n
-u
-l
-l
-∣
-h
-e
-a
-d
-−
-n
-1
-)
-S
-O
-S
-=
-HOME/.buildozer".buildozer−namellvm−nm−typef2>/dev/null∣head−n1)SOS=
-(find .buildozer -path "/pygame/surface.so" -type f 2>/dev/null)
-test -n "
-S
-O
-S
-"
-i
-f
-[
-−
-n
-"
-SOS"if[−n"
-NM" ]; then
-for so in 
-S
-O
-S
-;
-d
-o
-B
-A
-D
-=
-SOS;doBAD=
-("$NM" -Du "
-s
-o
-"
-∣
-g
-r
-e
-p
-−
-i
-E
-"
-s
-s
-e
-2
-∣
-a
-v
-x
-2
-∣
-a
-l
-p
-h
-a
-b
-l
-i
-t
-"
-∣
-g
-r
-e
-p
-−
-v
-w
-E
-"
-S
-D
-L
-H
-a
-s
-S
-S
-E
-2
-∣
-S
-D
-L
-H
-a
-s
-A
-V
-X
-2
-"
-∣
-∣
-t
-r
-u
-e
-)
-t
-e
-s
-t
-−
-z
-"
-so"∣grep−iE"sse2∣avx2∣alphablit 
-"
-​
- ∣grep−vwE"SDL 
-H
-​
- asSSE2∣SDL 
-H
-​
- asAVX2"∣∣true)test−z"
-BAD"
-done
-fi
-- name: Check 16 KB ELF page-size alignment
-run: |
-python3 - << 'PYEOF'
-import glob, re, shutil, subprocess, zipfile
-readelf = shutil.which('readelf') or shutil.which('llvm-readelf')
-for pkg in glob.glob('bin/.aab') + glob.glob('bin/.apk'):
-if not readelf: break
-bad = []
-with zipfile.ZipFile(pkg) as zf:
-for name in zf.namelist():
-if name.endswith('.so') and 'arm64-v8a' in name:
-data = zf.read(name)
-if not data.startswith(b'\x7fELF'): continue
-with open('/tmp/_chk.so', 'wb') as f: f.write(data)
-for ln in subprocess.check_output([readelf, '-lW', '/tmp/_chk.so'], text=True, errors='ignore').splitlines():
-if ln.lstrip().startswith('LOAD'):
-tok = ln.split()[-1]
-if re.fullmatch(r'0x[0-9a-fA-F]+', tok) and int(tok, 16) < 0x4000: bad.append((name, tok))
-print(f'[16KB CHECK] {pkg}: {len(bad)} warn(s)')
-PYEOF
-- uses: actions/upload-artifact@v4
-if: github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'apk'
-with:
-name: StellarArenaOverdrive-Debug-APK
-path: bin/debug.apk
-- name: Build Release AAB
-if: github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'aab'
-env:
-KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-KEY_PASSWORD: 
-KEYSTORE_BASE64" ] && [ -n "
-KEY_ALIAS" ] && [ -n "
-K
-E
-Y
-P
-A
-S
-S
-W
-O
-R
-D
-"
-]
-;
-t
-h
-e
-n
-p
-r
-i
-n
-t
-f
-′
-KEY 
-P
-​
- ASSWORD"];thenprintf 
-′
- 
-KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > /tmp/release.keystore
-export P4A_RELEASE_KEYSTORE=/tmp/release.keystore P4A_RELEASE_KEYSTORE_PASSWD="
-K
-E
-Y
-S
-T
-O
-R
-E
-P
-A
-S
-S
-W
-O
-R
-D
-"
-P
-4
-A
-R
-E
-L
-E
-A
-S
-E
-K
-E
-Y
-A
-L
-I
-A
-S
-=
-"
-KEYSTORE 
-P
-​
- ASSWORD"P4A 
-R
-​
- ELEASE 
-K
-​
- EYALIAS="
-KEY_ALIAS" P4A_RELEASE_KEYALIAS_PASSWD="
-K
-E
-Y
-P
-A
-S
-S
-W
-O
-R
-D
-"
-e
-c
-h
-o
-"
-S
-I
-G
-N
-M
-O
-D
-E
-=
-s
-i
-g
-n
-e
-d
-"
->
->
-"
-KEY 
-P
-​
- ASSWORD"echo"SIGN 
-M
-​
- ODE=signed">>"
-GITHUB_ENV"
-else
-echo "SIGN_MODE=unsigned" >> "
-G
-I
-T
-H
-U
-B
-E
-N
-V
-"
-f
-i
-y
-e
-s
-∣
-b
-u
-i
-l
-d
-o
-z
-e
-r
-−
-v
-a
-n
-d
-r
-o
-i
-d
-r
-e
-l
-e
-a
-s
-e
-−
-u
-s
-e
-s
-:
-a
-c
-t
-i
-o
-n
-s
-/
-u
-p
-l
-o
-a
-d
-−
-a
-r
-t
-i
-f
-a
-c
-t
-@
-v
-4
-i
-f
-:
-g
-i
-t
-h
-u
-b
-.
-e
-v
-e
-n
-t
-n
-a
-m
-e
-=
-=
-′
-p
-u
-s
-h
-′
-∣
-∣
-i
-n
-p
-u
-t
-s
-.
-b
-u
-i
-l
-d
-t
-y
-p
-e
-=
-=
-′
-b
-o
-t
-h
-′
-∣
-∣
-i
-n
-p
-u
-t
-s
-.
-b
-u
-i
-l
-d
-t
-y
-p
-e
-=
-=
-′
-a
-a
-b
-′
-w
-i
-t
-h
-:
-n
-a
-m
-e
-:
-S
-t
-e
-l
-l
-a
-r
-A
-r
-e
-n
-a
-O
-v
-e
-r
-d
-r
-i
-v
-e
-−
-A
-A
-B
-−
-GITHUB 
-E
-​
- NV"fiyes∣buildozer−vandroidrelease−uses:actions/upload−artifact@v4if:github.event 
-n
-​
- ame== 
-′
- push 
-′
- ∣∣inputs.build 
-t
-​
- ype== 
-′
- both 
-′
- ∣∣inputs.build 
-t
-​
- ype== 
-′
- aab 
-′
- with:name:StellarArenaOverdrive−AAB−
-{{ env.SIGN_MODE }}
-path: bin/*.aab
-- name: Build Signed Release APK
-if: (github.event_name == 'push' || inputs.build_type == 'both') && env.SIGN_MODE == 'signed'
-env:
-KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-KEY_PASSWORD: 
-KEYSTORE_PASSWORD" P4A_RELEASE_KEYALIAS="
-K
-E
-Y
-A
-L
-I
-A
-S
-"
-P
-4
-A
-R
-E
-L
-E
-A
-S
-E
-K
-E
-Y
-A
-L
-I
-A
-S
-P
-A
-S
-S
-W
-D
-=
-"
-KEY 
-A
-​
- LIAS"P4A 
-R
-​
- ELEASE 
-K
-​
- EYALIAS 
-P
-​
- ASSWD="
-KEY_PASSWORD"
-yes | buildozer -v android release
-REL_APK=
-REL_APK" ] && [ "
-REL_APK" bin/stellararena-release-signed.apk || true
-- uses: actions/upload-artifact@v4
-if: (github.event_name == 'push' || inputs.build_type == 'both') && env.SIGN_MODE == 'signed'
-with:
-name: StellarArenaOverdrive-Release-APK
-path: bin/stellararena-release-signed.apk
-- if: always()
-run: rm -f /tmp/release.keystore
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Install System Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential git zip unzip openjdk-17-jdk python3-pip autoconf libtool pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 cmake libffi-dev libssl-dev automake libltdl-dev
+      - name: Install Buildozer, Cython and Pillow
+        run: |
+          pip install --upgrade pip setuptools wheel
+          pip install buildozer cython==0.29.36 pillow
+      - name: Patch Buildozer Pre-Release Build-Tools
+        run: |
+          python - << 'PY'
+          import pathlib, re, sys, buildozer.targets.android as a
+          p = pathlib.Path(a.__file__); s = p.read_text(encoding='utf-8')
+          pat = r'^([ \t]*)build_tools_versions\.append\(parse\(version\)\)'
+          rep = r'\1_v = parse(version)\n\1if not _v.is_prerelease:\n\1    build_tools_versions.append(_v)'
+          s_new, n = re.subn(pat, rep, s, flags=re.M)
+          if n != 1: sys.exit(f'Patch failed n={n}')
+          p.write_text(s_new, encoding='utf-8')
+          PY
+      - name: Syntax Check and Verify Assets
+        run: |
+          python -m py_compile *.py
+          pip install --quiet ruff
+          ruff check --select F821 *.py
+          python generate_assets.py
+          python - << 'PY'
+          import ast, os, sys
+          req = [
+              "assets/icon.png", "assets/splash.png", "assets/gifs/astroid.gif",
+              "assets/fonts/Orbitron-Bold.ttf", "assets/fonts/JetBrainsMono-Bold.ttf",
+              "assets/ships/ship_overlord.png",
+              "assets/pets/drone_wingman.png", "assets/pets/drone_medic.png", "assets/pets/drone_striker.png",
+              "assets/pilots/pilot_nova.png", "assets/pilots/pilot_viper.png",
+              "assets/pilots/pilot_titan.png", "assets/pilots/pilot_kael.png",
+          ] + [f"assets/backgrounds/bg{i}.png" for i in range(1, 6)]
+          tree = ast.parse(open("config.py", encoding="utf-8").read())
+          for node in tree.body:
+              if isinstance(node, ast.Assign):
+                  for tgt in node.targets:
+                      if isinstance(tgt, ast.Name) and tgt.id == "SHIP_CONFIG" and isinstance(node.value, ast.Dict):
+                          for k in node.value.keys:
+                              if isinstance(k, ast.Constant) and isinstance(k.value, str): req.append(f"assets/ships/{k.value}")
+          missing = [x for x in req if not (os.path.isfile(x) and os.path.getsize(x) > 0)]
+          if missing: sys.exit(f"Missing assets: {missing}")
+          print(f"Verified {len(req)} assets OK.")
+          PY
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .buildozer
+            ~/.buildozer
+          key: buildozer-android36-ndk28c-simd2-${{ hashFiles('buildozer.spec', '.github/patch_p4a_pygame.py') }}
+      - name: Clone and Patch p4a Pygame SIMD
+        run: |
+          rm -rf /tmp/p4a
+          git clone --depth 1 -b develop https://github.com/kivy/python-for-android.git /tmp/p4a
+          python .github/patch_p4a_pygame.py
+          sed -i 's|^p4a\.branch\s*=.*|p4a.source_dir = /tmp/p4a|' buildozer.spec
+      - name: Build Debug APK
+        if: github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'apk'
+        run: yes | buildozer -v android debug
+      - name: Verify Pygame Surface Symbols
+        if: github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'apk'
+        run: |
+          NM=$(find "$HOME/.buildozer" .buildozer -name llvm-nm -type f 2>/dev/null | head -n1)
+          SOS=$(find .buildozer -path "*/pygame/surface.so" -type f 2>/dev/null)
+          test -n "$SOS"
+          if [ -n "$NM" ]; then
+            for so in $SOS; do
+              BAD=$("$NM" -Du "$so" | grep -iE "sse2|avx2|alphablit_" | grep -vwE "SDL_HasSSE2|SDL_HasAVX2" || true)
+              test -z "$BAD"
+            done
+          fi
+      - name: Check 16 KB ELF page-size alignment
+        run: |
+          python3 - << 'PYEOF'
+          import glob, re, shutil, subprocess, zipfile
+          readelf = shutil.which('readelf') or shutil.which('llvm-readelf')
+          for pkg in glob.glob('bin/*.aab') + glob.glob('bin/*.apk'):
+              if not readelf: break
+              bad = []
+              with zipfile.ZipFile(pkg) as zf:
+                  for name in zf.namelist():
+                      if name.endswith('.so') and 'arm64-v8a' in name:
+                          data = zf.read(name)
+                          if not data.startswith(b'\x7fELF'): continue
+                          with open('/tmp/_chk.so', 'wb') as f: f.write(data)
+                          for ln in subprocess.check_output([readelf, '-lW', '/tmp/_chk.so'], text=True, errors='ignore').splitlines():
+                              if ln.lstrip().startswith('LOAD'):
+                                  tok = ln.split()[-1]
+                                  if re.fullmatch(r'0x[0-9a-fA-F]+', tok) and int(tok, 16) < 0x4000: bad.append((name, tok))
+              print(f'[16KB CHECK] {pkg}: {len(bad)} warn(s)')
+          PYEOF
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'apk'
+        with:
+          name: StellarArenaOverdrive-Debug-APK
+          path: bin/*debug*.apk
+      - name: Build Release AAB
+        if: github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'aab'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          sed -i 's/^android\.release_artifact\s*=.*/android.release_artifact = aab/' buildozer.spec
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > /tmp/release.keystore
+            export P4A_RELEASE_KEYSTORE=/tmp/release.keystore P4A_RELEASE_KEYSTORE_PASSWD="$KEYSTORE_PASSWORD" P4A_RELEASE_KEYALIAS="$KEY_ALIAS" P4A_RELEASE_KEYALIAS_PASSWD="$KEY_PASSWORD"
+            echo "SIGN_MODE=signed" >> "$GITHUB_ENV"
+          else
+            echo "SIGN_MODE=unsigned" >> "$GITHUB_ENV"
+          fi
+          yes | buildozer -v android release
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'aab'
+        with:
+          name: StellarArenaOverdrive-AAB-${{ env.SIGN_MODE }}
+          path: bin/*.aab
+      - name: Build Signed Release APK
+        if: (github.event_name == 'push' || inputs.build_type == 'both') && env.SIGN_MODE == 'signed'
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          sed -i 's/^android\.release_artifact\s*=.*/android.release_artifact = apk/' buildozer.spec
+          export P4A_RELEASE_KEYSTORE=/tmp/release.keystore P4A_RELEASE_KEYSTORE_PASSWD="$KEYSTORE_PASSWORD" P4A_RELEASE_KEYALIAS="$KEY_ALIAS" P4A_RELEASE_KEYALIAS_PASSWD="$KEY_PASSWORD"
+          yes | buildozer -v android release
+          REL_APK=$(find bin -maxdepth 1 -type f -name "*.apk" ! -name "*debug*" ! -name "*unsigned*" | head -n1)
+          [ -n "$REL_APK" ] || REL_APK=$(find .buildozer -type f -path "*/outputs/apk/release/*.apk" ! -name "*unsigned*" | head -n1)
+          if [ -z "$REL_APK" ]; then
+            DIST_DIR=$(find .buildozer -maxdepth 5 -type d -path "*/dists/stellararena" | head -n1)
+            UNSIG=$(find .buildozer -type f -path "*/outputs/apk/release/*.apk" | head -n1)
+            [ -z "$UNSIG" ] && [ -n "$DIST_DIR" ] && [ -x "$DIST_DIR/gradlew" ] && (cd "$DIST_DIR" && ./gradlew assembleRelease) && UNSIG=$(find "$DIST_DIR" -type f -path "*/outputs/apk/release/*.apk" | head -n1)
+            if [ -n "$UNSIG" ]; then
+              ZIPALIGN=$(find "$HOME/.buildozer" .buildozer -name zipalign -type f | head -n1)
+              APKSIGNER=$(find "$HOME/.buildozer" .buildozer -name apksigner -type f | head -n1)
+              "$ZIPALIGN" -f -p 4 "$UNSIG" /tmp/rel-aligned.apk
+              "$APKSIGNER" sign --ks /tmp/release.keystore --ks-key-alias "$KEY_ALIAS" --ks-pass "pass:$KEYSTORE_PASSWORD" --key-pass "pass:$KEY_PASSWORD" --out bin/stellararena-release-signed.apk /tmp/rel-aligned.apk
+            fi
+          elif [ "$REL_APK" != "bin/stellararena-release-signed.apk" ]; then
+            cp "$REL_APK" bin/stellararena-release-signed.apk
+          fi
+      - uses: actions/upload-artifact@v4
+        if: (github.event_name == 'push' || inputs.build_type == 'both') && env.SIGN_MODE == 'signed'
+        with:
+          name: StellarArenaOverdrive-Release-APK
+          path: bin/stellararena-release-signed.apk
+      - if: always()
+        run: rm -f /tmp/release.keystore
