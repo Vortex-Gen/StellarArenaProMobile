@@ -1,69 +1,19 @@
-from lifecycle import handle_common_event, QUIT_TOKEN
 import math
 import random
 import pygame
-from config import (
-    WIDTH, HEIGHT, PANEL_BG, CYAN, YELLOW, GREEN,
-    MAGENTA, ORANGE, RED, WHITE, GRAY, GOLD,
-)
+from config import WIDTH, HEIGHT, PANEL_BG, CYAN, YELLOW, GREEN, ORANGE, RED, WHITE, GRAY, GOLD
+from lifecycle import QUIT_TOKEN
+from ui_kit import fit_surf, wrap_text, draw_aaa_btn, UITapTracker, hit_tap
 
 PERK_POOL = [
-    {
-        "id": "split_shot",
-        "title": "SPLIT BARREL",
-        "tag": "WEAPON MOD",
-        "desc": "Fires an extra angled plasma bolt with every shot.",
-        "color": CYAN,
-    },
-    {
-        "id": "vampiric",
-        "title": "VAMPIRIC HULL",
-        "tag": "SURVIVAL",
-        "desc": "Absorb +14 Hull HP every time you destroy an enemy.",
-        "color": GREEN,
-    },
-    {
-        "id": "crit_core",
-        "title": "CRITICAL MATRIX",
-        "tag": "OFFENSE",
-        "desc": "+22% chance to deal 2.0x CRITICAL hit damage.",
-        "color": YELLOW,
-    },
-    {
-        "id": "rapid_core",
-        "title": "OVERCLOCK COILS",
-        "tag": "FIRE RATE",
-        "desc": "Boosts primary weapon fire rate by +18%.",
-        "color": ORANGE,
-    },
-    {
-        "id": "shield_siphon",
-        "title": "AEGIS SIPHON",
-        "tag": "DEFENSE",
-        "desc": "Regenerate +3 Shield energy on direct weapon hits.",
-        "color": CYAN,
-    },
-    {
-        "id": "missile_rack",
-        "title": "SALVO RACK",
-        "tag": "ORDNANCE",
-        "desc": "+2 Max Missile capacity and +2 instant missiles.",
-        "color": RED,
-    },
-    {
-        "id": "hull_plating",
-        "title": "TITANIUM PLATING",
-        "tag": "ARMOR",
-        "desc": "Increases Max Hull HP by +30 and repairs +30 HP.",
-        "color": GREEN,
-    },
-    {
-        "id": "overdrive_boost",
-        "title": "SOLAR CAPACITOR",
-        "tag": "OVERDRIVE",
-        "desc": "Charges Hyper-Overdrive gauge +45% faster.",
-        "color": GOLD,
-    },
+    {"id": "split_shot", "title": "SPLIT BARREL", "tag": "WEAPON", "desc": "Fires an extra angled plasma bolt.", "color": CYAN},
+    {"id": "vampiric", "title": "VAMPIRIC HULL", "tag": "SURVIVAL", "desc": "+14 Hull HP on every enemy kill.", "color": GREEN},
+    {"id": "crit_core", "title": "CRITICAL MATRIX", "tag": "OFFENSE", "desc": "+22% chance for 2.0x CRIT hits.", "color": YELLOW},
+    {"id": "rapid_core", "title": "OVERCLOCK COILS", "tag": "FIRE RATE", "desc": "+18% primary weapon fire rate.", "color": ORANGE},
+    {"id": "shield_siphon", "title": "AEGIS SIPHON", "tag": "DEFENSE", "desc": "+3 Shield energy on direct hits.", "color": CYAN},
+    {"id": "missile_rack", "title": "SALVO RACK", "tag": "ORDNANCE", "desc": "+2 Max Missiles & +2 instant ammo.", "color": RED},
+    {"id": "hull_plating", "title": "TITANIUM ARMOR", "tag": "ARMOR", "desc": "+30 Max Hull HP & +30 instant heal.", "color": GREEN},
+    {"id": "overdrive_boost", "title": "SOLAR CAPACITOR", "tag": "ULTIMATE", "desc": "Charges Ultimate gauge +40% faster.", "color": GOLD},
 ]
 
 
@@ -73,144 +23,56 @@ def pick_random_perks(count=3):
 
 def apply_perk_to_ship(ship, perk_id):
     perks = getattr(ship, "perks", None)
-    if perks is None:
-        ship.perks = {}
-        perks = ship.perks
+    if perks is None: ship.perks = {}; perks = ship.perks
     perks[perk_id] = perks.get(perk_id, 0) + 1
-
     if perk_id == "hull_plating":
-        ship.max_hp += 30.0
-        ship.health = min(ship.max_hp, ship.health + 30.0)
+        ship.max_hp += 30.0; ship.health = min(ship.max_hp, ship.health + 30.0)
     elif perk_id == "missile_rack":
-        ship.max_missiles += 2
-        ship.missiles = min(ship.max_missiles, ship.missiles + 2)
-
-
-def _draw_perk_emblem(surface, cx, cy, perk_id, color, pulse):
-    r = 26 + int(math.sin(pulse) * 2)
-    pygame.draw.circle(surface, (18, 28, 50), (cx, cy), r + 6)
-    pygame.draw.circle(surface, color, (cx, cy), r + 6, 2)
-    if perk_id in ("split_shot", "rapid_core"):
-        pygame.draw.polygon(surface, color, [(cx, cy - 16), (cx - 12, cy + 12), (cx, cy + 6), (cx + 12, cy + 12)])
-    elif perk_id in ("vampiric", "hull_plating"):
-        pygame.draw.rect(surface, color, (cx - 5, cy - 14, 10, 28), border_radius=2)
-        pygame.draw.rect(surface, color, (cx - 14, cy - 5, 28, 10), border_radius=2)
-    elif perk_id == "shield_siphon":
-        pygame.draw.circle(surface, color, (cx, cy), 15, 3)
-        pygame.draw.circle(surface, WHITE, (cx, cy), 6)
-    elif perk_id == "missile_rack":
-        pygame.draw.polygon(surface, color, [(cx + 14, cy - 14), (cx - 12, cy + 4), (cx - 4, cy + 12)])
-    else:
-        pts = []
-        for i in range(8):
-            ang = i * (math.pi / 4.0)
-            rad = 16 if i % 2 == 0 else 7
-            pts.append((int(cx + math.cos(ang) * rad), int(cy + math.sin(ang) * rad)))
-        pygame.draw.polygon(surface, color, pts)
+        ship.max_missiles += 2; ship.missiles = min(ship.max_missiles, ship.missiles + 2)
 
 
 def perk_draft_overlay(screen, canvas, viewport, clock, fonts, sfx, players):
     choices = pick_random_perks(3)
     snapshot = canvas.copy()
-    dim = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-    dim.fill((4, 6, 14, 200))
-    snapshot.blit(dim, (0, 0))
-
-    cw, ch, gap = 336, 330, 28
-    sx = (WIDTH - (3 * cw + 2 * gap)) // 2
-    cy_top = HEIGHT // 2 - 145
-    cards = [pygame.Rect(sx + i * (cw + gap), cy_top, cw, ch) for i in range(len(choices))]
-
+    dim = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA); dim.fill((4, 6, 14, 200)); snapshot.blit(dim, (0, 0))
+    cards = [pygame.Rect(102 + i * 364, HEIGHT // 2 - 145, 336, 330) for i in range(len(choices))]
     p1_perks = getattr(players[0], "perks", {}) if players else {}
-    pulse = 0.0
-    hovered = -1
+    pulse, tracker = 0.0, UITapTracker()
 
     while True:
         pulse += 0.08
         canvas.blit(snapshot, (0, 0))
-
-        hdr = fonts["h1"].render("TACTICAL OVERDRIVE UPGRADE", True, GOLD)
-        sub = fonts["hud"].render("SELECT ONE COMBAT MODULE FOR YOUR SQUADRON", True, CYAN)
+        ppos = tracker.pressed_pos()
+        hdr = fonts["h1"].render("TACTICAL OVERDRIVE MODULE", True, GOLD)
+        sub = fonts["hud"].render("SELECT ONE COMBAT UPGRADE FOR THIS RUN", True, CYAN)
         canvas.blit(hdr, (WIDTH // 2 - hdr.get_width() // 2, 46))
         canvas.blit(sub, (WIDTH // 2 - sub.get_width() // 2, 96))
 
-        for idx, (rect, perk) in enumerate(zip(cards, choices)):
+        for idx, (r, perk) in enumerate(zip(cards, choices)):
             col = perk["color"]
-            is_hov = (idx == hovered)
-            draw_r = rect.inflate(6, 6) if is_hov else rect
-            pygame.draw.rect(canvas, (20, 30, 54) if is_hov else PANEL_BG, draw_r, border_radius=14)
-            pygame.draw.rect(canvas, WHITE if is_hov else col, draw_r, width=3 if is_hov else 2, border_radius=14)
-
-            lvl = p1_perks.get(perk["id"], 0)
-            tag_txt = f"{perk['tag']}  |  LV.{lvl + 1}"
-            tt = fonts["tiny"].render(tag_txt, True, col)
-            canvas.blit(tt, (draw_r.centerx - tt.get_width() // 2, draw_r.y + 18))
-
-            _draw_perk_emblem(canvas, draw_r.centerx, draw_r.y + 94, perk["id"], col, pulse + idx)
-
-            title_s = fonts["h2"].render(perk["title"], True, WHITE)
-            canvas.blit(title_s, (draw_r.centerx - title_s.get_width() // 2, draw_r.y + 148))
-
-            words = perk["desc"].split()
-            line, ly = "", draw_r.y + 190
-            for w in words:
-                if len(line + w) > 28:
-                    ls = fonts["small"].render(line.strip(), True, GRAY)
-                    canvas.blit(ls, (draw_r.centerx - ls.get_width() // 2, ly))
-                    ly += 22
-                    line = w + " "
-                else:
-                    line += w + " "
-            if line:
-                ls = fonts["small"].render(line.strip(), True, GRAY)
-                canvas.blit(ls, (draw_r.centerx - ls.get_width() // 2, ly))
-
-            btn_r = pygame.Rect(draw_r.x + 36, draw_r.bottom - 54, draw_r.width - 72, 38)
-            pygame.draw.rect(canvas, (28, 44, 76), btn_r, border_radius=8)
-            pygame.draw.rect(canvas, col, btn_r, width=2, border_radius=8)
-            bt = fonts["small"].render("EQUIP MODULE", True, WHITE)
-            canvas.blit(bt, (btn_r.centerx - bt.get_width() // 2, btn_r.centery - bt.get_height() // 2))
+            pygame.draw.rect(canvas, PANEL_BG, r, border_radius=14)
+            pygame.draw.rect(canvas, col, r, width=2, border_radius=14)
+            tt = fit_surf(f"{perk['tag']}  |  LV.{p1_perks.get(perk['id'], 0) + 1}", fonts["tiny"], col, r.width - 28)
+            canvas.blit(tt, (r.centerx - tt.get_width() // 2, r.y + 18))
+            rad = 26 + int(math.sin(pulse + idx) * 2)
+            pygame.draw.circle(canvas, (18, 28, 50), (r.centerx, r.y + 88), rad + 6)
+            pygame.draw.circle(canvas, col, (r.centerx, r.y + 88), rad + 6, 2)
+            ts = fit_surf(perk["title"], fonts["h2"], WHITE, r.width - 28)
+            canvas.blit(ts, (r.centerx - ts.get_width() // 2, r.y + 142))
+            dy = r.y + 186
+            for ln in wrap_text(perk["desc"], fonts["small"], r.width - 36, 2):
+                ls = fit_surf(ln, fonts["small"], GRAY, r.width - 36)
+                canvas.blit(ls, (r.centerx - ls.get_width() // 2, dy)); dy += 24
+            btn_r = pygame.Rect(r.x + 30, r.bottom - 56, r.width - 60, 42)
+            draw_aaa_btn(canvas, btn_r, "EQUIP MODULE", fonts["small"], col, pressed=bool(ppos and r.collidepoint(*ppos)))
 
         viewport.present(screen, canvas)
-        for ev in pygame.event.get():
-            if handle_common_event(ev, sfx, viewport):
-                return QUIT_TOKEN
-            if ev.type == pygame.KEYDOWN and ev.key in (pygame.K_1, pygame.K_2, pygame.K_3):
-                idx = ev.key - pygame.K_1
-                chosen = choices[idx]
-                for p in players:
-                    if p and p.health > 0:
-                        apply_perk_to_ship(p, chosen["id"])
-                sfx.play("upgrade")
-                return chosen
-            if ev.type == pygame.FINGERDOWN:
-                lx, ly = viewport.norm_to_logical(ev.x, ev.y)
-                for i, r in enumerate(cards):
-                    if r.collidepoint(lx, ly):
-                        hovered = i
-            elif ev.type == pygame.FINGERUP:
-                lx, ly = viewport.norm_to_logical(ev.x, ev.y)
-                for i, r in enumerate(cards):
-                    if r.collidepoint(lx, ly):
-                        chosen = choices[i]
-                        for p in players:
-                            if p and p.health > 0:
-                                apply_perk_to_ship(p, chosen["id"])
-                        sfx.play("upgrade")
-                        return chosen
-                hovered = -1
-            elif ev.type == pygame.MOUSEMOTION and not getattr(ev, "touch", False):
-                lx, ly = viewport.screen_to_logical(*ev.pos)
-                hovered = next((i for i, r in enumerate(cards) if r.collidepoint(lx, ly)), -1)
-            elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
-                lx, ly = viewport.screen_to_logical(*ev.pos)
-                for i, r in enumerate(cards):
-                    if r.collidepoint(lx, ly):
-                        chosen = choices[i]
-                        for p in players:
-                            if p and p.health > 0:
-                                apply_perk_to_ship(p, chosen["id"])
-                        sfx.play("upgrade")
-                        return chosen
-
+        quit_req, _, tap = tracker.process(viewport, sfx)
+        if quit_req: return QUIT_TOKEN
+        if tap:
+            for i, r in enumerate(cards):
+                if hit_tap(r, tap, slop=4):
+                    for p in players:
+                        if p and (p.health > 0 or getattr(p, "downed_timer", 0) > 0): apply_perk_to_ship(p, choices[i]["id"])
+                    sfx.play("upgrade"); return choices[i]
         clock.tick(60)

@@ -32,16 +32,16 @@ class Viewport:
     def _sync_sdl_window(self):
         pw, ph = 0, 0
         try:
-            ws = pygame.display.get_window_size()
-            if ws and ws[0] > 0 and ws[1] > 0:
-                pw, ph = int(ws[0]), int(ws[1])
+            ds = pygame.display.get_desktop_sizes()
+            if ds and ds[0][0] > 0 and ds[0][1] > 0:
+                pw, ph = int(ds[0][0]), int(ds[0][1])
         except Exception:
             pass
         if pw <= 0 or ph <= 0:
             try:
-                ds = pygame.display.get_desktop_sizes()
-                if ds and ds[0][0] > 0 and ds[0][1] > 0:
-                    pw, ph = int(ds[0][0]), int(ds[0][1])
+                ws = pygame.display.get_window_size()
+                if ws and ws[0] > 0 and ws[1] > 0:
+                    pw, ph = int(ws[0]), int(ws[1])
             except Exception:
                 pass
         if pw > 0 and ph > 0:
@@ -52,9 +52,7 @@ class Viewport:
 
     def screen_to_logical(self, sx, sy):
         if self.sdl_scaled:
-            lx = max(0, min(self.logical_w - 1, int(round(sx))))
-            ly = max(0, min(self.logical_h - 1, int(round(sy))))
-            return lx, ly
+            return max(0, min(self.logical_w - 1, int(round(sx)))), max(0, min(self.logical_h - 1, int(round(sy))))
         if self.scale <= 0:
             return 0, 0
         lx = int((sx - self.offset_x) / self.scale)
@@ -65,10 +63,8 @@ class Viewport:
         if self.sdl_scaled:
             self._sync_sdl_window()
             if self.scale > 0:
-                sx = float(nx) * self.win_w
-                sy = float(ny) * self.win_h
-                lx = int((sx - self.offset_x) / self.scale)
-                ly = int((sy - self.offset_y) / self.scale)
+                lx = int((float(nx) * self.win_w - self.offset_x) / self.scale)
+                ly = int((float(ny) * self.win_h - self.offset_y) / self.scale)
                 return max(0, min(self.logical_w - 1, lx)), max(0, min(self.logical_h - 1, ly))
         return self.screen_to_logical(float(nx) * self.win_w, float(ny) * self.win_h)
 
