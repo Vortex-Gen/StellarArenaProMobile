@@ -3,7 +3,7 @@ import time
 import pygame
 from assets_loader import draw_screen_bg, get_tinted_ship_pack
 from config import (
-    WIDTH, HEIGHT, PANEL_BG, CYAN, YELLOW, GREEN, MAGENTA, RED, WHITE, GRAY, GOLD,
+    WIDTH, HEIGHT, PANEL_BG, CYAN, YELLOW, GREEN, MAGENTA, RED, WHITE, GRAY, GOLD, PURPLE, ORANGE,
     SKINS_CONFIG, TRAILS_CONFIG, CRATES_CONFIG, KILL_FX_CONFIG,
 )
 from lifecycle import QUIT_TOKEN
