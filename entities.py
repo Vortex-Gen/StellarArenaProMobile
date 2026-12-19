@@ -260,7 +260,7 @@ class Spaceship:
         b_col = GOLD if (is_crit or self.overdrive_timer > 0) else (custom_col or (self.bullet_color if self.side == "left" else self.team_color))
         bullets.append({"x": bx, "y": by, "vx": self.vx * 0.28 + math.cos(rad) * 15.0 * speed_mult, "vy": self.vy * 0.28 - math.sin(rad) * 15.0 * speed_mult,
                         "angle": angle_deg, "life": 54, "damage": final_d, "radius": b_rad + (1.0 if is_crit else 0.0), "side": self.side,
-                        "color": b_col, "shape": shape, "crit": is_crit, "bounce": 1 if "ricochet" in self.chips else 0})
+                        "color": b_col, "shape": shape, "crit": is_crit, "owner": self, "bounce": 1 if "ricochet" in self.chips else 0})
         return bx, by, b_col
 
     def shoot(self, bullets, fx, sfx, enemies=None, missiles=None, arena_mode="walls"):
