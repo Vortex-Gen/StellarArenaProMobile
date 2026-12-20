@@ -40,6 +40,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         ("RANKED", "RANKED DUEL", "Climb Bronze -> Conqueror", GOLD),
         ("ARCADE", "QUICK DUEL", "1v1 AI Tactical Fight", CYAN),
         ("WAVE", "WAVE SURVIVAL", "Waves, Perks & Bosses", MAGENTA),
+        ("BOSS_RUSH", "BOSS RUSH", "Back-to-Back Bosses + Cores", RED),
         ("CAMPAIGN", "CAMPAIGN", "10 Sectors & 30 Stars", ORANGE),
         ("LAN", "2P WI-FI / LAN", "Co-op Waves, Raid & 1v1", GREEN),
         ("LOCAL2P", "2P LOCAL", "Same-Device Duel", YELLOW),

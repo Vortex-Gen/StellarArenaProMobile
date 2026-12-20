@@ -11,7 +11,7 @@ from ui_kit import fit_surf, draw_aaa_btn, draw_safe_header, ScrollView, UITapTr
 def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, sfx, touch_ctrl):
     fonts, bgs, guard = assets["fonts"], (assets.get("bgs") or []), get_ad_guard()
     guard.refresh_async(force=True)
-    edit_hud_rect = pygame.Rect(WIDTH - 320, 18, 276, 52)
+    edit_hud_rect = pygame.Rect(WIDTH - 320, 20, 276, 54)
     policy_rect = pygame.Rect(WIDTH // 2 - 180, HEIGHT - 58, 360, 44)
     sv = ScrollView(pygame.Rect(54, 102, WIDTH - 108, HEIGHT - 172))
     tracker, hud_edit_mode = UITapTracker(), False
