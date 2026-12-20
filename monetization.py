@@ -33,6 +33,15 @@ def _fit(text, font, color, max_w, alt=None):
     return s
 
 
+def _format_ad_error(raw):
+    s = str(raw or "").split("<http")[0].strip().rstrip(".")
+    low = s.lower()
+    if "not approved" in low: return "ADMOB ACCOUNT REVIEW PENDING"
+    if "no fill" in low or low.startswith("rwd_3") or low.startswith("int_3"): return "NO AD INVENTORY RIGHT NOW"
+    if "network" in low or low.startswith("rwd_2"): return "CHECK INTERNET CONNECTION"
+    return s[:42].upper() if s else "TRY AGAIN IN A MOMENT"
+
+
 def _dim_copy(canvas, alpha=212):
     snap = canvas.copy()
     d = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA); d.fill((4, 6, 14, alpha))
@@ -40,10 +49,8 @@ def _dim_copy(canvas, alpha=212):
 
 
 def _click_pos(ev, viewport):
-    if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
-        return viewport.screen_to_logical(*ev.pos)
-    if ev.type == pygame.FINGERUP:
-        return viewport.norm_to_logical(ev.x, ev.y)
+    if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False): return viewport.screen_to_logical(*ev.pos)
+    if ev.type == pygame.FINGERUP: return viewport.norm_to_logical(ev.x, ev.y)
     return None
 
 
@@ -63,8 +70,7 @@ def can_claim_free_spin(db):
 
 def can_claim_ad_pack(db):
     today = time.strftime("%Y-%m-%d")
-    if db.get("ad_pack_day") != today:
-        db["ad_pack_day"] = today; db["ad_pack_count"] = 0
+    if db.get("ad_pack_day") != today: db["ad_pack_day"] = today; db["ad_pack_count"] = 0
     if int(db.get("ad_pack_count", 0)) >= 8: return False, -1
     rem = int(max(0.0, 300.0 - (time.time() - float(db.get("last_ad_pack_ts", 0.0)))))
     return rem == 0, rem
@@ -72,10 +78,8 @@ def can_claim_ad_pack(db):
 
 def mark_ad_pack_claimed(db):
     today = time.strftime("%Y-%m-%d")
-    if db.get("ad_pack_day") != today:
-        db["ad_pack_day"] = today; db["ad_pack_count"] = 0
-    db["ad_pack_count"] = int(db.get("ad_pack_count", 0)) + 1
-    db["last_ad_pack_ts"] = time.time(); save_db(db)
+    if db.get("ad_pack_day") != today: db["ad_pack_day"] = today; db["ad_pack_count"] = 0
+    db["ad_pack_count"] = int(db.get("ad_pack_count", 0)) + 1; db["last_ad_pack_ts"] = time.time(); save_db(db)
 
 
 def purchase_store_bundle(db, bundle_id):
@@ -100,13 +104,9 @@ def purchase_store_bundle(db, bundle_id):
 
 class AdMobManager:
     def __init__(self):
-        self.initialized = False
-        self.matches_since_interstitial = 0
-        self.last_status = "IDLE"
-        self._bridge = None
-        self._activity = None
-        self._fg_registered = False
-        self._preloaded_once = False
+        self.initialized, self.matches_since_interstitial, self.last_status = False, 0, "IDLE"
+        self._bridge = self._activity = None
+        self._fg_registered = self._preloaded_once = False
 
     def _get_npa(self, settings=None):
         if settings is None:
@@ -115,21 +115,17 @@ class AdMobManager:
         return settings.get("ad_consent") == "non_personalized"
 
     def _on_foreground(self):
-        self._preloaded_once = False
-        guard = get_ad_guard(); guard.on_foreground()
-        self.poll_preload()
+        self._preloaded_once = False; get_ad_guard().on_foreground(); self.poll_preload()
 
     def poll_preload(self):
         if self._preloaded_once or not self.initialized: return
         guard = get_ad_guard()
         if guard.settled and guard.is_ads_allowed():
-            self._preloaded_once = True
-            self.preload_rewarded(); self.preload_interstitial()
+            self._preloaded_once = True; self.preload_rewarded(); self.preload_interstitial()
 
     def init(self, settings=None):
         guard = get_ad_guard(); guard.refresh_async(force=True)
-        if not self._fg_registered:
-            register_foreground_hook(self._on_foreground); self._fg_registered = True
+        if not self._fg_registered: register_foreground_hook(self._on_foreground); self._fg_registered = True
         npa = self._get_npa(settings)
         if self.initialized:
             if self._bridge:
@@ -143,8 +139,7 @@ class AdMobManager:
             self._bridge = autoclass("com.vortexgen.stellararena.AdMobBridge")
             self._bridge.init(self._activity, npa, ADMOB_TEST_DEVICE_IDS)
             self.initialized = True; self.poll_preload()
-        except Exception:
-            self.initialized = False
+        except Exception: self.initialized = False
 
     def apply_consent(self, settings):
         if self._bridge:
@@ -164,25 +159,19 @@ class AdMobManager:
             except Exception: pass
 
     def _draw_dialog(self, canvas, fonts, snap, title, desc, sub, btn_txt, btn_col):
-        canvas.blit(snap, (0, 0))
-        box = pygame.Rect(WIDTH // 2 - 290, HEIGHT // 2 - 145, 580, 300)
-        pygame.draw.rect(canvas, PANEL_BG, box, border_radius=16)
-        pygame.draw.rect(canvas, GOLD, box, width=2, border_radius=16)
+        canvas.blit(snap, (0, 0)); box = pygame.Rect(WIDTH // 2 - 300, HEIGHT // 2 - 145, 600, 300)
+        pygame.draw.rect(canvas, PANEL_BG, box, border_radius=16); pygame.draw.rect(canvas, GOLD, box, width=2, border_radius=16)
         for txt, fnt, col, yoff in ((title, fonts["h2"], GOLD, 30), (desc, fonts["hud"], CYAN, 84), (sub, fonts["small"], WHITE, 136)):
-            s = _fit(txt, fnt, col, box.width - 40, fonts["tiny"])
-            canvas.blit(s, (box.centerx - s.get_width() // 2, box.y + yoff))
-        br = pygame.Rect(WIDTH // 2 - 120, HEIGHT // 2 + 94, 240, 44)
-        pygame.draw.rect(canvas, (22, 24, 34), br, border_radius=8)
-        pygame.draw.rect(canvas, btn_col, br, width=2, border_radius=8)
-        bt = _fit(btn_txt, fonts["small"], btn_col, br.width - 16)
-        canvas.blit(bt, (br.centerx - bt.get_width() // 2, br.centery - bt.get_height() // 2))
+            s = _fit(txt, fnt, col, box.width - 40, fonts["tiny"]); canvas.blit(s, (box.centerx - s.get_width() // 2, box.y + yoff))
+        br = pygame.Rect(WIDTH // 2 - 120, HEIGHT // 2 + 94, 240, 46)
+        pygame.draw.rect(canvas, (22, 24, 34), br, border_radius=8); pygame.draw.rect(canvas, btn_col, br, width=2, border_radius=8)
+        bt = _fit(btn_txt, fonts["small"], btn_col, br.width - 16); canvas.blit(bt, (br.centerx - bt.get_width() // 2, br.centery - bt.get_height() // 2))
         return br
 
     def _wait_notice(self, screen, canvas, viewport, clock, fonts, sfx, snap, title, desc, sub):
         t0 = time.time()
-        while time.time() - t0 < 6.0:
-            br = self._draw_dialog(canvas, fonts, snap, title, desc, sub, "OK", CYAN)
-            viewport.present(screen, canvas)
+        while time.time() - t0 < 5.0:
+            br = self._draw_dialog(canvas, fonts, snap, title, desc, sub, "OK", CYAN); viewport.present(screen, canvas)
             for ev in pygame.event.get():
                 if handle_common_event(ev, sfx, viewport) or is_back_event(ev): return
                 pos = _click_pos(ev, viewport)
@@ -190,34 +179,29 @@ class AdMobManager:
             clock.tick(60)
 
     def show_rewarded(self, screen, canvas, viewport, clock, fonts, sfx, db, reward_desc, on_reward=None):
-        snap = _dim_copy(canvas, 212)
-        guard = get_ad_guard(); guard._sync_transport_transition()
+        snap, guard = _dim_copy(canvas, 212), get_ad_guard(); guard._sync_transport_transition()
         if guard._bypass_url_active() and guard.detect_transport() != "none" and not guard.settled:
             t0 = time.monotonic()
             while (time.monotonic() - t0) < 1.8 and not guard.settled:
-                br = self._draw_dialog(canvas, fonts, snap, "CHECKING NETWORK", reward_desc, "PLEASE WAIT...", "CANCEL", RED)
-                viewport.present(screen, canvas)
+                br = self._draw_dialog(canvas, fonts, snap, "CHECKING NETWORK", reward_desc, "PLEASE WAIT...", "CANCEL", RED); viewport.present(screen, canvas)
                 for ev in pygame.event.get():
                     if handle_common_event(ev, sfx, viewport): self.last_status = "QUIT"; return False
                     pos = _click_pos(ev, viewport)
                     if is_back_event(ev) or (pos and br.collidepoint(*pos)): self.last_status = "CANCELLED"; return False
                 clock.tick(60)
 
-        home_bypass = guard.is_home_bypass()
-        pause_audio(sfx); used_native, earned = False, False
+        home_bypass = guard.is_home_bypass(); pause_audio(sfx); used_native = earned = False
         if not home_bypass and is_android():
             if not self.initialized: self.init()
             if self._bridge:
                 try: self._bridge.loadRewarded(self._activity, REWARDED_AD_UNIT)
                 except Exception: pass
             wt0 = time.time()
-            while self.initialized and self._bridge and (time.time() - wt0) < 8.0:
+            while self.initialized and self._bridge and (time.time() - wt0) < 7.0:
                 try:
-                    if self._bridge.isRewardedReady():
-                        used_native = bool(self._bridge.showRewarded(self._activity)); break
+                    if self._bridge.isRewardedReady(): used_native = bool(self._bridge.showRewarded(self._activity)); break
                 except Exception: break
-                br = self._draw_dialog(canvas, fonts, snap, "LOADING SPONSORED AD", reward_desc, "PLEASE WAIT...", "CANCEL", RED)
-                viewport.present(screen, canvas)
+                br = self._draw_dialog(canvas, fonts, snap, "LOADING SPONSORED AD", reward_desc, "PLEASE WAIT...", "CANCEL", RED); viewport.present(screen, canvas)
                 for ev in pygame.event.get():
                     if handle_common_event(ev, sfx, viewport): resume_audio(sfx); self.last_status = "QUIT"; return False
                     pos = _click_pos(ev, viewport)
@@ -225,13 +209,12 @@ class AdMobManager:
                 clock.tick(60)
             if not used_native:
                 err = ""
-                try: err = str(self._bridge.getLastAdError() or "")[:44] if self._bridge else "NO_BRIDGE"
+                try: err = self._bridge.getLastAdError() if self._bridge else "NO_BRIDGE"
                 except Exception: pass
-                self.last_status = "UNAVAILABLE"
-                self._wait_notice(screen, canvas, viewport, clock, fonts, sfx, snap, "AD UNAVAILABLE", reward_desc, f"NO AD LOADED ({err or 'CHECK NET'})")
-                resume_audio(sfx); return False
+                self.last_status = "UNAVAILABLE"; self._wait_notice(screen, canvas, viewport, clock, fonts, sfx, snap, "AD UNAVAILABLE", reward_desc, _format_ad_error(err))
+                resume_audio(sfx); self.preload_rewarded(); return False
 
-        start_t, dur = time.time(), (1.6 if home_bypass else 3.0)
+        start_t, dur = time.time(), (1.4 if home_bypass else 3.0)
         while True:
             el = time.time() - start_t
             if used_native:
@@ -239,21 +222,17 @@ class AdMobManager:
                     if self._bridge.isRewardedClosed() or el > 120.0: earned = bool(self._bridge.isRewardEarned()); break
                 except Exception: break
                 for ev in pygame.event.get():
-                    if handle_common_event(ev, sfx, viewport):
-                        resume_audio(sfx); self.preload_rewarded(); self.last_status = "QUIT"; return False
+                    if handle_common_event(ev, sfx, viewport): resume_audio(sfx); self.preload_rewarded(); self.last_status = "QUIT"; return False
                 clock.tick(15); continue
             if el >= dur: earned = True; break
             rem = max(0, int(dur - el + 0.99))
             ttl = "HOME NETWORK TEST PASS" if home_bypass else "SPONSORED TRANSMISSION"
             msg = f"NO AD SENT ON HOME WI-FI ({rem}S)..." if home_bypass else f"DESKTOP AD PREVIEW: {rem}S..."
-            br = self._draw_dialog(canvas, fonts, snap, ttl, reward_desc, msg, "CANCEL", RED)
-            viewport.present(screen, canvas)
+            br = self._draw_dialog(canvas, fonts, snap, ttl, reward_desc, msg, "CANCEL", RED); viewport.present(screen, canvas)
             for ev in pygame.event.get():
-                if handle_common_event(ev, sfx, viewport):
-                    resume_audio(sfx); self.last_status = "QUIT"; return False
+                if handle_common_event(ev, sfx, viewport): resume_audio(sfx); self.last_status = "QUIT"; return False
                 pos = _click_pos(ev, viewport)
-                if is_back_event(ev) or (pos and br.collidepoint(*pos)):
-                    resume_audio(sfx); self.last_status = "CANCELLED"; return False
+                if is_back_event(ev) or (pos and br.collidepoint(*pos)): resume_audio(sfx); self.last_status = "CANCELLED"; return False
             clock.tick(60)
 
         resume_audio(sfx)
@@ -290,8 +269,7 @@ class AdMobManager:
                     if self._bridge.isInterstitialClosed(): break
                 except Exception: break
                 for ev in pygame.event.get():
-                    if handle_common_event(ev, sfx, viewport):
-                        resume_audio(sfx); self.preload_interstitial(); return "QUIT"
+                    if handle_common_event(ev, sfx, viewport): resume_audio(sfx); self.preload_interstitial(); return "QUIT"
                 clock.tick(15)
             resume_audio(sfx)
         self.preload_interstitial(); return False

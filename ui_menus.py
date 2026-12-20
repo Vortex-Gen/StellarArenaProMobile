@@ -4,7 +4,7 @@ from assets_loader import draw_screen_bg, get_tinted_ship_pack
 from config import (
     WIDTH, HEIGHT, PANEL_BG, CYAN, MAGENTA, GREEN, YELLOW,
     ORANGE, RED, WHITE, GRAY, DARK_GRAY, GOLD, PURPLE, APP_TITLE,
-    SHIP_CONFIG, UPGRADE_CONFIG, SKINS_CONFIG, PILOTS_CONFIG, PETS_CONFIG,
+    SHIP_CONFIG, UPGRADE_CONFIG, SKINS_CONFIG, PILOTS_CONFIG,
 )
 from lifecycle import QUIT_TOKEN
 from monetization import get_ad_manager
@@ -49,131 +49,101 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
     mode_sv.set_content_height(len(modes) * 86 + 8)
 
     left_btns = [
-        ("ARMORY", "PILOTS & CHIPS", CYAN, "chip"),
-        ("STORE", "STORE & ROYALE", GOLD, "store"),
-        ("MISSIONS", "MISSIONS", GREEN, "trophy"),
-        ("RECORDS", "RECORDS", MAGENTA, "crown"),
-        ("SETTINGS", "SETTINGS", GRAY, "gear"),
+        ("ARMORY", "PILOTS & CHIPS", CYAN, "chip"), ("STORE", "STORE & ROYALE", GOLD, "store"),
+        ("MISSIONS", "MISSIONS", GREEN, "trophy"), ("RECORDS", "RECORDS", MAGENTA, "crown"), ("SETTINGS", "SETTINGS", GRAY, "gear"),
     ]
     left_rects = [(pygame.Rect(42, 116 + i * 86, 260, 72), bid, btxt, bcol, bic) for i, (bid, btxt, bcol, bic) in enumerate(left_btns)]
-    diff_r = pygame.Rect(334, 608, 152, 56)
-    arena_r = pygame.Rect(496, 608, 152, 56)
-    bg_r = pygame.Rect(658, 608, 184, 56)
-    play_r = pygame.Rect(862, 588, 376, 80)
-    quit_r = pygame.Rect(42, 608, 140, 56)
+    prof_r, rank_r, cur_box = pygame.Rect(34, 14, 266, 70), pygame.Rect(306, 14, 70, 70), pygame.Rect(WIDTH - 380, 16, 336, 66)
+    diff_r, arena_r, bg_r = pygame.Rect(334, 608, 152, 56), pygame.Rect(496, 608, 152, 56), pygame.Rect(658, 608, 184, 56)
+    play_r, quit_r = pygame.Rect(862, 588, 376, 80), pygame.Rect(42, 608, 140, 56)
 
     while True:
         pulse += 0.06; ad_mgr.poll_preload()
-        draw_screen_bg(canvas, assets, bg_idx, dim_alpha=86)
-        ppos = tracker.pressed_pos()
+        draw_screen_bg(canvas, assets, bg_idx, dim_alpha=86); ppos = tracker.pressed_pos()
         bg_name = bgs[bg_idx % len(bgs)][0] if bgs else "DEEP SPACE"
 
-        pygame.draw.rect(canvas, (8, 14, 28), (0, 0, WIDTH, 94))
-        pygame.draw.line(canvas, CYAN, (0, 94), (WIDTH, 94), 2)
+        pygame.draw.rect(canvas, (8, 14, 28), (0, 0, WIDTH, 94)); pygame.draw.line(canvas, CYAN, (0, 94), (WIDTH, 94), 2)
+        pygame.draw.rect(canvas, (18, 30, 56), prof_r, border_radius=12); pygame.draw.rect(canvas, CYAN, prof_r, 1, border_radius=12)
         eq_p = db.get("equipped_pilot", "pilot_nova")
         p_img = (assets.get("pilots") or {}).get(eq_p, {}).get("sm")
-        if p_img:
-            pygame.draw.rect(canvas, PILOTS_CONFIG.get(eq_p, {}).get("color", CYAN), (40, 18, 56, 56), 2, border_radius=8)
-            canvas.blit(p_img, (42, 20))
+        if p_img: canvas.blit(p_img, (42, 22))
         lvl, xp_c = db.get("level", 1), db.get("xp", 0)
-        xp_req = xp_for_next_level(lvl)
-        r_name, r_col, nxt_rp, r_pct = get_rank_info(db.get("rank_rp", 0))
-        draw_rank_badge(canvas, 336, 46, r_name, r_col, 22)
-        canvas.blit(fit_surf(PILOTS_CONFIG.get(eq_p, {}).get("name", "PILOT"), fonts["ui_bold"], WHITE, 200), (108, 18))
-        canvas.blit(fit_surf(f"LV.{lvl} | {r_name} ({db.get('rank_rp', 0)} RP)", fonts["tiny"], r_col, 210), (108, 46))
-        pygame.draw.rect(canvas, (22, 34, 60), (108, 70, 180, 7), border_radius=4)
-        pygame.draw.rect(canvas, CYAN, (108, 70, max(6, int(180 * min(1.0, xp_c / max(1, xp_req)))), 7), border_radius=4)
+        xp_req = xp_for_next_level(lvl); r_name, r_col, _, _ = get_rank_info(db.get("rank_rp", 0))
+        pygame.draw.rect(canvas, (18, 28, 52), rank_r, border_radius=12); pygame.draw.rect(canvas, r_col, rank_r, 1, border_radius=12)
+        draw_rank_badge(canvas, rank_r.centerx, rank_r.centery, r_name, r_col, 22)
+        canvas.blit(fit_surf(PILOTS_CONFIG.get(eq_p, {}).get("name", "PILOT"), fonts["ui_bold"], WHITE, 185), (104, 18))
+        canvas.blit(fit_surf(f"LV.{lvl} | {r_name} ({db.get('rank_rp', 0)} RP)", fonts["tiny"], r_col, 188), (104, 46))
+        pygame.draw.rect(canvas, (22, 34, 60), (104, 68, 178, 7), border_radius=4)
+        pygame.draw.rect(canvas, CYAN, (104, 68, max(6, int(178 * min(1.0, xp_c / max(1, xp_req)))), 7), border_radius=4)
 
         ttl = fit_surf(APP_TITLE.upper(), fonts["h1"], GOLD, 440, fonts["h2"])
-        canvas.blit(ttl, (WIDTH // 2 - ttl.get_width() // 2 + 10, 26))
-
-        cur_box = pygame.Rect(WIDTH - 380, 16, 336, 62)
-        pygame.draw.rect(canvas, PANEL_BG, cur_box, border_radius=12)
-        pygame.draw.rect(canvas, GOLD, cur_box, width=2, border_radius=12)
+        canvas.blit(ttl, (WIDTH // 2 - ttl.get_width() // 2 + 12, 26))
+        pygame.draw.rect(canvas, PANEL_BG, cur_box, border_radius=12); pygame.draw.rect(canvas, GOLD, cur_box, width=2, border_radius=12)
         canvas.blit(fonts["hud"].render(f"SHARDS: {db.get('shards', 0)}", True, YELLOW), (cur_box.x + 16, cur_box.y + 8))
-        canvas.blit(fonts["hud"].render(f"CORES: {db.get('gems', 0)}", True, CYAN), (cur_box.x + 16, cur_box.y + 34))
+        canvas.blit(fonts["hud"].render(f"CORES: {db.get('gems', 0)}", True, CYAN), (cur_box.x + 16, cur_box.y + 36))
+        canvas.blit(fonts["tiny"].render("+ STORE", True, GOLD), (cur_box.right - 88, cur_box.y + 22))
 
-        can_daily, _, _ = get_daily_login_status(db)
-        tasks = ensure_daily_missions(db)
+        can_daily, _, _ = get_daily_login_status(db); tasks = ensure_daily_missions(db)
         has_claim = any(t["progress"] >= t["target"] and not t.get("claimed") for t in tasks)
         for lr, bid, btxt, bcol, bic in left_rects:
             draw_aaa_btn(canvas, lr, btxt, fonts["ui_bold"], bcol, PANEL_BG, WHITE, pressed=bool(ppos and lr.collidepoint(*ppos)), accent_bar=True, icon=bic)
-            if (bid == "STORE" and can_daily) or (bid == "MISSIONS" and has_claim):
-                pygame.draw.circle(canvas, RED, (lr.right - 14, lr.y + 14), 8)
+            if (bid == "STORE" and can_daily) or (bid == "MISSIONS" and has_claim): pygame.draw.circle(canvas, RED, (lr.right - 14, lr.y + 14), 8)
 
-        # Center Hologram Launchpad Stage
         cx, cy = 586, 344
-        for rad, w, col in ((154, 2, (24, 50, 88)), (118 + int(math.sin(pulse) * 6), 2, CYAN)):
-            pygame.draw.circle(canvas, col, (cx, cy), rad, w)
+        for rad, w, col in ((154, 2, (24, 50, 88)), (118 + int(math.sin(pulse) * 6), 2, CYAN)): pygame.draw.circle(canvas, col, (cx, cy), rad, w)
         pygame.draw.ellipse(canvas, (18, 38, 68), (cx - 120, cy + 88, 240, 38), 2)
         pack = get_tinted_ship_pack(ships, demo_key, db.get("equipped_skin", "default"))
-        ang_q = int(round((math.sin(pulse * 0.7) * 14) / 2.0) * 2)
-        rk = (demo_key, db.get("equipped_skin", "default"), ang_q)
-        rot_demo = rot_cache.get(rk)
-        if rot_demo is None:
-            if len(rot_cache) > 40: rot_cache.clear()
-            rot_demo = pygame.transform.rotozoom(pack[0], ang_q, 1.68); rot_cache[rk] = rot_demo
+        ang_q = int(round((math.sin(pulse * 0.7) * 14) / 2.0) * 2); rk = (demo_key, db.get("equipped_skin", "default"), ang_q)
+        rot_demo = rot_cache[rk] if rk in rot_cache else rot_cache.setdefault(rk, pygame.transform.rotozoom(pack[0], ang_q, 1.68))
         canvas.blit(rot_demo, rot_demo.get_rect(center=(cx, cy - 12)).topleft)
-        eq_pet = db.get("equipped_pet", "wingman")
-        pet_pack = (assets.get("pets") or {}).get(eq_pet)
-        if pet_pack:
-            px, py = cx + 104, cy - 68 + int(math.sin(pulse * 2.2) * 8)
-            canvas.blit(pet_pack["hi"], pet_pack["hi"].get_rect(center=(px, py)).topleft)
+        pet_pack = (assets.get("pets") or {}).get(db.get("equipped_pet", "wingman"))
+        if pet_pack: canvas.blit(pet_pack["hi"], pet_pack["hi"].get_rect(center=(cx + 104, cy - 68 + int(math.sin(pulse * 2.2) * 8))).topleft)
 
-        scfg = SHIP_CONFIG.get(demo_key, {})
-        evo_lv, _, _ = get_ship_evo_level(db, demo_key)
-        evo_tag = f" [EVO LV.{evo_lv}]" if evo_lv > 0 else ""
-        nm_s = fit_surf(f"{scfg.get('name', '').upper()}{evo_tag}", fonts["h2"], GOLD if evo_lv >= 3 else scfg.get("color", CYAN), 390)
+        scfg = SHIP_CONFIG.get(demo_key, {}); evo_lv, _, _ = get_ship_evo_level(db, demo_key)
+        nm_s = fit_surf(f"{scfg.get('name', '').upper()}" + (f" [EVO LV.{evo_lv}]" if evo_lv > 0 else ""), fonts["h2"], GOLD if evo_lv >= 3 else scfg.get("color", CYAN), 390)
         ab_s = fit_surf(f"SKILL: {scfg.get('ability', '')}  |  CHIP x{len(db.get('equipped_chips', []))}/4", fonts["small"], WHITE, 390)
-        canvas.blit(nm_s, (cx - nm_s.get_width() // 2, 496))
-        canvas.blit(ab_s, (cx - ab_s.get_width() // 2, 532))
+        canvas.blit(nm_s, (cx - nm_s.get_width() // 2, 496)); canvas.blit(ab_s, (cx - ab_s.get_width() // 2, 532))
 
-        canvas.set_clip(mode_sv.rect)
-        m_rects = []
+        canvas.set_clip(mode_sv.rect); m_rects = []
         for i, (m_id, m_t, m_d, col) in enumerate(modes):
-            mr = pygame.Rect(862, int(118 + i * 86 - mode_sv.scroll_y), 358, 76)
-            m_rects.append((mr, i))
-            sel = (i == sel_mode_idx)
-            draw_aaa_btn(canvas, mr, "", fonts["ui_bold"], col, (28, 44, 78) if sel else PANEL_BG, WHITE,
-                         pressed=bool(ppos and mode_sv.rect.collidepoint(*ppos) and mr.collidepoint(*ppos)), accent_bar=True)
+            mr = pygame.Rect(862, int(118 + i * 86 - mode_sv.scroll_y), 358, 76); m_rects.append((mr, i)); sel = (i == sel_mode_idx)
+            draw_aaa_btn(canvas, mr, "", fonts["ui_bold"], col, (28, 44, 78) if sel else PANEL_BG, WHITE, pressed=bool(ppos and mode_sv.rect.collidepoint(*ppos) and mr.collidepoint(*ppos)), accent_bar=True)
             canvas.blit(fit_surf(m_t, fonts["ui_bold"], GOLD if sel else col, mr.width - 42), (mr.x + 20, mr.y + 12))
             canvas.blit(fit_surf(m_d, fonts["tiny"], WHITE, mr.width - 42), (mr.x + 20, mr.y + 44))
-        canvas.set_clip(None)
-        mode_sv.draw_scrollbar(canvas, CYAN)
+        canvas.set_clip(None); mode_sv.draw_scrollbar(canvas, CYAN)
 
-        cur_m_id, cur_m_t, _, cur_m_c = modes[sel_mode_idx]
-        draw_aaa_btn(canvas, play_r, f"DEPLOY: {cur_m_t} >", fonts["h2"], GOLD, (22, 62, 46), WHITE,
-                     pressed=bool(ppos and play_r.collidepoint(*ppos)), icon="play", shimmer_t=pulse)
+        cur_m_id, cur_m_t, _, _ = modes[sel_mode_idx]
+        draw_aaa_btn(canvas, play_r, f"DEPLOY: {cur_m_t} >", fonts["h2"], GOLD, (22, 62, 46), WHITE, pressed=bool(ppos and play_r.collidepoint(*ppos)), icon="play", shimmer_t=pulse)
         draw_aaa_btn(canvas, diff_r, f"AI: {ai_diffs[diff_idx]}", fonts["small"], ORANGE, pressed=bool(ppos and diff_r.collidepoint(*ppos)))
         draw_aaa_btn(canvas, arena_r, f"MAP: {arenas[arena_idx].upper()}", fonts["small"], PURPLE, pressed=bool(ppos and arena_r.collidepoint(*ppos)))
         draw_aaa_btn(canvas, bg_r, f"BG: {bg_name[:12]}", fonts["small"], CYAN, pressed=bool(ppos and bg_r.collidepoint(*ppos)))
-        if not is_android():
-            draw_aaa_btn(canvas, quit_r, "QUIT", fonts["ui_bold"], RED, pressed=bool(ppos and quit_r.collidepoint(*ppos)))
-
+        if not is_android(): draw_aaa_btn(canvas, quit_r, "QUIT", fonts["ui_bold"], RED, pressed=bool(ppos and quit_r.collidepoint(*ppos)))
         viewport.present(screen, canvas)
         quit_req, back_req, tap = tracker.process(viewport, sfx, [mode_sv])
         if quit_req: return QUIT_TOKEN, 0, 0, 0
         if back_req: return "QUIT", diff_idx, arena_idx, bg_idx
         if tap:
+            if hit_tap(prof_r, tap):
+                sfx.play("click")
+                if loadout_armory_screen(screen, canvas, viewport, clock, assets, db, sfx, settings, bg_idx) == QUIT_TOKEN: return QUIT_TOKEN, 0, 0, 0
+            elif hit_tap(rank_r, tap): sfx.play("click"); return "RECORDS", diff_idx, arena_idx, bg_idx
+            elif hit_tap(cur_box, tap):
+                sfx.play("click")
+                if store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, demo_key, "STORE", settings=settings, bg_idx=bg_idx) == QUIT_TOKEN: return QUIT_TOKEN, 0, 0, 0
             for lr, bid, _, _, _ in left_rects:
                 if hit_tap(lr, tap):
                     sfx.play("click")
                     if bid == "ARMORY":
-                        if loadout_armory_screen(screen, canvas, viewport, clock, assets, db, sfx, settings, bg_idx) == QUIT_TOKEN:
-                            return QUIT_TOKEN, 0, 0, 0
+                        if loadout_armory_screen(screen, canvas, viewport, clock, assets, db, sfx, settings, bg_idx) == QUIT_TOKEN: return QUIT_TOKEN, 0, 0, 0
                     elif bid == "STORE":
-                        if store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, demo_key, "PASS & DAILY" if can_daily else "STORE", settings=settings, bg_idx=bg_idx) == QUIT_TOKEN:
-                            return QUIT_TOKEN, 0, 0, 0
-                    else:
-                        return bid, diff_idx, arena_idx, bg_idx
+                        if store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, demo_key, "PASS & DAILY" if can_daily else "STORE", settings=settings, bg_idx=bg_idx) == QUIT_TOKEN: return QUIT_TOKEN, 0, 0, 0
+                    else: return bid, diff_idx, arena_idx, bg_idx
                     break
             for mr, idx in m_rects:
                 if hit_tap(mr, tap, slop=6, clip_rect=mode_sv.rect):
-                    if sel_mode_idx == idx:
-                        sfx.play("win"); return modes[idx][0], ai_diffs[diff_idx], arenas[arena_idx], bg_idx
+                    if sel_mode_idx == idx: sfx.play("win"); return modes[idx][0], ai_diffs[diff_idx], arenas[arena_idx], bg_idx
                     sel_mode_idx = idx; sfx.play("click"); break
-            if hit_tap(play_r, tap):
-                sfx.play("win"); return cur_m_id, ai_diffs[diff_idx], arenas[arena_idx], bg_idx
+            if hit_tap(play_r, tap): sfx.play("win"); return cur_m_id, ai_diffs[diff_idx], arenas[arena_idx], bg_idx
             elif hit_tap(diff_r, tap): diff_idx = (diff_idx + 1) % len(ai_diffs); sfx.play("click")
             elif hit_tap(arena_r, tap): arena_idx = (arena_idx + 1) % len(arenas); sfx.play("click")
             elif hit_tap(bg_r, tap) and bgs: bg_idx = (bg_idx + 1) % len(bgs); _persist_bg(settings, bg_idx); sfx.play("click")
@@ -194,34 +164,26 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
 
     hangar_sv = ScrollView(pygame.Rect(44, 102, 692, 514))
     hangar_sv.set_content_height(((len(ship_keys) + 2) // 3) * 156 + 12)
-    back_r = pygame.Rect(44, 18, 150, 50)
-    slot_btn = pygame.Rect(460, 18, 180, 50)
-    ar_btn = pygame.Rect(654, 18, 196, 50)
-    bg_btn = pygame.Rect(864, 18, 224, 50)
-    armory_btn = pygame.Rect(1100, 18, 138, 50)
-    unlock_btn = pygame.Rect(44, 632, 310, 58)
-    skin_btn = pygame.Rect(370, 632, 366, 58)
-    launch_rect = pygame.Rect(760, 632, 478, 58)
+    back_r, slot_btn = pygame.Rect(44, 20, 156, 54), pygame.Rect(454, 20, 180, 54)
+    ar_btn, bg_btn, armory_btn = pygame.Rect(648, 20, 198, 54), pygame.Rect(860, 20, 224, 54), pygame.Rect(1098, 20, 140, 54)
+    unlock_btn, skin_btn, launch_rect = pygame.Rect(44, 632, 310, 58), pygame.Rect(370, 632, 366, 58), pygame.Rect(760, 632, 478, 58)
     upg_stats = [("hp", "HULL"), ("shield", "SHLD"), ("speed", "SPD"), ("cd", "CD")]
 
     while True:
-        pulse += 0.07
-        draw_screen_bg(canvas, assets, bg_idx, dim_alpha=100)
-        bg_name = bgs[bg_idx % len(bgs)][0] if bgs else "DEFAULT"
-        ppos = tracker.pressed_pos()
-        pygame.draw.rect(canvas, (8, 14, 28), (0, 0, WIDTH, 86)); pygame.draw.line(canvas, CYAN, (0, 86), (WIDTH, 86), 2)
+        pulse += 0.07; draw_screen_bg(canvas, assets, bg_idx, dim_alpha=100)
+        bg_name, ppos = (bgs[bg_idx % len(bgs)][0] if bgs else "DEFAULT"), tracker.pressed_pos()
+        pygame.draw.rect(canvas, (8, 14, 28), (0, 0, WIDTH, 90)); pygame.draw.line(canvas, CYAN, (0, 90), (WIDTH, 90), 2)
         draw_aaa_btn(canvas, back_r, "< MENU", fonts["ui_bold"], GRAY, (20, 30, 52), WHITE, pressed=bool(ppos and back_r.collidepoint(*ppos)))
-        canvas.blit(fit_surf(f"{mode_label} HANGAR", fonts["h2"], GOLD, 240), (206, 28))
-        if two_player: draw_aaa_btn(canvas, slot_btn, f"SLOT: P{active_slot}", fonts["small"], CYAN if active_slot == 1 else MAGENTA)
-        draw_aaa_btn(canvas, ar_btn, f"MAP: {arenas[ar_idx].upper()}", fonts["small"], GRAY if lock_arena else PURPLE)
-        draw_aaa_btn(canvas, bg_btn, f"BG: {bg_name[:12]}", fonts["small"], YELLOW)
-        draw_aaa_btn(canvas, armory_btn, "CHIPS", fonts["small"], CYAN, icon="chip")
+        canvas.blit(fit_surf(f"{mode_label} HANGAR", fonts["h2"], GOLD, 236), (210, 32))
+        if two_player: draw_aaa_btn(canvas, slot_btn, f"SLOT: P{active_slot}", fonts["small"], CYAN if active_slot == 1 else MAGENTA, pressed=bool(ppos and slot_btn.collidepoint(*ppos)))
+        draw_aaa_btn(canvas, ar_btn, f"MAP: {arenas[ar_idx].upper()}", fonts["small"], GRAY if lock_arena else PURPLE, pressed=bool(ppos and ar_btn.collidepoint(*ppos)))
+        draw_aaa_btn(canvas, bg_btn, f"BG: {bg_name[:12]}", fonts["small"], YELLOW, pressed=bool(ppos and bg_btn.collidepoint(*ppos)))
+        draw_aaa_btn(canvas, armory_btn, "CHIPS", fonts["small"], CYAN, icon="chip", pressed=bool(ppos and armory_btn.collidepoint(*ppos)))
 
         sel_key = ship_keys[p1_idx if active_slot == 1 else p2_idx]
         sel_cfg, unlocked = SHIP_CONFIG.get(sel_key, {}), is_ship_unlocked(db, sel_key)
 
-        canvas.set_clip(hangar_sv.rect)
-        card_rects = []
+        canvas.set_clip(hangar_sv.rect); card_rects = []
         for idx, sk in enumerate(ship_keys):
             scfg, is_u = SHIP_CONFIG.get(sk, {}), is_ship_unlocked(db, sk)
             is_p1, is_p2 = (idx == p1_idx), (two_player and idx == p2_idx)
@@ -236,16 +198,13 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
             tag = ("P1 & P2" if (is_p1 and is_p2) else ("P1 READY" if is_p1 else ("P2 READY" if is_p2 else scfg.get("tier", "")))) if is_u else f"{scfg.get('unlock_cost', 0)} {'C' if scfg.get('unlock_currency') == 'gems' else 'SH'}"
             tg = fit_surf(tag, fonts["tiny"], bcol if (is_p1 or is_p2) else (GOLD if not is_u else GRAY), rect.width - 16)
             canvas.blit(tg, (rect.centerx - tg.get_width() // 2, rect.y + 118))
-        canvas.set_clip(None)
-        hangar_sv.draw_scrollbar(canvas, CYAN)
+        canvas.set_clip(None); hangar_sv.draw_scrollbar(canvas, CYAN)
 
         prev_box = pygame.Rect(760, 102, 478, 514)
-        pygame.draw.rect(canvas, PANEL_BG, prev_box, border_radius=16)
-        pygame.draw.rect(canvas, sel_cfg.get("color", CYAN), prev_box, width=2, border_radius=16)
-        eq_skin = db.get("equipped_skin", "default")
-        pack = get_tinted_ship_pack(ships, sel_key, eq_skin)
-        aq = int(round((math.sin(pulse) * 14) / 2.0) * 2)
-        rk = (sel_key, eq_skin, aq); rot_s = rot_cache[rk] if rk in rot_cache else rot_cache.setdefault(rk, pygame.transform.rotozoom(pack[0], aq, 1.25))
+        pygame.draw.rect(canvas, PANEL_BG, prev_box, border_radius=16); pygame.draw.rect(canvas, sel_cfg.get("color", CYAN), prev_box, width=2, border_radius=16)
+        eq_skin = db.get("equipped_skin", "default"); pack = get_tinted_ship_pack(ships, sel_key, eq_skin)
+        aq = int(round((math.sin(pulse) * 14) / 2.0) * 2); rk = (sel_key, eq_skin, aq)
+        rot_s = rot_cache[rk] if rk in rot_cache else rot_cache.setdefault(rk, pygame.transform.rotozoom(pack[0], aq, 1.25))
         canvas.blit(rot_s, rot_s.get_rect(center=(prev_box.centerx, prev_box.y + 84)).topleft)
         evo_lv, wins, nxt_w = get_ship_evo_level(db, sel_key)
         stitle = fit_surf(f"{sel_cfg.get('name', '').upper()} (EVO {evo_lv})", fonts["h2"], GOLD if evo_lv >= 3 else sel_cfg.get("color", CYAN), prev_box.width - 28)
@@ -263,8 +222,7 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
 
         upgs, upg_rects = get_ship_upgrades(db, sel_key), []
         for i, (sk_u, slbl) in enumerate(upg_stats):
-            ur = pygame.Rect(bx + i * 110, prev_box.y + 382, 102, 78)
-            upg_rects.append((ur, sk_u))
+            ur = pygame.Rect(bx + i * 110, prev_box.y + 382, 102, 78); upg_rects.append((ur, sk_u))
             lv, mlv = upgs.get(sk_u, 0), UPGRADE_CONFIG["max_level"]
             draw_aaa_btn(canvas, ur, "", fonts["tiny"], GREEN if lv >= mlv else CYAN, (18, 28, 52))
             t1, t2 = fonts["tiny"].render(f"{slbl} {lv}/{mlv}", True, WHITE), fonts["tiny"].render("MAX" if lv >= mlv else f"{get_upgrade_cost(lv)}SH", True, GOLD if lv >= mlv else YELLOW)
@@ -276,8 +234,7 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
         if not unlocked:
             c_val = sel_cfg.get("unlock_cost", 0)
             draw_aaa_btn(canvas, unlock_btn, f"UNLOCK ({c_val} {'CORES' if sel_cfg.get('unlock_currency') == 'gems' else 'SHARDS'})", fonts["ui_bold"], GOLD, (35, 30, 52), GOLD)
-        else:
-            draw_aaa_btn(canvas, unlock_btn, "SHIP READY", fonts["ui_bold"], GREEN)
+        else: draw_aaa_btn(canvas, unlock_btn, "SHIP READY", fonts["ui_bold"], GREEN)
         draw_aaa_btn(canvas, skin_btn, f"SKIN: {SKINS_CONFIG.get(eq_skin, {}).get('name', 'DEFAULT')[:14]}", fonts["small"], MAGENTA)
         p1_ok, p2_ok = is_ship_unlocked(db, ship_keys[p1_idx]), (not two_player) or is_ship_unlocked(db, ship_keys[p2_idx])
         draw_aaa_btn(canvas, launch_rect, "LAUNCH BATTLE >" if (p1_ok and p2_ok) else "UNLOCK SHIP FIRST", fonts["h2"], GREEN if (p1_ok and p2_ok) else GRAY, (16, 48, 44) if (p1_ok and p2_ok) else PANEL_BG, shimmer_t=pulse if (p1_ok and p2_ok) else 0.0)
@@ -294,8 +251,7 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
             elif hit_tap(armory_btn, tap):
                 sfx.play("click")
                 if loadout_armory_screen(screen, canvas, viewport, clock, assets, db, sfx, settings, bg_idx) == QUIT_TOKEN: return QUIT_TOKEN
-            elif hit_tap(unlock_btn, tap) and not unlocked:
-                ok, status_msg = unlock_ship(db, sel_key); sfx.play("achievement" if ok else "error")
+            elif hit_tap(unlock_btn, tap) and not unlocked: ok, status_msg = unlock_ship(db, sel_key); sfx.play("achievement" if ok else "error")
             elif hit_tap(skin_btn, tap):
                 ul_s = db.get("unlocked_skins", ["default"])
                 if ul_s: db["equipped_skin"] = ul_s[(ul_s.index(eq_skin) + 1) % len(ul_s)] if eq_skin in ul_s else "default"; save_db(db); sfx.play("click")

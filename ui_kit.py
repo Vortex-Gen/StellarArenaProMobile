@@ -37,7 +37,7 @@ def wrap_text(text, font, max_w, max_lines=3):
     return lines
 
 
-def _chamfer_pts(r, cut=9):
+def _chamfer_pts(r, cut=10):
     c = min(cut, r.width // 4, r.height // 3)
     return [(r.x + c, r.y), (r.right - c, r.y), (r.right, r.y + c), (r.right, r.bottom - c),
             (r.right - c, r.bottom), (r.x + c, r.bottom), (r.x, r.bottom - c), (r.x, r.y + c)]
@@ -45,7 +45,7 @@ def _chamfer_pts(r, cut=9):
 
 def _draw_btn_icon(surf, icon, cx, cy, col):
     if icon == "play":
-        pygame.draw.polygon(surf, col, [(cx - 6, cy - 8), (cx + 8, cy), (cx - 6, cy + 8)])
+        pygame.draw.polygon(surf, col, [(cx - 6, cy - 8), (cx + 9, cy), (cx - 6, cy + 8)])
     elif icon == "store":
         pygame.draw.rect(surf, col, (cx - 8, cy - 5, 16, 12), width=2, border_radius=2)
         pygame.draw.arc(surf, col, (cx - 5, cy - 11, 10, 10), 0, math.pi, 2)
@@ -69,29 +69,33 @@ def _draw_btn_icon(surf, icon, cx, cy, col):
 def draw_aaa_btn(surf, rect, text, font, border_col, bg_col=(18, 28, 54), text_col=WHITE, pressed=False, accent_bar=False, icon=None, shimmer_t=0.0):
     r = rect.move(0, 2) if pressed else rect
     if not pressed:
-        pygame.draw.polygon(surf, (4, 7, 15), _chamfer_pts(r.move(0, 3), 9))
-    base = (min(255, bg_col[0] + 22), min(255, bg_col[1] + 26), min(255, bg_col[2] + 34)) if pressed else bg_col
-    pts = _chamfer_pts(r, 9)
+        pygame.draw.polygon(surf, (3, 6, 14), _chamfer_pts(r.move(0, 4), 10))
+    base = (min(255, bg_col[0] + 24), min(255, bg_col[1] + 28), min(255, bg_col[2] + 38)) if pressed else bg_col
+    pts = _chamfer_pts(r, 10)
     pygame.draw.polygon(surf, base, pts)
-    top_r = pygame.Rect(r.x + 6, r.y + 3, max(8, r.width - 12), max(6, r.height // 2 - 4))
-    hi_col = (min(255, base[0] + 18), min(255, base[1] + 22), min(255, base[2] + 28))
+    top_r = pygame.Rect(r.x + 7, r.y + 3, max(8, r.width - 14), max(6, r.height // 2 - 4))
+    hi_col = (min(255, base[0] + 22), min(255, base[1] + 26), min(255, base[2] + 34))
     pygame.draw.rect(surf, hi_col, top_r, border_radius=4)
+    bot_r = pygame.Rect(r.x + 8, r.bottom - 7, max(8, r.width - 16), 4)
+    pygame.draw.rect(surf, (max(4, border_col[0] // 4), max(6, border_col[1] // 4), max(12, border_col[2] // 4)), bot_r, border_radius=2)
     if shimmer_t > 0.0:
         prog = (shimmer_t * 0.65) % 2.4
         if prog < 1.0:
             sx = int(r.x + prog * (r.width - 28))
-            pygame.draw.line(surf, (min(255, border_col[0] + 80), min(255, border_col[1] + 80), min(255, border_col[2] + 80)), (sx, r.y + 4), (sx + 18, r.bottom - 4), 4)
+            scol = (min(255, border_col[0] + 85), min(255, border_col[1] + 85), min(255, border_col[2] + 85))
+            pygame.draw.line(surf, scol, (sx, r.y + 4), (sx + 18, r.bottom - 4), 4)
     if accent_bar:
-        pygame.draw.rect(surf, border_col, (r.x + 5, r.y + 10, 5, max(8, r.height - 20)), border_radius=2)
+        pygame.draw.rect(surf, border_col, (r.x + 6, r.y + 9, 5, max(8, r.height - 18)), border_radius=2)
     rim = WHITE if pressed else border_col
     pygame.draw.polygon(surf, rim, pts, 3 if pressed else 2)
-    pygame.draw.line(surf, WHITE, (r.x + 12, r.y + 2), (r.x + 28, r.y + 2), 2)
+    c = min(10, r.width // 4, r.height // 3)
+    pygame.draw.line(surf, WHITE, (r.x + c + 2, r.y + 2), (r.x + c + 22, r.y + 2), 2)
+    pygame.draw.line(surf, rim, (r.right - c - 16, r.bottom - 2), (r.right - c - 2, r.bottom - 2), 2)
     if text:
         pad_l = 28 if icon else 0
         ts = fit_surf(text, font, WHITE if pressed else text_col, r.width - 20 - pad_l)
         if icon:
-            tot_w = 24 + ts.get_width()
-            ix = r.centerx - tot_w // 2 + 10
+            ix = r.centerx - (24 + ts.get_width()) // 2 + 10
             _draw_btn_icon(surf, icon, ix, r.centery, border_col)
             surf.blit(ts, (ix + 16, r.centery - ts.get_height() // 2))
         else:
@@ -101,8 +105,7 @@ def draw_aaa_btn(surf, rect, text, font, border_col, bg_col=(18, 28, 54), text_c
 def draw_rank_badge(surf, cx, cy, tier_name, col, size=22):
     s = size
     pts = [(cx, cy - s), (cx + s, cy - s // 3), (cx + int(s * 0.7), cy + int(s * 0.75)), (cx, cy + s), (cx - int(s * 0.7), cy + int(s * 0.75)), (cx - s, cy - s // 3)]
-    pygame.draw.polygon(surf, (14, 20, 38), pts)
-    pygame.draw.polygon(surf, col, pts, 2)
+    pygame.draw.polygon(surf, (14, 20, 38), pts); pygame.draw.polygon(surf, col, pts, 2)
     pygame.draw.polygon(surf, col, [(cx, cy - s // 2), (cx + s // 2, cy), (cx, cy + s // 2), (cx - s // 2, cy)])
     pygame.draw.circle(surf, WHITE, (cx, cy), max(2, s // 5))
 
@@ -118,14 +121,14 @@ def draw_stat_bar(surf, x, y, w, h, ratio, col, label, val_txt, font):
 
 
 def draw_safe_header(canvas, fonts, title, back_txt="< BACK", right_txt=None, right_col=GOLD, pressed_pos=None):
-    pygame.draw.rect(canvas, (8, 14, 28), (0, 0, WIDTH, 86))
-    pygame.draw.line(canvas, CYAN, (0, 86), (WIDTH, 86), 2)
-    back_r = pygame.Rect(44, 18, 166, 52)
-    draw_aaa_btn(canvas, back_r, back_txt, fonts["ui_bold"], GRAY, (20, 30, 52), WHITE, pressed=bool(pressed_pos and back_r.inflate(10, 10).collidepoint(*pressed_pos)))
+    pygame.draw.rect(canvas, (8, 14, 28), (0, 0, WIDTH, 88))
+    pygame.draw.line(canvas, CYAN, (0, 88), (WIDTH, 88), 2)
+    back_r = pygame.Rect(44, 20, 174, 54)
+    draw_aaa_btn(canvas, back_r, back_txt, fonts["ui_bold"], GRAY, (20, 30, 52), WHITE, pressed=bool(pressed_pos and back_r.inflate(14, 14).collidepoint(*pressed_pos)))
     rx_limit = WIDTH - 44
     if right_txt:
         rs = fit_surf(right_txt, fonts["hud"], right_col, 380)
-        pill = pygame.Rect(WIDTH - 44 - rs.get_width() - 28, 20, rs.get_width() + 28, 48)
+        pill = pygame.Rect(WIDTH - 44 - rs.get_width() - 28, 22, rs.get_width() + 28, 48)
         pygame.draw.polygon(canvas, PANEL_BG, _chamfer_pts(pill, 8))
         pygame.draw.polygon(canvas, right_col, _chamfer_pts(pill, 8), 2)
         canvas.blit(rs, (pill.centerx - rs.get_width() // 2, pill.centery - rs.get_height() // 2))
@@ -134,7 +137,7 @@ def draw_safe_header(canvas, fonts, title, back_txt="< BACK", right_txt=None, ri
     if title:
         ts = fit_surf(title, fonts["h1"], GOLD, max(180, rx_limit - free_l), fonts["h2"])
         tx = max(free_l, min(rx_limit - ts.get_width(), WIDTH // 2 - ts.get_width() // 2))
-        canvas.blit(ts, (tx, 44 - ts.get_height() // 2))
+        canvas.blit(ts, (tx, 46 - ts.get_height() // 2))
     return back_r
 
 
@@ -211,7 +214,7 @@ class UITapTracker:
                             self.scrolling = sv.dragging = True
                             sv.scroll_y = max(0.0, min(sv.max_scroll, sv.scroll_y - dy)); sv.vel_y = -dy * 0.75
             elif ev.type in (pygame.FINGERUP, pygame.MOUSEBUTTONUP) and fid == self.active_fid:
-                if not self.scrolling and self.drag_dist <= 26.0 and self.down_pos is not None:
+                if not self.scrolling and self.drag_dist <= 34.0 and self.down_pos is not None:
                     tap_pair = (self.down_pos, (lx, ly))
                 self.active_fid = self.down_pos = self.cur_pos = None; self.scrolling = False
                 for sv in sv_list: sv.dragging = False
@@ -219,7 +222,7 @@ class UITapTracker:
         return quit_req, back_req, tap_pair
 
 
-def hit_tap(rect, tap_pair, slop=12, clip_rect=None):
+def hit_tap(rect, tap_pair, slop=14, clip_rect=None):
     if not tap_pair: return False
     (dx, dy), (ux, uy) = tap_pair
     if clip_rect is not None and not (clip_rect.collidepoint(dx, dy) or clip_rect.collidepoint(ux, uy)): return False

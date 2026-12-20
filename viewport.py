@@ -1,4 +1,6 @@
+import time
 import pygame
+from paths import is_android
 
 
 class Viewport:
@@ -14,6 +16,8 @@ class Viewport:
         self.dst_rect = pygame.Rect(0, 0, self.logical_w, self.logical_h)
         self._scaled_cache = None
         self._cached_size = (0, 0)
+        self._last_sync_ts = 0.0
+        self._android_fast_scale = is_android()
 
     def handle_resize(self, win_w, win_h):
         if win_w <= 0 or win_h <= 0:
@@ -29,14 +33,35 @@ class Viewport:
         self.offset_y = (self.win_h - dh) // 2
         self.dst_rect = pygame.Rect(self.offset_x, self.offset_y, dw, dh)
 
-    def _sync_sdl_window(self):
-        pw, ph = 0, 0
+    def _query_android_view_size(self):
+        if not is_android():
+            return 0, 0
         try:
-            ds = pygame.display.get_desktop_sizes()
-            if ds and ds[0][0] > 0 and ds[0][1] > 0:
-                pw, ph = int(ds[0][0]), int(ds[0][1])
+            from jnius import autoclass
+            act = autoclass("org.kivy.android.PythonActivity").mActivity
+            if act is not None:
+                decor = act.getWindow().getDecorView()
+                if decor is not None:
+                    w, h = int(decor.getWidth()), int(decor.getHeight())
+                    if w > 0 and h > 0:
+                        return w, h
         except Exception:
             pass
+        return 0, 0
+
+    def _sync_sdl_window(self, force=False):
+        now = time.monotonic()
+        if not force and (now - self._last_sync_ts) < 0.8 and self.win_w != self.logical_w:
+            return
+        self._last_sync_ts = now
+        pw, ph = self._query_android_view_size()
+        if pw <= 0 or ph <= 0:
+            try:
+                ds = pygame.display.get_desktop_sizes()
+                if ds and ds[0][0] > 0 and ds[0][1] > 0:
+                    pw, ph = int(ds[0][0]), int(ds[0][1])
+            except Exception:
+                pass
         if pw <= 0 or ph <= 0:
             try:
                 ws = pygame.display.get_window_size()
@@ -84,6 +109,9 @@ class Viewport:
             if self._cached_size != self.dst_rect.size or self._scaled_cache is None:
                 self._scaled_cache = pygame.Surface(self.dst_rect.size).convert()
                 self._cached_size = self.dst_rect.size
-            pygame.transform.smoothscale(canvas, self.dst_rect.size, self._scaled_cache)
+            if self._android_fast_scale:
+                pygame.transform.scale(canvas, self.dst_rect.size, self._scaled_cache)
+            else:
+                pygame.transform.smoothscale(canvas, self.dst_rect.size, self._scaled_cache)
             screen.blit(self._scaled_cache, self.dst_rect.topleft)
         pygame.display.flip()
