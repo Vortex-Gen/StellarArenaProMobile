@@ -230,6 +230,7 @@ class RemoteAdGuard:
         self._start_worker(gen, url_now)
 
     def _start_worker(self, gen, url_now):
+        is_owner_now = self._is_local_owner()
         def _worker():
             new_ads = True
             new_mode = "fallback_live"
@@ -246,7 +247,7 @@ class RemoteAdGuard:
             finally:
                 with self._lock:
                     if gen == self._req_gen:
-                        if self._is_local_owner():
+                        if is_owner_now:
                             self.ads_enabled = False
                             self.last_mode = "owner_device"
                         else:

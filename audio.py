@@ -123,25 +123,32 @@ class SoundBank:
     def set_volume(self, vol):
         self.volume = max(0.0, min(1.0, vol))
         if self.enabled:
-            for snd in self.sounds.values(): snd.set_volume(0.0 if self.muted else self.volume)
+            for snd in self.sounds.values():
+                try: snd.set_volume(0.0 if self.muted else self.volume)
+                except Exception: pass
 
     def set_bgm_volume(self, vol):
         self.bgm_volume = max(0.0, min(1.0, vol))
         if self.enabled and self.bgm_channel:
-            self.bgm_channel.set_volume(0.0 if self.muted else self.bgm_volume)
-            if self.bgm_volume <= 0.01: self.bgm_channel.stop(); self.current_bgm = None
+            try:
+                self.bgm_channel.set_volume(0.0 if self.muted else self.bgm_volume)
+                if self.bgm_volume <= 0.01: self.bgm_channel.stop(); self.current_bgm = None
+            except Exception: pass
 
     def set_muted(self, muted):
         self.muted = bool(muted)
         self.set_volume(self.volume)
         if self.enabled and self.bgm_channel:
-            self.bgm_channel.set_volume(0.0 if self.muted else self.bgm_volume)
+            try: self.bgm_channel.set_volume(0.0 if self.muted else self.bgm_volume)
+            except Exception: pass
 
     def play_bgm(self, track_name="menu"):
-        if not self.enabled or not self.bgm_channel: return
+        if not self.enabled or not self.bgm_channel or not pygame.mixer.get_init(): return
         if track_name not in self.bgm_tracks:
             raw = self._bgm_raw.pop(track_name, None)
-            if raw: self.bgm_tracks[track_name] = pygame.mixer.Sound(buffer=raw)
+            if raw:
+                try: self.bgm_tracks[track_name] = pygame.mixer.Sound(buffer=raw)
+                except Exception: return
             elif track_name in getattr(self, "bgm_specs", {}):
                 try: self.bgm_tracks[track_name] = pygame.mixer.Sound(buffer=self._synth_bgm_bytes(*self.bgm_specs[track_name]))
                 except Exception: return

@@ -49,8 +49,8 @@ def _dim_copy(canvas, alpha=212):
 
 
 def _click_pos(ev, viewport):
-    if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False): return viewport.screen_to_logical(*ev.pos)
-    if ev.type == pygame.FINGERUP: return viewport.norm_to_logical(ev.x, ev.y)
+    if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and (viewport.sdl_scaled or not getattr(ev, "touch", False)): return viewport.screen_to_logical(*ev.pos)
+    if ev.type == pygame.FINGERUP and not viewport.sdl_scaled: return viewport.norm_to_logical(ev.x, ev.y)
     return None
 
 

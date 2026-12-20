@@ -131,7 +131,7 @@ class FXManager:
         collected = []
         for o in self.orbs[:]:
             o[0] = (o[0] + o[2]) % ARENA_W if arena_mode == "warp" else max(18.0, min(ARENA_W - 18.0, o[0] + o[2]))
-            o[1] = (o[1] + o[3]) % ARENA_H if arena_mode == "warp" else max(80.0, min(ARENA_H - 18.0, o[1] + o[3]))
+            o[1] = (72.0 + ((o[1] - 72.0 + o[3]) % (ARENA_H - 72.0))) if arena_mode == "warp" else max(80.0, min(ARENA_H - 18.0, o[1] + o[3]))
             o[2] *= 0.94; o[3] *= 0.94; o[5] -= 1
             if o[5] <= 0: self.orbs.remove(o); continue
             for shp in ships:

@@ -15,7 +15,7 @@ def _burst_flak(b, bullets):
         rad = math.radians(a)
         bullets.append({"x": b["x"], "y": b["y"], "vx": math.cos(rad) * 10.5, "vy": -math.sin(rad) * 10.5,
                         "angle": a, "life": 20, "damage": 6.5, "radius": 3.4, "side": b["side"],
-                        "color": ORANGE, "shape": "tri", "crit": False, "bounce": 0})
+                        "color": ORANGE, "shape": "tri", "crit": False, "bounce": 0, "owner": b.get("owner")})
 
 
 def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, fx, sfx, db, allow_meta,
@@ -23,7 +23,7 @@ def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, f
     for b in bullets[:]:
         b["x"] += b["vx"]; b["y"] += b["vy"]; b["life"] -= 1
         if arena_mode == "warp":
-            b["x"] %= ARENA_W; b["y"] %= ARENA_H
+            b["x"] %= ARENA_W; b["y"] = 72.0 + ((b["y"] - 72.0) % (ARENA_H - 72.0))
         elif b.get("bounce", 0) > 0:
             bounced = False
             if b["x"] < 8 or b["x"] > ARENA_W - 8: b["vx"] = -b["vx"]; b["x"] = max(8, min(ARENA_W - 8, b["x"])); bounced = True
@@ -42,7 +42,7 @@ def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, f
             dist_s = wrapped_dist(shp.x, shp.y, b["x"], b["y"], arena_mode)
             if dist_s < (shp.radius + b["radius"]):
                 if shp.reflect_timer > 0:
-                    b["side"], b["vx"], b["vy"], b["color"] = shp.side, -b["vx"], -b["vy"], GREEN; sfx.play("shield")
+                    b["side"], b["vx"], b["vy"], b["color"], b["owner"], b["grazed"] = shp.side, -b["vx"], -b["vy"], GREEN, shp, False; sfx.play("shield")
                     if shp is p1_ref and allow_meta: unlock_achievement(db, "reflect_master", fx.add_achievement_toast)
                     break
                 atk = b.get("owner") or (p1_ref if (b["side"] == "left" and p1_ref and p1_ref.side == "left") else p2_ref)
@@ -148,8 +148,13 @@ def draw_lan_enemies(surface, ships_assets, en_snap, arena_mode):
         key = e.get("key") or "ship_first.png"
         if key not in ships_assets: key = next(iter(ships_assets))
         pack = ships_assets[key]
-        img = pack[1] if e.get("hf", 0) > 0 else pack[0]
-        rot = pygame.transform.rotozoom(img, float(e["a"]) - 90, 0.96 if e.get("b") else 0.5)
+        ang = float(e.get("a", 0.0)); ang = ang if math.isfinite(ang) else 0.0
+        if e.get("b"):
+            rot = pygame.transform.rotozoom(pack[1] if e.get("hf", 0) > 0 else pack[0], ang - 90, 0.96)
+        else:
+            from assets_loader import ensure_ship_rot_cache
+            pk = ensure_ship_rot_cache(pack)
+            rot = (pk[5] if e.get("hf", 0) > 0 else pk[4])[int(round(ang / 6.0) * 6) % 360]
         sx, sy = int(e["x"]), int(e["y"]); surface.blit(rot, rot.get_rect(center=(sx, sy)).topleft)
         if e.get("b"):
             pygame.draw.circle(surface, RED, (sx, sy), 60, 2)

@@ -46,7 +46,7 @@ def resolve_asset(*parts):
         resource_path(parts[-1]),
     ]
     for path in candidates:
-        if os.path.exists(path):
+        if os.path.isfile(path):
             return path
     return None
 
@@ -71,6 +71,8 @@ def list_asset_files(subfolder, exts=(".png", ".jpg", ".jpeg", ".webp")):
         except OSError:
             continue
         for fname in entries:
+            if fname.startswith("."):
+                continue
             low = fname.lower()
             if low in seen or not low.endswith(exts_low):
                 continue

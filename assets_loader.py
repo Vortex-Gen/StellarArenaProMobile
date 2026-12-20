@@ -28,7 +28,11 @@ def _load_font(font_file, size, fallback_file="Orbitron-Bold.ttf", allow_sys=Fal
         except Exception:
             pass
     if allow_sys:
-        for sys_name in ("jetbrainsmono", "dejavusansmono", "liberationmono", "roboto", "arial"):
+        for fp in ("/system/fonts/Roboto-Bold.ttf", "/system/fonts/DroidSans-Bold.ttf", "/system/fonts/NotoSans-Bold.ttf", "/system/fonts/DroidSansMono.ttf", "/system/fonts/Roboto-Regular.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"):
+            if os.path.isfile(fp):
+                try: return pygame.font.Font(fp, size)
+                except Exception: pass
+        for sys_name in ("roboto", "jetbrainsmono", "dejavusansmono", "liberationmono", "arial"):
             sp = pygame.font.match_font(sys_name, bold=True)
             if sp:
                 try: return pygame.font.Font(sp, size)
@@ -43,7 +47,7 @@ def _load_font(font_file, size, fallback_file="Orbitron-Bold.ttf", allow_sys=Fal
 def load_fonts():
     return {
         "title": _load_font("Orbitron-Bold.ttf", 44), "h1": _load_font("Orbitron-Bold.ttf", 34),
-        "h2": _load_font("Orbitron-Bold.ttf", 24), "ui_bold": _load_font("Orbitron-Bold.ttf", 20),
+        "h2": _load_font("Orbitron-Bold.ttf", 24), "ui_bold": _load_font("JetBrainsMono-Bold.ttf", 20, allow_sys=True),
         "hud": _load_font("JetBrainsMono-Bold.ttf", 19, allow_sys=True),
         "small": _load_font("JetBrainsMono-Bold.ttf", 17, allow_sys=True),
         "tiny": _load_font("JetBrainsMono-Bold.ttf", 15, allow_sys=True),
@@ -94,7 +98,7 @@ def draw_screen_bg(canvas, assets, bg_idx=0, dim_alpha=95):
     ck = (id(bg_surf), cw, ch, da)
     cached = _SCREEN_BG_CACHE.get(ck)
     if cached is None:
-        if len(_SCREEN_BG_CACHE) > 12: _SCREEN_BG_CACHE.clear()
+        if len(_SCREEN_BG_CACHE) > 4: _SCREEN_BG_CACHE.clear()
         baked = _cover_crop_pg(bg_surf, cw, ch).convert()
         if da > 0:
             dim = pygame.Surface((cw, ch), pygame.SRCALPHA)
@@ -117,13 +121,16 @@ def ensure_ship_rot_cache(pack):
 
 
 def get_tinted_ship_pack(ship_assets, ship_key, skin_id="default"):
-    base = ship_assets[ship_key]
+    base = ship_assets.get(ship_key)
+    if base is None:
+        if not ship_assets: return None
+        ship_key, base = next(iter(ship_assets.items()))
     if not skin_id or skin_id == "default" or skin_id not in SKINS_CONFIG: return base
     tint = SKINS_CONFIG[skin_id].get("tint")
     if not tint: return base
     ck = (ship_key, skin_id)
     if ck in _SKIN_PACK_CACHE: return _SKIN_PACK_CACHE[ck]
-    if len(_SKIN_PACK_CACHE) > 24: _SKIN_PACK_CACHE.clear()
+    if len(_SKIN_PACK_CACHE) > 8: _SKIN_PACK_CACHE.clear()
     hi_pg, fl_pg, _, _, _, _ = base
     tinted = hi_pg.copy(); tr, tg, tb = tint
     tinted.fill((min(255, int(tr * 0.65 + 90)), min(255, int(tg * 0.65 + 90)), min(255, int(tb * 0.65 + 90)), 255), special_flags=pygame.BLEND_RGBA_MULT)
@@ -249,6 +256,10 @@ def _load_asteroid_frames():
                 base = Image.new("RGBA", gif.size, (0, 0, 0, 0)) if disp == 2 else (base if disp == 3 else cur)
     except Exception: pass
     return lg, sm
+
+
+def clear_runtime_caches():
+    _SKIN_PACK_CACHE.clear(); _SCREEN_BG_CACHE.clear()
 
 
 def load_all_assets(progress_cb=None):

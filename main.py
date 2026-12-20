@@ -8,7 +8,7 @@ from config import (
 )
 from storage import load_db, save_db, load_settings, save_settings, unlock_achievement
 from progression import get_ship_upgrades, advance_daily_mission, add_pilot_xp, apply_ranked_result, get_ship_evo_level
-from assets_loader import load_all_assets, load_splash_surface, ensure_ship_rot_cache
+from assets_loader import load_all_assets, load_splash_surface, ensure_ship_rot_cache, clear_runtime_caches
 from audio import SoundBank
 from fx import ParallaxStarfield, FXManager, wrapped_delta, wrapped_dist
 from entities import Spaceship, BossShip, AnimatedAsteroid, PowerUp, resolve_asteroid_collisions, ArenaHazards
@@ -18,7 +18,7 @@ from monetization import get_ad_manager
 from platform_android import init_android_platform, apply_immersive_mode, trigger_haptic
 from ai import update_ai_ship
 from camera import Camera2D, draw_tactical_minimap
-from lifecycle import handle_common_event, first_run_consent_modal, is_back_event, QUIT_TOKEN
+from lifecycle import handle_common_event, first_run_consent_modal, is_back_event, register_lowmem_hook, write_crash_log, QUIT_TOKEN
 from paths import is_android
 from ui import (
     main_menu, hangar_select, settings_and_hud_screen,
@@ -45,7 +45,8 @@ class _HudEnemyProxy:
 
 def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_ctrl, mode, p1_ship, p2_ship, ai_diff, arena_mode, bg_idx, lan_info=None, sector_idx=0):
     fonts, ships_assets, bgs = assets["fonts"], assets["ships"], assets["bgs"]
-    for pk_k in list(ships_assets.keys())[:10]: ensure_ship_rot_cache(ships_assets[pk_k])
+    for pk_k in (p1_ship, p2_ship):
+        if pk_k in ships_assets: ensure_ship_rot_cache(ships_assets[pk_k])
     pets_assets = assets.get("pets") or {}
     fx, stars, hazards = FXManager(fonts), ParallaxStarfield(ARENA_W, ARENA_H), ArenaHazards()
     fx.quality = settings.get("gfx_quality", "HIGH")
@@ -364,6 +365,10 @@ def main():
     if is_android():
         os.environ["SDL_ANDROID_TRAP_BACK_BUTTON"] = "1"; os.environ.setdefault("SDL_HINT_RENDER_DRIVER", "opengles2"); os.environ.setdefault("SDL_HINT_RENDER_SCALE_QUALITY", "1")
     pygame.init(); init_android_platform()
+    def _on_lowmem():
+        import match_helpers as _mh, entities as _en, fx as _fx
+        clear_runtime_caches(); _mh._ARENA_BG_CACHE.clear(); _mh._HUD_TXT_CACHE.clear(); _en._BOSS_ROT_CACHE.clear(); _fx._TXT_CACHE.clear()
+    register_lowmem_hook(_on_lowmem)
     settings, db, sdl_scaled = load_settings(), load_db(), False
     if is_android():
         try: screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.SCALED | pygame.FULLSCREEN); sdl_scaled = True
@@ -434,4 +439,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        import traceback
+        write_crash_log(traceback.format_exc())
+        raise

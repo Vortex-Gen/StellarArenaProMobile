@@ -50,7 +50,7 @@ class AnimatedAsteroid:
     def update(self, arena_mode):
         self.x += self.vx; self.y += self.vy
         if arena_mode == "warp":
-            self.x %= ARENA_W; self.y %= ARENA_H
+            self.x %= ARENA_W; self.y = 74.0 if self.y >= ARENA_H else (ARENA_H - 4.0 if self.y < 72.0 else self.y)
         else:
             if self.x < self.radius: self.x, self.vx = self.radius, abs(self.vx)
             elif self.x > ARENA_W - self.radius: self.x, self.vx = ARENA_W - self.radius, -abs(self.vx)
@@ -102,7 +102,7 @@ class HomingMissile:
         rad = math.radians(self.angle)
         self.x += math.cos(rad) * self.speed; self.y -= math.sin(rad) * self.speed
         if arena_mode == "warp":
-            self.x %= ARENA_W; self.y %= ARENA_H
+            self.x %= ARENA_W; self.y = 74.0 if self.y >= ARENA_H else (ARENA_H - 4.0 if self.y < 72.0 else self.y)
         elif self.x < 0 or self.x > ARENA_W or self.y < 72 or self.y > ARENA_H:
             return False
         if self.life % 3 == 0:
@@ -265,10 +265,13 @@ class ArenaHazards:
             pygame.draw.circle(surface, (0, 120, 80), (nx, ny), 110, 2); pygame.draw.circle(surface, (0, 255, 160), (nx, ny), 92 + int(math.sin(self.pulse) * 5), 1)
         elif self.active_kind == "solar_flare":
             fy = int(self.flare_y - cam_y)
-            if self.timer > 65 and (self.timer // 5) % 2 == 0:
+            bs = pygame.Surface((ARENA_W, 68), pygame.SRCALPHA)
+            if self.timer > 65:
+                a = 55 if (self.timer // 5) % 2 == 0 else 22
+                bs.fill((255, 60, 40, a)); surface.blit(bs, (0, fy - 34))
                 pygame.draw.line(surface, RED, (0, fy - 34), (ARENA_W, fy - 34), 2); pygame.draw.line(surface, RED, (0, fy + 34), (ARENA_W, fy + 34), 2)
-            elif self.timer <= 65:
-                pygame.draw.rect(surface, ORANGE, (0, fy - 34, ARENA_W, 68)); pygame.draw.rect(surface, YELLOW, (0, fy - 12, ARENA_W, 24))
+            else:
+                bs.fill((255, 115, 20, 120)); pygame.draw.rect(bs, (255, 220, 60, 165), (0, 18, ARENA_W, 32)); pygame.draw.rect(bs, (255, 255, 240, 190), (0, 29, ARENA_W, 10)); surface.blit(bs, (0, fy - 34))
         elif self.active_kind == "mines":
             for mx, my, arm in self.mines:
                 col = GRAY if arm > 0 else (RED if int(self.pulse * 4) % 2 == 0 else ORANGE)

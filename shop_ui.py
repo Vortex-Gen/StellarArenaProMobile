@@ -208,7 +208,7 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                             res = [False]
                             ok = ad_mgr.show_rewarded(screen, canvas, viewport, clock, fonts, sfx, db, pl["desc"], on_reward=lambda: res.__setitem__(0, purchase_store_bundle(db, pl["id"])[0]))
                             if getattr(ad_mgr, "last_status", "") == "QUIT": return QUIT_TOKEN
-                            status_msg, status_col = ("REWARD CLAIMED!", GREEN) if (ok and res[0]) else ("AD UNAVAILABLE", RED)
+                            status_msg, status_col = ("REWARD CLAIMED!", GREEN) if (ok and res[0]) else (("AD CANCELLED", YELLOW) if getattr(ad_mgr, "last_status", "") == "CANCELLED" else ("AD UNAVAILABLE", RED))
                         else: ok, status_msg = purchase_store_bundle(db, pl["id"]); status_col = GREEN if ok else RED; sfx.play("upgrade" if ok else "error")
                     elif ak == "flash": ok, status_msg = buy_flash_deal(db); status_col = GREEN if ok else RED; sfx.play("achievement" if ok else "error")
                     elif ak == "redeem_open":

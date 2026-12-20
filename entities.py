@@ -17,7 +17,7 @@ def _boss_rots(hi_img, fl_img):
     key = (id(hi_img), id(fl_img), ROT_STEP)
     hit = _BOSS_ROT_CACHE.get(key)
     if hit and hit[0] is hi_img and hit[1] is fl_img: return hit[2], hit[3]
-    if len(_BOSS_ROT_CACHE) > 8: _BOSS_ROT_CACHE.clear()
+    if len(_BOSS_ROT_CACHE) > 2: _BOSS_ROT_CACHE.clear()
     r_hi = {d: pygame.transform.rotozoom(hi_img, d - 90, 0.96) for d in range(0, 360, ROT_STEP)}
     r_fl = {d: pygame.transform.rotozoom(fl_img, d - 90, 0.96) for d in range(0, 360, ROT_STEP)}
     _BOSS_ROT_CACHE[key] = (hi_img, fl_img, r_hi, r_fl)
@@ -133,7 +133,7 @@ class Spaceship:
                 if en.health > 0: fx.add_lightning(self.x, self.y, en.x, en.y, CYAN, 14); en.jam_timer = 150; en.take_damage(52, fx, sfx, self, False, True)
             fx.add_text(self.x, self.y - 34, "EMP STORM!", CYAN)
         elif self.ult_type in ("drone_swarm", "meteor_rain"):
-            valid = [e for e in enemies if e.health > 0]
+            valid = [e for e in (enemies or ()) if e.health > 0]
             for off in range(-45, 50, 15):
                 missiles.append(HomingMissile(self.x, self.y, (self.angle + off) % 360, self.side, random.choice(valid) if valid else None, GOLD, self, 20.0, True))
             fx.add_text(self.x, self.y - 34, "HYPER SALVO!", GOLD)
@@ -147,7 +147,7 @@ class Spaceship:
         self.ability_cd = self.ability_max_cd; rad = math.radians(self.angle); sfx.play("ability"); ab = self.ability_name
         if ab == "Phase Dash":
             self.vx += math.cos(rad) * 16.0; self.vy -= math.sin(rad) * 16.0; self.invuln_timer = 26
-            rot = self.rot_hi[int(round(self.angle / float(ROT_STEP)) * ROT_STEP) % 360]
+            rot = self.rot_hi[int(round((self.angle if math.isfinite(self.angle) else 0.0) / float(ROT_STEP)) * ROT_STEP) % 360]
             for st in range(3): fx.add_afterimage(rot, self.x - math.cos(rad) * st * 18, self.y + math.sin(rad) * st * 18, self.accent_color)
             fx.add_particles(self.x, self.y, self.accent_color, 20, (2, 7)); fx.add_shockwave(self.x, self.y, self.accent_color, 95); fx.trigger_shake(5)
         elif ab == "EMP Pulse":
@@ -167,7 +167,7 @@ class Spaceship:
             fx.add_shockwave(self.x, self.y, CYAN, 110); fx.trigger_shake(6, 2)
             for sp in (-4, 0, 4): self._spawn_bullet(bullets, self.angle + sp, 1.85, 14.0, 5.2, 34, 0, "rail", (150, 245, 255))
         elif ab == "Missile Salvo":
-            valid = [e for e in enemies if e.health > 0]
+            valid = [e for e in (enemies or ()) if e.health > 0]
             if missiles is not None and valid:
                 tgt = min(valid, key=lambda e: wrapped_dist(self.x, self.y, e.x, e.y, arena_mode))
                 for off in (-22, 0, 22): missiles.append(HomingMissile(self.x, self.y, (self.angle + off) % 360, self.side, tgt, self.accent_color, self, 16.0))
@@ -187,7 +187,7 @@ class Spaceship:
 
     def shoot_missile(self, missiles, enemies, fx, sfx, arena_mode):
         if self.missiles <= 0 or self.missile_cd > 0: return
-        valid = [e for e in enemies if e.health > 0]
+        valid = [e for e in (enemies or ()) if e.health > 0]
         tgt = min(valid, key=lambda e: wrapped_dist(self.x, self.y, e.x, e.y, arena_mode)) if valid else None
         mx, my = self._hardpoint_pos(30, 0)
         missiles.append(HomingMissile(mx, my, self.angle, self.side, tgt, YELLOW if self.side == "left" else ORANGE, self))
@@ -222,8 +222,8 @@ class Spaceship:
             wr = False
             if self.x < 0: self.x += ARENA_W; wr = True
             elif self.x >= ARENA_W: self.x -= ARENA_W; wr = True
-            if self.y < 0: self.y += ARENA_H; wr = True
-            elif self.y >= ARENA_H: self.y -= ARENA_H; wr = True
+            if self.y < 72: self.y = ARENA_H - 12; wr = True
+            elif self.y >= ARENA_H: self.y = 74; wr = True
             if wr: self.trail.clear()
         else:
             if self.x < self.radius: self.x, self.vx = self.radius, abs(self.vx) * 0.75
@@ -261,7 +261,7 @@ class Spaceship:
             mx, my = self._hardpoint_pos(30, 0); rad = math.radians(self.angle)
             valid = [e for e in (enemies or ()) if e.health > 0 and wrapped_dist(mx, my, e.x, e.y, arena_mode) < 440]
             hit = next((e for e in sorted(valid, key=lambda x: wrapped_dist(mx, my, x.x, x.y, arena_mode))
-                        if abs((math.degrees(math.atan2(-(e.y - my), e.x - mx)) - self.angle + 180) % 360 - 180) < 32), None)
+                        if abs((math.degrees(math.atan2(-wrapped_delta(mx, my, e.x, e.y, arena_mode)[1], wrapped_delta(mx, my, e.x, e.y, arena_mode)[0])) - self.angle + 180) % 360 - 180) < 32), None)
             if hit:
                 fx.add_lightning(mx, my, hit.x, hit.y, CYAN, 8); hit.take_damage(15.0, fx, sfx, self, False)
                 nxt = min((e for e in valid if e is not hit), key=lambda e: wrapped_dist(hit.x, hit.y, e.x, e.y, arena_mode), default=None)
@@ -291,8 +291,8 @@ class Spaceship:
         elif wm == "flak":
             bx, by, c = self._spawn_bullet(bullets, self.angle, 0.88, 17.0, 6.8, 30, 0, "flak"); fx.add_muzzle(bx, by, c, 10); sfx.play("heavy"); cd = 18
         elif wm == "katana":
-            for fwd, side_o, sc in mz: bx, by, c = self._spawn_bullet(bullets, self.angle, 1.22, 11.5 * sc, 4.2, fwd, side_o, "rail"); fx.add_muzzle(bx, by, c, 8)
-            sfx.play("laser"); cd = 10
+            for fwd, side_o, sc in mz: bx, by, c = self._spawn_bullet(bullets, self.angle, 1.18, 9.2 * sc, 4.0, fwd, side_o, "rail"); fx.add_muzzle(bx, by, c, 8)
+            sfx.play("laser"); cd = 13
         elif wm == "twin":
             base_d = 18.0 / max(1, len(mz))
             for i, (fwd, side_o, sc) in enumerate(mz):
@@ -339,7 +339,7 @@ class Spaceship:
                 tc = GOLD if (self.overdrive_timer > 0 or self.evo_lv >= 3) else ((CYAN, GREEN, YELLOW, ORANGE, MAGENTA, PURPLE)[i % 6] if c_cfg == "rainbow" else (c_cfg or self.team_color))
                 pygame.draw.line(surface, tc, pts[i - 1], pts[i], max(1, int(4 * (i / len(pts)))))
         cache = self.rot_fl if self.hit_flash > 0 else self.rot_hi
-        rot = cache[int(round(self.angle / float(ROT_STEP)) * ROT_STEP) % 360]
+        rot = cache[int(round((self.angle if math.isfinite(self.angle) else 0.0) / float(ROT_STEP)) * ROT_STEP) % 360]
         rad, rad_p = math.radians(self.angle), math.radians(self.angle + 90)
         for px, py in get_wrapped_positions(self.x, self.y, 46, arena_mode):
             sx, sy = px - cam_x, py - cam_y
@@ -419,7 +419,7 @@ class BossShip(Spaceship):
 
     def draw(self, surface, arena_mode, cam_x=0, cam_y=0):
         cache = self.boss_rot_fl if self.hit_flash > 0 else self.boss_rot_hi
-        rot = cache[int(round(self.angle / float(ROT_STEP)) * ROT_STEP) % 360]
+        rot = cache[int(round((self.angle if math.isfinite(self.angle) else 0.0) / float(ROT_STEP)) * ROT_STEP) % 360]
         for px, py in get_wrapped_positions(self.x, self.y, 64, arena_mode):
             sx, sy = int(px - cam_x), int(py - cam_y)
             surface.blit(rot, rot.get_rect(center=(sx, sy)).topleft)
