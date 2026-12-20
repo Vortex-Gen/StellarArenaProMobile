@@ -4,22 +4,20 @@ from config import WIDTH, HEIGHT, CYAN, MAGENTA, GREEN, YELLOW, GOLD, ORANGE, RE
 from storage import save_settings
 
 DEFAULT_HUD_LAYOUT = {
-    "joy": [155, 555, 84],
-    "brake": [308, 618, 40],
-    "fire": [1142, 566, 64],
-    "ability": [1002, 608, 48],
-    "missile": [1154, 422, 45],
-    "ult": [1014, 474, 44],
-    "autofire": [1032, 118, 35],
-    "pause": [1196, 118, 37],
+    "joy": [165, 545, 84],
+    "brake": [315, 616, 40],
+    "fire": [1135, 560, 64],
+    "ability": [996, 606, 48],
+    "missile": [1150, 416, 45],
+    "ult": [1010, 468, 44],
+    "autofire": [1032, 118, 36],
+    "pause": [1192, 118, 38],
 }
 
 
 def _draw_hud_icon(surf, role, cx, cy, r, col):
     if role == "fire":
-        ir = max(10, int(r * 0.42))
-        pygame.draw.circle(surf, col, (cx, cy), ir, 2)
-        pygame.draw.circle(surf, WHITE, (cx, cy), max(3, ir // 3))
+        ir = max(10, int(r * 0.42)); pygame.draw.circle(surf, col, (cx, cy), ir, 2); pygame.draw.circle(surf, WHITE, (cx, cy), max(3, ir // 3))
         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             pygame.draw.line(surf, WHITE, (cx + dx * (ir - 4), cy + dy * (ir - 4)), (cx + dx * (ir + 5), cy + dy * (ir + 5)), 2)
     elif role == "missile":
@@ -28,21 +26,17 @@ def _draw_hud_icon(surf, role, cx, cy, r, col):
         pygame.draw.polygon(surf, col, [(cx - s // 3, cy - s // 4), (cx - s, cy + s), (cx + s // 4, cy + s // 3)])
     elif role == "ability":
         s = max(10, int(r * 0.44))
-        pts = [(cx + 2, cy - s), (cx - s // 2 - 2, cy + 2), (cx + 1, cy + 2), (cx - 2, cy + s), (cx + s // 2 + 2, cy - 2), (cx - 1, cy - 2)]
-        pygame.draw.polygon(surf, WHITE, pts)
+        pygame.draw.polygon(surf, WHITE, [(cx + 2, cy - s), (cx - s // 2 - 2, cy + 2), (cx + 1, cy + 2), (cx - 2, cy + s), (cx + s // 2 + 2, cy - 2), (cx - 1, cy - 2)])
     elif role == "ult":
         s = max(11, int(r * 0.46))
-        pts = [(int(cx + math.cos(i * math.pi / 4) * (s if i % 2 == 0 else s * 0.45)),
-                int(cy + math.sin(i * math.pi / 4) * (s if i % 2 == 0 else s * 0.45))) for i in range(8)]
+        pts = [(int(cx + math.cos(i * math.pi / 4) * (s if i % 2 == 0 else s * 0.45)), int(cy + math.sin(i * math.pi / 4) * (s if i % 2 == 0 else s * 0.45))) for i in range(8)]
         pygame.draw.polygon(surf, col, pts); pygame.draw.circle(surf, WHITE, (cx, cy), max(3, s // 4))
     elif role == "brake":
         s = max(8, int(r * 0.36))
-        for off in (-4, 5):
-            pygame.draw.lines(surf, WHITE, False, [(cx + off + s // 2, cy - s), (cx + off - s // 2, cy), (cx + off + s // 2, cy + s)], 3)
+        for off in (-4, 5): pygame.draw.lines(surf, WHITE, False, [(cx + off + s // 2, cy - s), (cx + off - s // 2, cy), (cx + off + s // 2, cy + s)], 3)
     elif role == "pause":
         w, h = max(4, r // 6), max(10, int(r * 0.40))
-        pygame.draw.rect(surf, WHITE, (cx - w - 3, cy - h, w, h * 2), border_radius=2)
-        pygame.draw.rect(surf, WHITE, (cx + 3, cy - h, w, h * 2), border_radius=2)
+        pygame.draw.rect(surf, WHITE, (cx - w - 3, cy - h, w, h * 2), border_radius=2); pygame.draw.rect(surf, WHITE, (cx + 3, cy - h, w, h * 2), border_radius=2)
 
 
 class TouchControls:
@@ -61,16 +55,16 @@ class TouchControls:
         if not isinstance(lay, dict): lay = {}; self.settings["hud_layout"] = lay
         for k, v in DEFAULT_HUD_LAYOUT.items():
             if k not in lay or len(lay[k]) < 3: lay[k] = list(v)
-        lay["autofire"][2] = max(35, int(lay["autofire"][2]))
-        lay["pause"][2] = max(37, int(lay["pause"][2]))
+        lay["autofire"][2] = max(36, int(lay["autofire"][2])); lay["pause"][2] = max(38, int(lay["pause"][2]))
         for rk in ("autofire", "pause"):
-            lay[rk][0] = min(float(WIDTH - 54), max(54.0, float(lay[rk][0])))
-            lay[rk][1] = max(108.0, float(lay[rk][1]))
+            lay[rk][0] = min(float(WIDTH - 56), max(56.0, float(lay[rk][0])))
+            lay[rk][1] = max(110.0, float(lay[rk][1]))
+        lay["joy"][0] = max(118.0, min(WIDTH * 0.42, float(lay["joy"][0])))
+        lay["joy"][1] = max(180.0, min(float(HEIGHT - 102), float(lay["joy"][1])))
         return lay
 
     def reset_layout(self):
-        self.settings["hud_layout"] = {k: list(v) for k, v in DEFAULT_HUD_LAYOUT.items()}
-        save_settings(self.settings)
+        self.settings["hud_layout"] = {k: list(v) for k, v in DEFAULT_HUD_LAYOUT.items()}; save_settings(self.settings)
 
     def sync_from_settings(self):
         self.settings["dynamic_joy"] = (self.settings.get("joystick_type", "FLOATING") == "FLOATING")
@@ -82,8 +76,8 @@ class TouchControls:
     def update_zone(self, name, lx, ly):
         lay = self.get_layout()
         if name in lay:
-            lay[name][0] = round(max(48.0, min(float(WIDTH - 48), float(lx))), 1)
-            lay[name][1] = round(max(92.0, min(float(HEIGHT - 44), float(ly))), 1)
+            lay[name][0] = round(max(52.0, min(float(WIDTH - 52), float(lx))), 1)
+            lay[name][1] = round(max(96.0, min(float(HEIGHT - 48), float(ly))), 1)
 
     def reset_custom_zones(self): self.reset_layout()
 
@@ -112,7 +106,7 @@ class TouchControls:
         best_r, best_d = None, 99999.0
         for role in ("pause", "autofire", "ult", "ability", "missile", "fire", "brake", "joy"):
             cx, cy, rad = lay[role]
-            hit_r = max(48.0, rad * sc * mult) if role in ("pause", "autofire") else rad * sc * mult
+            hit_r = max(52.0, rad * sc * mult) if role in ("pause", "autofire") else rad * sc * mult
             d = math.hypot(lx - cx, ly - cy)
             if d <= hit_r and d < best_d: best_d, best_r = d, role
         return best_r
@@ -126,19 +120,22 @@ class TouchControls:
                 role = self._hit_role(lx, ly, 1.38)
                 if role: self._drag_role = role; self._drag_off = (lay[role][0] - lx, lay[role][1] - ly)
             elif ev.type in (pygame.FINGERMOTION, pygame.MOUSEMOTION) and self._drag_role:
-                lay[self._drag_role][0] = round(max(48.0, min(float(WIDTH - 48), lx + self._drag_off[0])), 1)
-                lay[self._drag_role][1] = round(max(92.0, min(float(HEIGHT - 44), ly + self._drag_off[1])), 1)
+                lay[self._drag_role][0] = round(max(52.0, min(float(WIDTH - 52), lx + self._drag_off[0])), 1)
+                lay[self._drag_role][1] = round(max(96.0, min(float(HEIGHT - 48), ly + self._drag_off[1])), 1)
             elif ev.type in (pygame.FINGERUP, pygame.MOUSEBUTTONUP) and self._drag_role:
                 self._drag_role = None; save_settings(self.settings)
             return
 
         if ev.type in (pygame.FINGERDOWN, pygame.MOUSEBUTTONDOWN):
             role = self._hit_role(lx, ly, 1.32)
-            if role is None and lx < WIDTH * 0.46 and ly > 85: role = "joy"
+            if role is None and lx < WIDTH * 0.44 and ly > 95: role = "joy"
             if role:
                 self.fingers[fid] = [lx, ly, role]
                 if role == "joy":
-                    self._joy_origin = (lx, ly) if self.settings.get("dynamic_joy", True) else (lay["joy"][0], lay["joy"][1])
+                    if self.settings.get("dynamic_joy", True):
+                        self._joy_origin = (max(118.0, min(WIDTH * 0.40, lx)), max(185.0, min(HEIGHT - 105.0, ly)))
+                    else:
+                        self._joy_origin = (lay["joy"][0], lay["joy"][1])
                     self._update_joy(lx, ly)
                 elif role == "fire": self._fire_origin = (lay["fire"][0], lay["fire"][1]); self._update_fire_aim(lx, ly)
                 elif role == "ability": self._tap_ability = True
@@ -203,7 +200,6 @@ class TouchControls:
         fnt = fonts.get("tiny") or fonts.get("small")
         ult_ready = bool(ship and (getattr(ship, "ult_ready", False) or getattr(ship, "overdrive_charge", 0.0) >= 100.0))
         sprint = ("joy" in active_roles and self.joy_mag >= 0.84)
-
         specs = [
             ("joy", GOLD if sprint else CYAN, ""), ("brake", YELLOW, "BRAKE"), ("fire", RED, "AIM" if self.fire_aim_angle is not None else "FIRE"),
             ("ability", MAGENTA, "SKILL"), ("missile", ORANGE, "MSL"), ("ult", GOLD if ult_ready else GRAY, "ULT"),
@@ -225,32 +221,26 @@ class TouchControls:
                 if role != "joy": _draw_hud_icon(surf, role, c[0], c[1] - (5 if lbl else 0), r, col)
                 self._btn_cache[bkey] = surf
             ox, oy = int(cx - r - 8), int(cy - r - 8); canvas.blit(surf, (ox, oy)); mx, my = ox + r + 8, oy + r + 8
-
             if role == "joy":
                 if "joy" in active_roles and self.joy_mag > 0.12:
                     a_rad = math.radians(self.joy_angle)
                     pygame.draw.arc(canvas, GOLD if sprint else CYAN, (mx - r - 3, my - r - 3, (r + 3) * 2, (r + 3) * 2), a_rad - 0.55, a_rad + 0.55, 4)
-                kr = max(14, int(r * 0.36))
-                ks = self._knob_cache.get((kr, alpha))
+                kr = max(14, int(r * 0.36)); ks = self._knob_cache.get((kr, alpha))
                 if ks is None:
                     ks = pygame.Surface((kr * 2 + 4, kr * 2 + 4), pygame.SRCALPHA)
                     pygame.draw.circle(ks, (0, 240, 255, min(255, alpha + 45)), (kr + 2, kr + 2), kr)
                     pygame.draw.circle(ks, (255, 255, 255, min(255, alpha + 60)), (kr + 2, kr + 2), max(4, kr // 2), 2)
                     self._knob_cache[(kr, alpha)] = ks
-                canvas.blit(ks, (int(mx + self.joy_vec[0] * (r * 0.62) - kr - 2), int(my + self.joy_vec[1] * (r * 0.62) - kr - 2)))
-                continue
+                canvas.blit(ks, (int(mx + self.joy_vec[0] * (r * 0.62) - kr - 2), int(my + self.joy_vec[1] * (r * 0.62) - kr - 2))); continue
             if role == "fire" and self.fire_aim_angle is not None:
                 ax, ay = int(mx + self.fire_aim_vec[0] * (r * 0.55)), int(my + self.fire_aim_vec[1] * (r * 0.55))
                 pygame.draw.line(canvas, GOLD, (mx, my), (ax, ay), 3); pygame.draw.circle(canvas, WHITE, (ax, ay), 9, 2)
-
             pct, sub = 1.0, lbl
             if ship is not None and not edit_mode:
-                if role == "ability" and getattr(ship, "ability_cd", 0) > 0:
-                    pct = 1.0 - ship.ability_cd / float(max(1, ship.ability_max_cd)); sub = f"{int(math.ceil(ship.ability_cd / 60.0))}S"
+                if role == "ability" and getattr(ship, "ability_cd", 0) > 0: pct = 1.0 - ship.ability_cd / float(max(1, ship.ability_max_cd)); sub = f"{int(math.ceil(ship.ability_cd / 60.0))}S"
                 elif role == "missile": sub = f"x{getattr(ship, 'missiles', 0)}"
                 elif role == "ult": pct = 1.0 if ult_ready else max(0.0, getattr(ship, "overdrive_charge", 0.0) / 100.0); sub = "ULT!" if ult_ready else f"{int(pct * 100)}%"
-            if 0.02 < pct < 0.99:
-                pygame.draw.arc(canvas, GOLD if role == "ult" else WHITE, (mx - r, my - r, r * 2, r * 2), math.pi / 2, math.pi / 2 + pct * math.pi * 2, 3)
+            if 0.02 < pct < 0.99: pygame.draw.arc(canvas, GOLD if role == "ult" else WHITE, (mx - r, my - r, r * 2, r * 2), math.pi / 2, math.pi / 2 + pct * math.pi * 2, 3)
             if sub and fnt:
                 ts = self._lbl_cache.get((sub, id(fnt)))
                 if ts is None: ts = fnt.render(sub, True, WHITE); self._lbl_cache[(sub, id(fnt))] = ts
