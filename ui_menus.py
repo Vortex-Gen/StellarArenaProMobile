@@ -202,6 +202,8 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
 
 def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=False, mode_label="1P ARCADE", arena_mode="walls", bg_idx=0, settings=None, lock_arena=False):
     fonts, ships, bgs = assets["fonts"], assets["ships"], (assets.get("bgs") or [])
+    ui_icons = assets.get("ui_icons") or {}
+    ped_sm = pygame.transform.smoothscale(ui_icons["pedestal_holo"], (210, 140)) if ui_icons.get("pedestal_holo") else None
     ship_keys = [k for k in SHIP_CONFIG if k in ships] or list(ships.keys())
     thumb_cache = {k: pygame.transform.smoothscale(ships[k][0], (68, 68)) for k in ship_keys}
     p1_idx = ship_keys.index(db["last_ship"]) if db.get("last_ship") in ship_keys else 0
@@ -268,8 +270,9 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
         if rk not in rot_cache:
             if len(rot_cache) > 96: rot_cache.clear()
             rot_cache[rk] = pygame.transform.rotozoom(pack[0], aq, 1.25)
+        if ped_sm: canvas.blit(ped_sm, ped_sm.get_rect(center=(prev_box.centerx, prev_box.y + 114)).topleft)
         rot_s = rot_cache[rk]
-        canvas.blit(rot_s, rot_s.get_rect(center=(prev_box.centerx, prev_box.y + 84)).topleft)
+        canvas.blit(rot_s, rot_s.get_rect(center=(prev_box.centerx, prev_box.y + 82)).topleft)
         evo_lv, wins, nxt_w = get_ship_evo_level(db, sel_key)
         stitle = fit_surf(f"{sel_cfg.get('name', '').upper()} (EVO {evo_lv})", fonts["h2"], GOLD if evo_lv >= 3 else sel_cfg.get("color", CYAN), prev_box.width - 28)
         canvas.blit(stitle, (prev_box.centerx - stitle.get_width() // 2, prev_box.y + 150))

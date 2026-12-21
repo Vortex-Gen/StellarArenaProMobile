@@ -45,9 +45,10 @@ class ParallaxStarfield:
 
 
 class FXManager:
-    def __init__(self, fonts, vfx_assets=None):
+    def __init__(self, fonts, vfx_assets=None, ui_icons=None):
         self.fonts = fonts
         self.vfx = vfx_assets or {}
+        self.ui_icons = ui_icons or {}
         self._vfx_cache = {}
         self.particles, self.shockwaves, self.texts, self.afterimages = [], [], [], []
         self.muzzle_flashes, self.toasts, self.lightnings, self.beams, self.hitmarkers, self.orbs = [], [], [], [], [], []
@@ -248,10 +249,19 @@ class FXManager:
         return s
 
     def draw(self, surface, cam_x=0, cam_y=0):
+        sh_im = self._vfx_cache.get("_orb_sh")
+        co_im = self._vfx_cache.get("_orb_co")
+        if sh_im is None and self.ui_icons.get("icon_shard"):
+            sh_im = self._vfx_cache["_orb_sh"] = pygame.transform.smoothscale(self.ui_icons["icon_shard"], (22, 22))
+        if co_im is None and self.ui_icons.get("icon_core"):
+            co_im = self._vfx_cache["_orb_co"] = pygame.transform.smoothscale(self.ui_icons["icon_core"], (22, 22))
         for o in self.orbs:
             ox, oy = int(o[0] - cam_x), int(o[1] - cam_y)
-            pygame.draw.polygon(surface, GOLD if o[4] == "shard" else CYAN, [(ox, oy - 6), (ox + 5, oy), (ox, oy + 6), (ox - 5, oy)])
-            pygame.draw.circle(surface, WHITE, (ox, oy), 2)
+            im = sh_im if o[4] == "shard" else co_im
+            if im:
+                surface.blit(im, (ox - 11, oy - 11))
+            else:
+                pygame.draw.polygon(surface, GOLD if o[4] == "shard" else CYAN, [(ox, oy - 6), (ox + 5, oy), (ox, oy + 6), (ox - 5, oy)])
         if self.quality != "BATTERY":
             for surf, x, y, _ in self.afterimages:
                 surface.blit(surf, surf.get_rect(center=(int(x - cam_x), int(y - cam_y))).topleft)

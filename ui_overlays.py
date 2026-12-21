@@ -117,8 +117,13 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
             if smeta:
                 snm = SHIP_CONFIG.get(smeta.get("ship", ""), {}).get("name", "FIGHTER")
                 tag = "HOST" if sl == 1 else ("YOU" if (role == "client" and sl == sess.my_slot) else "READY")
-                canvas.blit(fit_surf(f"P{sl} [{tag}] {smeta.get('name', 'PILOT')}", fonts["ui_bold"], scol, 360), (sr.x + 18, sr.y + 14))
-                canvas.blit(fit_surf(f"SHIP: {snm.upper()}", fonts["small"], WHITE, 360), (sr.x + 18, sr.y + 48))
+                p_im = (assets.get("pilots") or {}).get(smeta.get("pilot", "pilot_nova"), {}).get("sm")
+                s_pk = (assets.get("ships") or {}).get(smeta.get("ship", "ship_first.png"))
+                if p_im: canvas.blit(p_im, (sr.x + 14, sr.centery - 26))
+                if s_pk: canvas.blit(s_pk[3], (sr.right - 64, sr.centery - 20))
+                tx = sr.x + (78 if p_im else 18)
+                canvas.blit(fit_surf(f"P{sl} [{tag}] {smeta.get('name', 'PILOT')}", fonts["ui_bold"], scol, 340), (tx, sr.y + 14))
+                canvas.blit(fit_surf(f"SHIP: {snm.upper()}", fonts["small"], WHITE, 340), (tx, sr.y + 48))
             else:
                 canvas.blit(fit_surf(f"P{sl} — OPEN SQUAD SLOT (WAITING...)", fonts["hud"], GRAY, 500), (sr.x + 18, sr.centery - 12))
 

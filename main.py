@@ -46,7 +46,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
     fonts, ships_assets, bgs = assets["fonts"], assets["ships"], assets["bgs"]
     vfx_assets, proj_assets, ui_icons = assets.get("vfx") or {}, assets.get("projectiles") or {}, assets.get("ui_icons") or {}
     pets_assets = assets.get("pets") or {}
-    fx, stars, hazards = FXManager(fonts, vfx_assets), ParallaxStarfield(ARENA_W, ARENA_H), ArenaHazards(vfx_assets, ui_icons)
+    fx, stars, hazards = FXManager(fonts, vfx_assets, ui_icons), ParallaxStarfield(ARENA_W, ARENA_H), ArenaHazards(vfx_assets, ui_icons)
     fx.quality = settings.get("gfx_quality", "HIGH")
     cam, haptics_on = Camera2D(WIDTH, HEIGHT, ARENA_W, ARENA_H), bool(settings.get("haptics", True))
     is_lan_client = bool(mode == "LAN" and lan_info and lan_info[1] == "client")
@@ -293,6 +293,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                     rm = players_map.pop(dead_sl, None)
                     if rm in allies: allies.remove(rm)
                     if rm in enemies: enemies.remove(rm)
+                    if rm is opp_ship: opp_ship = None
                 for sl, shp in players_map.items():
                     if sl == 1 or shp.health <= 0: continue
                     rin = lan_sess.client_inputs.get(sl) or (lan_sess.latest_input if sl == 2 else {})

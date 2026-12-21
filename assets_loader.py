@@ -223,9 +223,21 @@ def _load_asteroid_frames():
                     break
                 cur = base.copy()
                 cur.alpha_composite(fr.convert("RGBA"))
-                cl = cur.resize((82, 82), LANCZOS)
-                lg.append(pygame.image.fromstring(cl.tobytes(), cl.size, "RGBA").convert_alpha())
-                sm_i = cur.resize((44, 44), LANCZOS)
+                cr = cur.resize((82, 82), LANCZOS)
+                px = cr.load()
+                if px[0, 0][3] > 200 and max(px[0, 0][:3]) < 34:
+                    q, vis = deque([(0, 0), (81, 0), (0, 81), (81, 81)]), set()
+                    while q:
+                        ax, ay = q.popleft()
+                        if (ax, ay) in vis: continue
+                        vis.add((ax, ay))
+                        r, g, b, a = px[ax, ay]
+                        if a > 20 and max(r, g, b) < 34:
+                            px[ax, ay] = (r, g, b, 0)
+                            for nx, ny in ((ax+1, ay), (ax-1, ay), (ax, ay+1), (ax, ay-1)):
+                                if 0 <= nx < 82 and 0 <= ny < 82 and (nx, ny) not in vis: q.append((nx, ny))
+                lg.append(pygame.image.fromstring(cr.tobytes(), cr.size, "RGBA").convert_alpha())
+                sm_i = cr.resize((44, 44), LANCZOS)
                 sm.append(pygame.image.fromstring(sm_i.tobytes(), sm_i.size, "RGBA").convert_alpha())
                 base = cur
     except Exception:

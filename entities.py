@@ -483,10 +483,11 @@ class Spaceship:
             if self.invuln_timer == 0 or self.hit_flash > 0 or (self.invuln_timer // 2) % 2 == 1:
                 surface.blit(rot, rot.get_rect(center=(int(sx), int(sy))).topleft)
             if self.shield > 0 or self.reflect_timer > 0:
-                if self._sh_surf and self.reflect_timer > 0:
+                if self._sh_surf:
                     surface.blit(self._sh_surf, self._sh_surf.get_rect(center=(int(sx), int(sy))).topleft)
-                pygame.draw.circle(surface, GREEN if self.reflect_timer > 0 else (GOLD if self.overdrive_timer > 0 else self.team_color),
-                                   (int(sx), int(sy)), self.radius + 8, 3 if self.reflect_timer > 0 else 2)
+                if self.reflect_timer > 0 or not self._sh_surf:
+                    pygame.draw.circle(surface, GREEN if self.reflect_timer > 0 else (GOLD if self.overdrive_timer > 0 else self.team_color),
+                                       (int(sx), int(sy)), self.radius + 8, 3 if self.reflect_timer > 0 else 2)
         if self.drone:
             self.drone.draw(surface, cam_x, cam_y)
 
@@ -503,6 +504,7 @@ class BossShip(Spaceship):
         self.turret_l_hp, self.turret_r_hp = 90.0 + wave_num * 10, 90.0 + wave_num * 10
         self.phase_timer, self.spiral_ang, self.boss_phase = 0, 0.0, 1
         self.boss_rot_hi, self.boss_rot_fl = _boss_rots(self.high_img, self.flash_img)
+        self._boss_sh = pygame.transform.smoothscale(self.vfx_assets["shield"], (132, 132)) if self.vfx_assets.get("shield") else None
 
     def take_damage(self, amount, fx, sfx, source_ship=None, grant_invuln=True, is_crit=False, show_text=True):
         if self.turret_l_hp > 0 and random.random() < 0.35:
@@ -573,7 +575,9 @@ class BossShip(Spaceship):
         for px, py in get_wrapped_positions(self.x, self.y, 64, arena_mode):
             sx, sy = int(px - cam_x), int(py - cam_y)
             surface.blit(rot, rot.get_rect(center=(sx, sy)).topleft)
-            if self.shield > 0 or self.boss_phase >= 2:
+            if self.shield > 0 and self._boss_sh:
+                surface.blit(self._boss_sh, self._boss_sh.get_rect(center=(sx, sy)).topleft)
+            if self.boss_phase >= 2 or (self.shield > 0 and not self._boss_sh):
                 pygame.draw.circle(surface, GOLD if self.boss_phase == 3 else (ORANGE if self.boss_phase == 2 else RED), (sx, sy), 60, 3 if self.boss_phase >= 2 else 2)
             for off_x, thp in ((-42, self.turret_l_hp), (42, self.turret_r_hp)):
                 if thp > 0:

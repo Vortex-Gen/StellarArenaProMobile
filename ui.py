@@ -42,7 +42,9 @@ def missions_modal(screen, canvas, viewport, clock, assets, db, sfx, settings=No
             pygame.draw.rect(canvas, PANEL_BG, box, border_radius=14)
             pygame.draw.rect(canvas, GREEN if done else CYAN, box, 2, border_radius=14)
             canvas.blit(fit_surf(t["title"], fonts["h2"], WHITE, box.width - 260), (box.x + 24, box.y + 18))
-            canvas.blit(fit_surf(f"PROGRESS: {t['progress']}/{t['target']}  |  +{t['reward']} SHARDS", fonts["hud"], YELLOW, box.width - 260), (box.x + 24, box.y + 68))
+            sh_i = (assets.get("ui_icons") or {}).get("icon_shard")
+            if sh_i: canvas.blit(pygame.transform.smoothscale(sh_i, (28, 28)), (box.x + 24, box.y + 64))
+            canvas.blit(fit_surf(f"PROGRESS: {t['progress']}/{t['target']}  |  +{t['reward']} SHARDS", fonts["hud"], YELLOW, box.width - 300), (box.x + (58 if sh_i else 24), box.y + 68))
             cr = pygame.Rect(box.right - 220, box.centery - 28, 196, 56)
             draw_aaa_btn(canvas, cr, "CLAIMED" if claimed else ("CLAIM!" if done else "IN PROGRESS"), fonts["ui_bold"], GREEN if (done and not claimed) else GRAY, pressed=bool(ppos and cr.collidepoint(*ppos)))
             if done and not claimed:
@@ -146,6 +148,8 @@ def campaign_select_screen(screen, canvas, viewport, clock, assets, db, sfx, set
             canvas.blit(fit_surf(f"FOES: {sec.get('enemies', 1)} | {ar} | +{sec.get('reward', 150)} SH", fonts["small"], YELLOW if unlocked else GRAY, rect.width - 210), (rect.x + 20, rect.y + 116))
             canvas.blit(fonts["hud"].render(f"RANK: {'*' * st_cnt}{'-' * (3 - st_cnt)}", True, GOLD if unlocked else GRAY), (rect.x + 20, rect.y + 150))
             dep_r = pygame.Rect(rect.right - 178, rect.bottom - 72, 158, 52)
+            bs_i = (assets.get("ui_icons") or {}).get("boss_skull") if is_boss else None
+            if bs_i: canvas.blit(pygame.transform.smoothscale(bs_i, (44, 44)), (rect.right - 122, rect.y + 14))
             draw_aaa_btn(canvas, dep_r, "DEPLOY >" if unlocked else f"CLEAR S{idx}", fonts["ui_bold"], col, icon="play" if unlocked else "lock")
         canvas.set_clip(None)
         sv.draw_scrollbar(canvas, GOLD)

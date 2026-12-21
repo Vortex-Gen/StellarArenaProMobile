@@ -107,6 +107,9 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                 card = pygame.Rect(52 + (i % 2) * 594, int(162 + (i // 2) * 230 - sv.scroll_y), 576, 210)
                 pygame.draw.rect(canvas, PANEL_BG, card, border_radius=14)
                 pygame.draw.rect(canvas, b["color"], card, 2, border_radius=14)
+                ic_k = {"free_ad_pack": "crate_recon", "starter_supply": "icon_shard", "shard_vault": "icon_core", "vip_pass": "ks_hypernova"}.get(b["id"])
+                ic_b = ui_icons.get(ic_k)
+                if ic_b: canvas.blit(pygame.transform.smoothscale(ic_b, (58, 58)), (card.right - 80, card.bottom - 76))
                 canvas.blit(fit_surf(b["title"], fonts["h2"], b["color"], card.width - 44), (card.x + 22, card.y + 18))
                 dy = card.y + 60
                 for ln in wrap_text(b["desc"], fonts["hud"], card.width - 44, 2):
@@ -194,7 +197,14 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
             for s_i, sc in enumerate((CYAN, MAGENTA, GOLD, GREEN, PURPLE, ORANGE, RED, YELLOW)):
                 a1 = wheel_ang + s_i * (math.pi / 4.0)
                 pygame.draw.line(canvas, sc, (cx_w, cy_w), (int(cx_w + math.cos(a1) * wr), int(cy_w + math.sin(a1) * wr)), 3)
-                pygame.draw.circle(canvas, sc, (int(cx_w + math.cos(a1 + math.pi / 8.0) * (wr * 0.65)), int(cy_w + math.sin(a1 + math.pi / 8.0) * (wr * 0.65))), 12)
+                wk = ("icon_shard", "icon_core", "pu_overdrive", "chip_overclock", "crate_recon", "ks_hypernova", "pu_shield", "pu_nuke")[s_i]
+                wim = ui_icons.get(wk)
+                px_w, py_w = int(cx_w + math.cos(a1 + math.pi / 8.0) * (wr * 0.66)), int(cy_w + math.sin(a1 + math.pi / 8.0) * (wr * 0.66))
+                if wim:
+                    ws = pygame.transform.smoothscale(wim, (30, 30))
+                    canvas.blit(ws, (px_w - 15, py_w - 15))
+                else:
+                    pygame.draw.circle(canvas, sc, (px_w, py_w), 12)
             cyb_cr = ui_icons.get("crate_cyber")
             if cyb_cr:
                 sm_cr = pygame.transform.smoothscale(cyb_cr, (84, 84))

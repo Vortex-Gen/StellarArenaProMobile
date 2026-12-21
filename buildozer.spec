@@ -4,6 +4,8 @@ package.name = stellararena
 package.domain = com.vortexgen
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,ttf,gif,ico,json,webp,ogg,wav
+source.exclude_dirs = tests,bin,.git,.github,__pycache__,cloudflare_worker,tools
+source.exclude_patterns = assets/raw_sheets/*,assets/_backup_raw/*,.backup_part1/*
 version = 1.0.0
 requirements = python3==3.11.9,hostpython3==3.11.9,pygame==2.6.1,pillow,pyjnius,android
 icon.filename = %(source.dir)s/assets/icon.png
@@ -29,5 +31,3 @@ warn_on_root = 1
 android.release_artifact = aab
 android.debug_artifact = apk
 p4a.bootstrap = sdl2
-source.exclude_dirs = tests,bin,.git,.github,__pycache__,cloudflare_worker,tools,assets/raw_sheets,assets/_backup_raw
-source.exclude_patterns = assets/raw_sheets/*,assets/_backup_raw/*,.backup_part1/*
