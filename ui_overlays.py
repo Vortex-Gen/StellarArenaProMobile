@@ -1,7 +1,7 @@
 import time
 import pygame
 from assets_loader import draw_screen_bg
-from config import WIDTH, HEIGHT, PANEL_BG, CYAN, GREEN, YELLOW, GOLD, ORANGE, RED, WHITE, GRAY, SHIP_CONFIG
+from config import WIDTH, HEIGHT, PANEL_BG, CYAN, MAGENTA, GREEN, YELLOW, GOLD, ORANGE, RED, WHITE, GRAY, SHIP_CONFIG
 from lifecycle import QUIT_TOKEN
 from monetization import get_ad_manager
 from net_lan import LanSession
