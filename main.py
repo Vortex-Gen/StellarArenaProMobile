@@ -294,6 +294,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                     if rm in allies: allies.remove(rm)
                     if rm in enemies: enemies.remove(rm)
                     if rm is opp_ship: opp_ship = None
+                    if rm is opp_ship: opp_ship = None
                 for sl, shp in players_map.items():
                     if sl == 1 or shp.health <= 0: continue
                     rin = lan_sess.client_inputs.get(sl) or (lan_sess.latest_input if sl == 2 else {})

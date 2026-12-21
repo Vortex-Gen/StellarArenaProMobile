@@ -505,6 +505,7 @@ class BossShip(Spaceship):
         self.phase_timer, self.spiral_ang, self.boss_phase = 0, 0.0, 1
         self.boss_rot_hi, self.boss_rot_fl = _boss_rots(self.high_img, self.flash_img)
         self._boss_sh = pygame.transform.smoothscale(self.vfx_assets["shield"], (132, 132)) if self.vfx_assets.get("shield") else None
+        self._boss_sh = pygame.transform.smoothscale(self.vfx_assets["shield"], (132, 132)) if self.vfx_assets.get("shield") else None
 
     def take_damage(self, amount, fx, sfx, source_ship=None, grant_invuln=True, is_crit=False, show_text=True):
         if self.turret_l_hp > 0 and random.random() < 0.35:

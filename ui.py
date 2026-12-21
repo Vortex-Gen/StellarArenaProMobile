@@ -150,6 +150,8 @@ def campaign_select_screen(screen, canvas, viewport, clock, assets, db, sfx, set
             dep_r = pygame.Rect(rect.right - 178, rect.bottom - 72, 158, 52)
             bs_i = (assets.get("ui_icons") or {}).get("boss_skull") if is_boss else None
             if bs_i: canvas.blit(pygame.transform.smoothscale(bs_i, (44, 44)), (rect.right - 122, rect.y + 14))
+            bs_i = (assets.get("ui_icons") or {}).get("boss_skull") if is_boss else None
+            if bs_i: canvas.blit(pygame.transform.smoothscale(bs_i, (44, 44)), (rect.right - 122, rect.y + 14))
             draw_aaa_btn(canvas, dep_r, "DEPLOY >" if unlocked else f"CLEAR S{idx}", fonts["ui_bold"], col, icon="play" if unlocked else "lock")
         canvas.set_clip(None)
         sv.draw_scrollbar(canvas, GOLD)

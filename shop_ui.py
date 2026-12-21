@@ -110,6 +110,9 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                 ic_k = {"free_ad_pack": "crate_recon", "starter_supply": "icon_shard", "shard_vault": "icon_core", "vip_pass": "ks_hypernova"}.get(b["id"])
                 ic_b = ui_icons.get(ic_k)
                 if ic_b: canvas.blit(pygame.transform.smoothscale(ic_b, (58, 58)), (card.right - 80, card.bottom - 76))
+                ic_k = {"free_ad_pack": "crate_recon", "starter_supply": "icon_shard", "shard_vault": "icon_core", "vip_pass": "ks_hypernova"}.get(b["id"])
+                ic_b = ui_icons.get(ic_k)
+                if ic_b: canvas.blit(pygame.transform.smoothscale(ic_b, (58, 58)), (card.right - 80, card.bottom - 76))
                 canvas.blit(fit_surf(b["title"], fonts["h2"], b["color"], card.width - 44), (card.x + 22, card.y + 18))
                 dy = card.y + 60
                 for ln in wrap_text(b["desc"], fonts["hud"], card.width - 44, 2):
