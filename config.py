@@ -3,7 +3,7 @@ import pygame
 WIDTH, HEIGHT = 1280, 720
 ARENA_W, ARENA_H = 1280, 720
 SAFE_MARGIN_X, SAFE_MARGIN_Y = 44, 24
-FPS, ROT_STEP = 60, 6
+FPS, ROT_STEP = 60, 10
 APP_TITLE = "Stellar Arena: Overdrive"
 
 BG_LABELS = {
@@ -83,6 +83,7 @@ SHIP_CONFIG = {
                         "muzzles": [(30, 0, 1.0)], "thrusters": [(-26, -10, 5, PURPLE), (-26, 10, 5, MAGENTA)]},
 }
 BOSS_ASSET_KEY = "ship_overlord.png"
+BOSS_KEYS = ("ship_overlord.png", "boss_leviathan.png", "boss_void_emperor.png")
 
 PILOTS_CONFIG = {
     "pilot_nova": {"name": "CMDR. NOVA", "file": "pilot_nova.png", "color": CYAN, "cost": 0, "currency": "free", "perk": "+35% Shield Regen & Faster Overdrive", "bonus": {"shield_regen": 1.35, "od_mult": 1.2}},
@@ -147,13 +148,13 @@ MANUAL_SECTIONS = [
     ("CODM & TOUCH CONTROLS", CYAN, [
         "LEFT STICK: Steer & push outer rim (>84%) for Afterburner Sprint.",
         "FIRE STICK: Hold for Auto-Aim OR drag 360 deg for manual aim!",
-        "SKILL, MSL & ULT: Tactical arc buttons. HUD Editor in Settings.",
+        "SKILL, MSL & ULT: Simultaneous multi-touch buttons + HUD Editor.",
         "GRAZE DODGE: Dodge near enemy shots for +ULT, +Shield & +Shards!",
     ]),
     ("KILLSTREAKS & BOSS RUSH", YELLOW, [
         "3 KILLS: Overclock | 5 KILLS: Aegis Refill | 7 KILLS: Gold Salvo.",
         "10+ KILLS: Hypernova Blast + 10s 2X Shards Fever!",
-        "BOSS RUSH: Fight Overlord Bosses back-to-back for +4 Cores each.",
+        "BOSS RUSH: Battle Overlord, Leviathan & Void Emperor (+4 Cores).",
         "ELITE ACES: Golden aura enemies in waves drop +2 Nova Cores.",
     ]),
     ("PILOTS, PETS & CHIPS", GREEN, [
@@ -162,8 +163,8 @@ MANUAL_SECTIONS = [
         "TECH CHIPS: Mix up to 4 mods (Ricochet, Arc, Vampire, Salvo).",
         "EVO MASTERY: Win 3/8/15 matches with a ship for Golden Evo Lv.3!",
     ]),
-    ("LAN CO-OP, CODES & RANKED", MAGENTA, [
-        "2P LAN: 1v1 Duel, 2P Co-op Waves, Boss Raid & Hover-to-Revive!",
+    ("4P LAN SQUAD, CODES & RANKED", MAGENTA, [
+        "4P WI-FI LAN: Same lobby & match for up to 4 Phones (Co-op / 2v2 / FFA)!",
         "GIFT CODES: Enter VORTEX17, STELLAR100, OVERDRIVE in Store!",
         "LUCK ROYALE: Daily Free Spin + 10-Spin Guaranteed Mythic Pity.",
         "RANKED: Climb Bronze -> Conqueror across 10 Campaign Sectors.",

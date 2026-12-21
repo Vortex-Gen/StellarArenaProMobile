@@ -12,6 +12,7 @@ from ui_kit import fit_surf, wrap_text, draw_aaa_btn, draw_safe_header, ScrollVi
 
 def loadout_armory_screen(screen, canvas, viewport, clock, assets, db, sfx, settings=None, bg_idx=None):
     fonts = assets["fonts"]
+    ui_icons = assets.get("ui_icons") or {}
     use_bg = int(bg_idx if bg_idx is not None else (settings.get("bg_idx", 0) if settings else load_settings().get("bg_idx", 0)))
     tabs = ["PILOTS", "COMPANION PETS", "TECH CHIPS"]
     active_tab, status_msg, status_col = "PILOTS", "", CYAN
@@ -20,7 +21,7 @@ def loadout_armory_screen(screen, canvas, viewport, clock, assets, db, sfx, sett
     sv = ScrollView(pygame.Rect(44, 156, WIDTH - 88, HEIGHT - 208))
 
     while True:
-        draw_screen_bg(canvas, assets, use_bg, dim_alpha=125)
+        draw_screen_bg(canvas, assets, use_bg, dim_alpha=115, use_lobby=True)
         ppos = tracker.pressed_pos()
         back_r = draw_safe_header(canvas, fonts, "SQUADRON ARMORY", "< BACK", f"SHARDS: {db.get('shards', 0)} | CORES: {db.get('gems', 0)}", YELLOW, ppos)
         for tr, tname in zip(tab_rects, tabs):
@@ -100,12 +101,18 @@ def loadout_armory_screen(screen, canvas, viewport, clock, assets, db, sfx, sett
                 col = GREEN if eq else ccfg["col"]
                 pygame.draw.rect(canvas, (22, 36, 64) if eq else PANEL_BG, card, border_radius=12)
                 pygame.draw.rect(canvas, col, card, width=3 if eq else 1, border_radius=12)
-                canvas.blit(fit_surf(f"[{ccfg['slot']}] {ccfg['name']}", fonts["ui_bold"], col, 350), (card.x + 20, card.y + 16))
+                ch_ic = ui_icons.get(f"chip_{cid}")
+                tx = card.x + (86 if ch_ic else 20)
+                if ch_ic:
+                    pygame.draw.rect(canvas, (14, 22, 40), (card.x + 14, card.centery - 30, 60, 60), border_radius=10)
+                    pygame.draw.rect(canvas, col, (card.x + 14, card.centery - 30, 60, 60), 1, border_radius=10)
+                    canvas.blit(ch_ic, ch_ic.get_rect(center=(card.x + 44, card.centery)).topleft)
+                canvas.blit(fit_surf(f"[{ccfg['slot']}] {ccfg['name']}", fonts["ui_bold"], col, 300), (tx, card.y + 16))
                 dy = card.y + 52
-                for ln in wrap_text(ccfg["desc"], fonts["small"], 350, 2):
-                    canvas.blit(fit_surf(ln, fonts["small"], WHITE, 350), (card.x + 20, dy)); dy += 24
+                for ln in wrap_text(ccfg["desc"], fonts["small"], 290, 2):
+                    canvas.blit(fit_surf(ln, fonts["small"], WHITE, 290), (tx, dy)); dy += 24
                 b_txt = "UNEQUIP" if eq else ("EQUIP" if unl else f"{ccfg['cost']} SH")
-                btn = pygame.Rect(card.right - 186, card.centery - 26, 166, 52)
+                btn = pygame.Rect(card.right - 178, card.centery - 26, 160, 52)
                 draw_aaa_btn(canvas, btn, b_txt, fonts["ui_bold"], GREEN if eq else col, pressed=bool(ppos and btn.collidepoint(*ppos)))
                 actions.append((btn, ("chip", cid), sv.rect))
             canvas.set_clip(None)

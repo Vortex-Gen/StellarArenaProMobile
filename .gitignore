@@ -12,3 +12,11 @@ settings.json
 player_db.json
 .DS_Store
 Thumbs.db
+
+# Stellar Overdrive Local Cache / Raw Sheets
+.backup_part1/
+assets/_backup_raw/
+assets/raw_sheets/
+data/
+*.apk
+*.aab

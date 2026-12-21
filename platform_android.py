@@ -1,45 +1,36 @@
-import threading
 from paths import is_android
 
-_UI_LOCK = threading.Lock()
-_UI_RUNNABLES = []
+_ACTIVE_RUNNABLES = set()
 _MULTICAST_LOCK = None
 
 
 def _run_on_ui(activity, fn):
-    if not activity:
-        return
+    from jnius import PythonJavaClass, java_method
+
+    class _UiRunnable(PythonJavaClass):
+        __javainterfaces__ = ["java/lang/Runnable"]
+
+        def __init__(self, cb):
+            super().__init__()
+            self._cb = cb
+
+        @java_method("()V")
+        def run(self):
+            try:
+                self._cb()
+            except Exception:
+                pass
+            finally:
+                _ACTIVE_RUNNABLES.discard(self)
+
+    if len(_ACTIVE_RUNNABLES) > 32:
+        _ACTIVE_RUNNABLES.clear()
+    r = _UiRunnable(fn)
+    _ACTIVE_RUNNABLES.add(r)
     try:
-        from jnius import PythonJavaClass, java_method
-
-        holder = [None]
-
-        class _UiRunnable(PythonJavaClass):
-            __javainterfaces__ = ["java/lang/Runnable"]
-
-            def __init__(self, cb):
-                super().__init__()
-                self._cb = cb
-
-            @java_method("()V")
-            def run(self):
-                try:
-                    self._cb()
-                except Exception:
-                    pass
-                finally:
-                    with _UI_LOCK:
-                        ref = holder[0]
-                        if ref in _UI_RUNNABLES:
-                            _UI_RUNNABLES.remove(ref)
-
-        r = _UiRunnable(fn)
-        holder[0] = r
-        with _UI_LOCK:
-            _UI_RUNNABLES.append(r)
         activity.runOnUiThread(r)
     except Exception:
-        pass
+        _ACTIVE_RUNNABLES.discard(r)
 
 
 def apply_immersive_mode():
@@ -56,22 +47,14 @@ def apply_immersive_mode():
             if not window:
                 return
             Version = autoclass("android.os.Build$VERSION")
-            sdk = int(Version.SDK_INT)
-            try:
-                if sdk >= 28:
-                    LP = autoclass("android.view.WindowManager$LayoutParams")
-                    lp = window.getAttributes()
-                    if lp is not None:
-                        lp.layoutInDisplayCutoutMode = getattr(LP, "LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES", 1)
-                        window.setAttributes(lp)
-            except Exception:
-                pass
-            if sdk >= 30:
+            if int(Version.SDK_INT) >= 30:
                 try:
                     ctrl = window.getInsetsController()
                     if ctrl is not None:
                         ctrl.hide(autoclass("android.view.WindowInsets$Type").systemBars())
-                        ctrl.setSystemBarsBehavior(autoclass("android.view.WindowInsetsController").BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE)
+                        ctrl.setSystemBarsBehavior(
+                            autoclass("android.view.WindowInsetsController").BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        )
                         return
                 except Exception:
                     pass
@@ -79,14 +62,10 @@ def apply_immersive_mode():
             decor = window.getDecorView()
             if decor is not None:
                 decor.setSystemUiVisibility(
-                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                    | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
                 )
-
         _run_on_ui(activity, _hide)
     except Exception:
         pass
@@ -142,14 +121,14 @@ def release_multicast_lock():
         _MULTICAST_LOCK = None
 
 
-def trigger_haptic(enabled, ms=26):
+def trigger_haptic(enabled, ms=24):
     if not enabled or not is_android():
         return
     try:
         from jnius import autoclass
         act = autoclass("org.kivy.android.PythonActivity").mActivity
         vib = act.getSystemService(autoclass("android.content.Context").VIBRATOR_SERVICE)
-        if not vib or not vib.hasVibrator():
+        if not vib:
             return
         if int(autoclass("android.os.Build$VERSION").SDK_INT) >= 26:
             vib.vibrate(autoclass("android.os.VibrationEffect").createOneShot(int(ms), -1))
