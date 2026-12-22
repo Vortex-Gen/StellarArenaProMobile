@@ -21,7 +21,8 @@ def _boss_rots(hi_img, fl_img):
     if len(_BOSS_ROT_CACHE) > 8:
         _BOSS_ROT_CACHE.clear()
     r_hi = {d: pygame.transform.rotozoom(hi_img, d - 90, 0.66) for d in range(0, 360, ROT_STEP)}
-    _BOSS_ROT_CACHE[key] = (hi_img, fl_img, r_hi, {})
+    r_fl = {}
+    _BOSS_ROT_CACHE[key] = (hi_img, fl_img, r_hi, r_fl)
     return r_hi, r_fl
 
 
