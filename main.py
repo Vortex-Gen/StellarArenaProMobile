@@ -338,7 +338,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                 for j in range(i + 1, len(all_ships)): handle_ship_pair_collision(all_ships[i], all_ships[j], fx, sfx, arena_mode)
             if settings.get("arena_events", True): hazards.update(all_ships, bullets, missiles, arena_mode, fx, sfx)
             step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, fx, sfx, db, allow_meta, is_lan_host, lan_sess, haptics_on, p1, p2, arena_mode, _add_sh)
-            step_coop_revive_and_orbs(list(players_map.values()) if (is_coop or is_tdm) else allies, fx, sfx, arena_mode, _add_sh, shard_sides={me_ship.side})
+            step_coop_revive_and_orbs(list(players_map.values()) if mode == "LAN" else allies, fx, sfx, arena_mode, _add_sh, shard_sides={me_ship.side})
             step_deep_combat(me_ship, enemies, missiles, fx, sfx, db, allow_meta, arena_mode)
             for en in enemies:
                 if en.health <= 0 and not getattr(en, "_kill_counted", False): en._kill_counted = True; _on_enemy_kill(en)
@@ -439,7 +439,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                     en.draw(canvas, arena_mode, cx, cy)
         for ps in players_map.values():
             if ps and ps.health > 0: ps.draw(canvas, arena_mode, cx, cy)
-        if opp_ship and opp_ship.health <= 0 and enemies: opp_ship = next((e for e in enemies if e.health > 0), None)
+        if (not opp_ship or opp_ship.health <= 0) and enemies: opp_ship = next((e for e in enemies if e.health > 0), None)
         hud_opp = _HudEnemyProxy(lan_en[0]) if (is_lan_client and is_coop and lan_en) else opp_ship
         if hud_opp and getattr(hud_opp, "health", 0) > 0 and not is_lan_client and settings.get("aim_assist", True) and mode != "LOCAL2P":
             lr = int(34 + math.sin(lock_pulse) * 4); lx_t, ly_t = int(hud_opp.x - cx), int(hud_opp.y - cy)
@@ -448,7 +448,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
         draw_threat_arrows(canvas, me_ship, missiles, arena_mode)
         draw_match_hud(canvas, fonts, me_ship, hud_opp, eff_mode, wave_num, score, combo, sec_title, bgs[bg_idx % len(bgs)][0] if bgs else "SPACE", kill_feed, clock.get_fps() if settings.get("show_fps") else 0)
         draw_deep_hud(canvas, fonts, me_ship, enemies, eff_mode)
-        draw_tactical_minimap(canvas, me_ship, allies, lan_en if is_lan_client else enemies, lan_pu if is_lan_client else powerups, hazards)
+        draw_tactical_minimap(canvas, me_ship, allies, (lan_en if is_coop else enemies) if is_lan_client else enemies, lan_pu if is_lan_client else powerups, hazards)
         draw_announcer_banner(canvas, fonts, ann_txt, ann_col, ann_timer, ui_icons=ui_icons)
         draw_tutorial_banner(canvas, fonts, tut_timer)
         if mode != "LOCAL2P": touch_ctrl.draw(canvas, fonts, me_ship, edit_mode=False)

@@ -17,6 +17,12 @@ def check_for_update_async(force=False):
     if _STATE["checked"] and not force:
         return
     _STATE["checked"] = True
+    if is_android():
+        try:
+            from jnius import autoclass
+            act = autoclass("org.kivy.android.PythonActivity").mActivity
+            if act and act.getPackageManager().getInstallerPackageName(act.getPackageName()) == "com.android.vending": return
+        except Exception: pass
     url = (AD_GUARD_URL or "").rstrip("/") + "/version"
     if not url.startswith("https://"):
         return
