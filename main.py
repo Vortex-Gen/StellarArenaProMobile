@@ -482,7 +482,7 @@ def main():
     pygame.display.set_caption(APP_TITLE)
     apply_immersive_mode()
     canvas = pygame.Surface((WIDTH, HEIGHT)).convert()
-    viewport = Viewport(WIDTH, HEIGHT, sdl_scaled=False)
+    viewport = Viewport(WIDTH, HEIGHT, sdl_scaled=False, fill_screen=(settings.get("screen_fit", "FULL") == "FULL"))
     clock, splash_surf, load_font = pygame.time.Clock(), load_splash_surface(WIDTH, HEIGHT), pygame.font.Font(None, 28)
 
     def _on_prog(pct, msg):

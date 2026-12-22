@@ -22,7 +22,7 @@ DEFAULT_CONTROLS = {
 }
 ACTION_LABELS = [("thrust", "THRUST"), ("brake", "AIR-BRAKE"), ("left", "TURN LEFT"), ("right", "TURN RIGHT"), ("fire", "PRIMARY FIRE"), ("ability", "SKILL"), ("missile", "MISSILE")]
 DEFAULT_SETTINGS = {
-    "fullscreen": True, "sfx_volume": 0.75, "bgm_volume": 0.45, "muted": False,
+    "fullscreen": True, "screen_fit": "FULL", "sfx_volume": 0.75, "bgm_volume": 0.45, "muted": False,
     "show_fps": False, "arena_events": True, "particles": "HIGH", "gfx_quality": "HIGH",
     "control_mode": "JOYSTICK", "joystick_type": "FLOATING", "dynamic_joy": True,
     "auto_fire": True, "aim_assist": True, "camera_mode": "FOLLOW", "haptics": True,

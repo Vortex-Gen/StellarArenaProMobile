@@ -19,7 +19,7 @@ def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, s
         ("bg_idx", "BACKGROUND SECTOR"), ("sfx_volume", "SFX VOLUME"), ("bgm_volume", "MUSIC (BGM) VOLUME"),
         ("muted", "MUTE ALL AUDIO"), ("auto_fire", "AUTO-FIRE WEAPONS"), ("aim_assist", "SMART AIM ASSIST"),
         ("joystick_type", "JOYSTICK MODE"), ("haptics", "VIBRATION HAPTICS"), ("arena_events", "SPACE HAZARDS"),
-        ("show_fps", "SHOW FPS COUNTER"), ("gfx_quality", "GRAPHICS QUALITY"),
+        ("show_fps", "SHOW FPS COUNTER"), ("gfx_quality", "GRAPHICS QUALITY"), ("screen_fit", "SCREEN DISPLAY"),
         ("hud_scale", "TOUCH HUD SIZE"), ("hud_opacity", "TOUCH HUD OPACITY"), ("ad_consent", "AD PREFERENCES"),
     ]
     sv.set_content_height(len(rows) * 64 + 10)
@@ -86,6 +86,9 @@ def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, s
                     elif key == "muted": settings["muted"] = not settings.get("muted", False); sfx.set_muted(settings["muted"])
                     elif key in ("auto_fire", "aim_assist", "haptics", "arena_events", "show_fps"): settings[key] = not bool(settings.get(key, True))
                     elif key == "joystick_type": settings[key] = "FIXED" if settings.get(key) == "FLOATING" else "FLOATING"
+                    elif key == "screen_fit":
+                        settings[key] = "FIT_16_9" if settings.get(key, "FULL") == "FULL" else "FULL"
+                        viewport.set_fill(settings[key] == "FULL")
                     elif key == "gfx_quality":
                         order = ["HIGH", "ULTRA", "BATTERY"]; cur = settings.get(key, "HIGH")
                         settings[key] = order[(order.index(cur) + 1) % len(order)] if cur in order else "HIGH"
