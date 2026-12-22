@@ -27,7 +27,7 @@ def update_ai_ship(ship, target, asteroids, powerups, bullets, missiles, arena_m
     hp_ratio = ship.health / max(1.0, ship.max_hp)
     dx, dy = wrapped_delta(ship.x, ship.y, target.x, target.y, arena_mode)
     dist = max(1.0, math.hypot(dx, dy))
-    lead_t = min(0.70, dist / 14.0) * cfg["lead"] * 0.6
+    lead_t = min(22.0, dist / 15.0) * cfg["lead"]
     pdx, pdy = wrapped_delta(ship.x, ship.y, target.x + target.vx * lead_t, target.y + target.vy * lead_t, arena_mode)
     aim_ang = math.degrees(math.atan2(-pdy, pdx)) % 360
 

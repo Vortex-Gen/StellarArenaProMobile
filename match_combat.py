@@ -17,7 +17,7 @@ def _burst_flak(b, bullets):
     for a in range(0, 360, 60):
         rad = math.radians(a)
         bullets.append({"x": b["x"], "y": b["y"], "vx": math.cos(rad) * 10.5, "vy": -math.sin(rad) * 10.5,
-                        "angle": a, "life": 20, "damage": 6.5, "radius": 3.4, "side": b["side"],
+                        "angle": a, "life": 20, "damage": 6.5, "radius": 3.4, "side": b["side"], "owner": b.get("owner"),
                         "color": ORANGE, "shape": "tri", "crit": False, "bounce": 0})
 
 
@@ -140,10 +140,10 @@ def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, f
                 break
 
 
-def step_coop_revive_and_orbs(allies, fx, sfx, arena_mode, on_shard_cb):
+def step_coop_revive_and_orbs(allies, fx, sfx, arena_mode, on_shard_cb, shard_sides=None):
     for ally in allies:
         if ally and ally.downed_timer > 0:
-            helper = next((o for o in allies if o and o is not ally and o.health > 0 and o.downed_timer == 0
+            helper = next((o for o in allies if o and o is not ally and o.side == ally.side and o.health > 0 and o.downed_timer == 0
                            and wrapped_dist(o.x, o.y, ally.x, ally.y, arena_mode) < 76), None)
             if helper:
                 ally.revive_prog += 2
@@ -160,6 +160,7 @@ def step_coop_revive_and_orbs(allies, fx, sfx, arena_mode, on_shard_cb):
                 ally.downed_timer = 0
     for shp, kind in fx.update_orbs([a for a in allies if a and a.downed_timer == 0], arena_mode, sfx):
         if kind == "shard":
+            if shard_sides is not None and shp.side not in shard_sides: continue
             amt = (12 if "magnet_pro" in getattr(shp, "chips", ()) else 10) * (2 if getattr(shp, "fever_timer", 0) > 0 else 1)
             on_shard_cb(amt)
             fx.add_text(shp.x, shp.y - 22, f"+{amt} SH", GOLD)
@@ -213,7 +214,7 @@ def draw_lan_enemies(surface, ships_assets, en_snap, arena_mode):
             if rot is None:
                 if len(_LAN_BOSS_ROT) > 120:
                     _LAN_BOSS_ROT.clear()
-                rot = pygame.transform.rotozoom(pack[1] if e.get("hf", 0) > 0 else pack[0], ang - 90, 0.96)
+                rot = pygame.transform.rotozoom(pack[1] if e.get("hf", 0) > 0 else pack[0], ang - 90, 0.66)
                 _LAN_BOSS_ROT[ck] = rot
         else:
             rot = (pack[5] if e.get("hf", 0) > 0 else pack[4])[ang]

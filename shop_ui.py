@@ -204,11 +204,13 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
         viewport.present(screen, canvas)
         quit_req, back_req, tap = tracker.process(viewport, sfx, [active_sv])
         if quit_req: return QUIT_TOKEN
-        if back_req: sfx.play("click"); return None
+        if back_req and spin_vel == 0.0: sfx.play("click"); return None
         if tap:
-            if hit_tap(back_r, tap): sfx.play("click"); return None
-            for tr, tname in zip(tab_rects, tabs):
-                if hit_tap(tr, tap): active_tab, status_msg = tname, ""; sv.scroll_y = skin_sv.scroll_y = 0.0; sfx.play("click"); break
+            if spin_vel > 0.0: pass
+            else:
+                if hit_tap(back_r, tap): sfx.play("click"); return None
+                for tr, tname in zip(tab_rects, tabs):
+                    if hit_tap(tr, tap): active_tab, status_msg = tname, ""; sv.scroll_y = skin_sv.scroll_y = 0.0; sfx.play("click"); break
             for rect, (ak, pl), cr in actions:
                 if hit_tap(rect, tap, slop=6, clip_rect=cr):
                     if ak == "bundle":
@@ -227,7 +229,7 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                     elif ak == "royale":
                         def _finish_spin(mode_sp):
                             nonlocal crate_banner, status_msg, status_col
-                            ok, bt, bi, bc = luck_royale_spin(db, free_ad=(mode_sp == "free_spin")) if "spin" in mode_sp else open_supply_crate(db, "standard", free_ad=(mode_sp == "free_crate"))
+                            ok, bt, bi, bc = open_supply_crate(db, "cyber", free_ad=True) if mode_sp == "cyber_done" else (luck_royale_spin(db, free_ad=(mode_sp == "free_spin")) if "spin" in mode_sp else open_supply_crate(db, "standard", free_ad=(mode_sp == "free_crate")))
                             if mode_sp == "free_crate" and ok: mark_free_crate_claimed(db)
                             if ok: crate_banner = (bt, bi, bc); status_msg, status_col = f"{bt}: {bi}", bc; sfx.play("achievement")
                             else: status_msg, status_col = bi, RED; sfx.play("error")
@@ -236,7 +238,7 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                             if getattr(ad_mgr, "last_status", "") == "QUIT": return QUIT_TOKEN
                         elif pl == "cyber_spin":
                             if db.get("gems", 0) < 15: status_msg, status_col = "NEED 15 NOVA CORES", RED; sfx.play("error")
-                            else: spin_vel, spin_cb = 0.65, (lambda: _finish_spin("cyber_spin"))
+                            else: db["gems"] -= 15; spin_vel, spin_cb = 0.65, (lambda: _finish_spin("free_crate" if False else "cyber_done"))
                         else: _finish_spin("recon")
                     elif ak == "daily_login": ok, status_msg = claim_daily_login(db); status_col = GREEN if ok else RED; sfx.play("achievement" if ok else "error")
                     elif ak == "pass_tier": ok, status_msg = claim_pass_tier(db, pl); status_col = GREEN if ok else RED; sfx.play("achievement" if ok else "error")

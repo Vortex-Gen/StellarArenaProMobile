@@ -41,7 +41,7 @@ class _HudEnemyProxy:
     def __init__(self, e):
         self.name = "OVERLORD BOSS" if e.get("b") else "ENEMY ACE"
         self.health, self.max_hp = float(e.get("hp", 1)), float(e.get("mhp", 1))
-        self.shield, self.max_shield = float(e.get("sh", 0)), max(50.0, float(e.get("sh", 0)))
+        self.shield, self.max_shield, self.is_boss = float(e.get("sh", 0)), max(50.0, float(e.get("sh", 0))), bool(e.get("b"))
 
 
 def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_ctrl, mode, p1_ship, p2_ship, ai_diff, arena_mode, bg_idx, lan_info=None, sector_idx=0):
@@ -50,6 +50,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
     pets_assets = assets.get("pets") or {}
     fx, stars, hazards = FXManager(fonts, vfx_assets, ui_icons), ParallaxStarfield(ARENA_W, ARENA_H), ArenaHazards(vfx_assets, ui_icons)
     fx.quality = settings.get("gfx_quality", "HIGH")
+    if mode == "LAN" and lan_info and lan_info[1] == "host": fx._lan_hook = lambda ev: emit_lan_fx(lan_info[0], ev)
     cam, haptics_on = Camera2D(WIDTH, HEIGHT, ARENA_W, ARENA_H), bool(settings.get("haptics", True))
     is_lan_client = bool(mode == "LAN" and lan_info and lan_info[1] == "client")
     is_lan_host = bool(mode == "LAN" and lan_info and lan_info[1] == "host")
@@ -178,7 +179,8 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
             db["matches"] = db.get("matches", 0) + 1; db["total_damage"] = db.get("total_damage", 0) + int(me_ship.damage_dealt)
             if won: db["p1_wins"] = db.get("p1_wins", 0) + 1
             db["shards"] = db.get("shards", 0) + earned; add_pilot_xp(db, 180 if won else 90); save_db(db)
-            return round_or_match_overlay(screen, canvas, viewport, clock, assets, sfx, db, "VICTORY!" if won else "DEFEAT", f"{len(players_map)}P LAN {eff_mode}", GREEN if won else RED, [f"REWARD: +{earned} SHARDS", f"DAMAGE: {int(me_ship.damage_dealt)} | WAVE: {wave_num}"], allow_ad_double=True, shards_earned=earned)
+            is_cc = (eff_mode == "COOP_CAMP"); is_cf = (is_cc and sector_idx == len(CAMPAIGN_SECTORS) - 1)
+            return round_or_match_overlay(screen, canvas, viewport, clock, assets, sfx, db, "VICTORY!" if won else "DEFEAT", sec_title if is_cc else f"{len(players_map)}P LAN {eff_mode}", GREEN if won else RED, [f"REWARD: +{earned} SHARDS", f"DAMAGE: {int(me_ship.damage_dealt)} | WAVE: {wave_num}"], is_campaign=is_cc, campaign_won=won, is_final_sector=is_cf, allow_ad_double=True, shards_earned=earned)
         rp_info = apply_ranked_result(db, won) if mode == "RANKED" else None
         db["matches"] = db.get("matches", 0) + 1; db["total_damage"] = db.get("total_damage", 0) + me_ship.damage_dealt
         if won:
@@ -266,6 +268,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                 if st:
                     pl_snap = st.get("pl") or {}
                     for sl, shp in players_map.items():
+                        if pl_snap and str(sl) not in pl_snap: shp.health = 0.0; continue
                         sd = pl_snap.get(str(sl)) or (st.get("p1") if sl == 1 else st.get("p2"))
                         if sd: sync_lan_ship_visuals(shp, sd, fx)
                     bullets, lan_ast, lan_msl, lan_pu, lan_en, lan_orbs = st.get("b", []), st.get("ast", []), st.get("msl", []), st.get("pu", []), st.get("en", []), st.get("orbs", [])
@@ -336,7 +339,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                 for j in range(i + 1, len(all_ships)): handle_ship_pair_collision(all_ships[i], all_ships[j], fx, sfx, arena_mode)
             if settings.get("arena_events", True): hazards.update(all_ships, bullets, missiles, arena_mode, fx, sfx)
             step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, fx, sfx, db, allow_meta, is_lan_host, lan_sess, haptics_on, p1, p2, arena_mode, _add_sh)
-            step_coop_revive_and_orbs(list(players_map.values()) if (is_coop or is_tdm) else allies, fx, sfx, arena_mode, _add_sh)
+            step_coop_revive_and_orbs(list(players_map.values()) if (is_coop or is_tdm) else allies, fx, sfx, arena_mode, _add_sh, shard_sides={me_ship.side})
             step_deep_combat(me_ship, enemies, missiles, fx, sfx, db, allow_meta, arena_mode)
             for en in enemies:
                 if en.health <= 0 and not getattr(en, "_kill_counted", False): en._kill_counted = True; _on_enemy_kill(en)
@@ -408,7 +411,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                         if ev_res: ann_txt, ann_col, ann_timer = ev_res[0], ev_res[1], 130
                     continue
                 if is_lan_host:
-                    lan_sess.send_match_over({"winner": "coop" if is_coop else "p1"}); lan_sess.flush_tx_wait(0.4); return _finish_match(True), sector_idx
+                    lan_sess.send_match_over({"winner": "coop" if is_coop else "p1"}); lan_sess.flush_tx_wait(0.4); nxt_s = (sector_idx + 1) if (eff_mode == "COOP_CAMP" and sector_idx < len(CAMPAIGN_SECTORS) - 1) else 0; return _finish_match(True), nxt_s
                 pending_end, end_delay_t, fx.slowmo_timer = True, 18, 54
 
         if accum >= step_dt: accum = 0.0
@@ -553,7 +556,10 @@ def main():
                 bg_idx = int(settings.get("bg_idx", bg_idx))
                 if act == QUIT_TOKEN: pygame.quit(); return
                 if act in ("AGAIN", "RESTART", "NEXT_SECTOR"):
-                    if lan_info and not lan_rematch_wait(screen, canvas, viewport, clock, assets["fonts"], sfx, lan_info[0], assets, settings, bg_idx): break
+                    if lan_info:
+                        rm_res = lan_rematch_wait(screen, canvas, viewport, clock, assets["fonts"], sfx, lan_info[0], assets, settings, bg_idx)
+                        if rm_res == QUIT_TOKEN: pygame.quit(); return
+                        if not rm_res: break
                     continue
                 if mode not in ("LOCAL2P", "LAN") and ad_mgr.maybe_show_interstitial(screen, canvas, viewport, clock, assets["fonts"], sfx, db) == "QUIT":
                     pygame.quit(); return

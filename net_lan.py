@@ -16,10 +16,8 @@ def get_local_ip():
         s.connect(("8.8.8.8", 80))
         return s.getsockname()[0]
     except Exception:
-        try:
-            return socket.gethostbyname(socket.gethostname())
-        except Exception:
-            return "127.0.0.1"
+        try: return socket.gethostbyname(socket.gethostname())
+        except Exception: return "127.0.0.1"
     finally:
         if s:
             try: s.close()
@@ -35,80 +33,61 @@ class LanSession:
     def __init__(self):
         self.role, self.my_slot, self.local_ip = None, 1, get_local_ip()
         self.server_sock = self.conn_sock = self.udp_sock = None
-        self.clients, self.slots_meta, self.client_inputs, self._client_rx = {}, {}, {}, {}
+        self.clients, self.slots_meta, self.client_inputs, self._client_rx, self._client_tx = {}, {}, {}, {}, {}
         self.connected = self.match_started = False
         self.start_payload = self.peer_meta = self.latest_match_over = None
         self.lan_mode, self.arena_mode, self.error = "COOP_WAVE", "walls", ""
         self.latest_input, self.latest_state, self.discovered_rooms = {}, {}, {}
         self.peer_wants_rematch = self.peer_perk_ready = self.host_wave_go = False
-        self._rx_buf, self._events, self._last_bcast, self._room_name = "", [], 0.0, "STELLAR SQUAD"
-        self._connect_state, self._connect_sock, self._connect_err = "IDLE", None, ""
+        self._rx_buf, self._tx_buf, self._events = "", b"", []
+        self._last_bcast = self._last_state_ts = 0.0
+        self._room_name, self._connect_state, self._connect_sock, self._connect_err = "STELLAR SQUAD", "IDLE", None, ""
 
     def host(self, room_name="STELLAR SQUAD", host_meta=None, lan_mode="COOP_WAVE", arena_mode="walls"):
-        self.close()
-        acquire_multicast_lock()
+        self.close(); acquire_multicast_lock()
         self.role, self.my_slot, self.lan_mode, self.arena_mode = "host", 1, lan_mode, arena_mode
         self.slots_meta = {1: host_meta} if host_meta else {}
         self._room_name = room_name
         try:
             self.server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             self.server_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            self.server_sock.bind(("0.0.0.0", LAN_TCP_PORT))
-            self.server_sock.listen(4)
-            self.server_sock.setblocking(False)
+            self.server_sock.bind(("0.0.0.0", LAN_TCP_PORT)); self.server_sock.listen(4); self.server_sock.setblocking(False)
             self.udp_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            self.udp_sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-            self.udp_sock.setblocking(False)
+            self.udp_sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1); self.udp_sock.setblocking(False)
             return True
         except Exception as exc:
-            self.error = str(exc)
-            return False
+            self.error = str(exc); return False
 
     def start_discovery(self):
-        acquire_multicast_lock()
-        self.role = "client"
-        self.discovered_rooms.clear()
+        acquire_multicast_lock(); self.role = "client"; self.discovered_rooms.clear()
         if self.udp_sock:
             try: self.udp_sock.close()
             except Exception: pass
         try:
             self.udp_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             self.udp_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            self.udp_sock.bind(("0.0.0.0", LAN_UDP_PORT))
-            self.udp_sock.setblocking(False)
-        except Exception as exc:
-            self.error = str(exc)
+            self.udp_sock.bind(("0.0.0.0", LAN_UDP_PORT)); self.udp_sock.setblocking(False)
+        except Exception as exc: self.error = str(exc)
 
     def poll_discovery(self):
-        if not self.udp_sock or self.role == "host":
-            return
+        if not self.udp_sock or self.role == "host": return
         now = time.monotonic()
         while True:
             try:
                 data, addr = self.udp_sock.recvfrom(512)
                 info = json.loads(data.decode("utf-8", errors="ignore"))
                 if isinstance(info, dict) and "room" in info:
-                    self.discovered_rooms[addr[0]] = {
-                        "name": str(info["room"])[:16], "cnt": int(info.get("cnt", 1)),
-                        "max": int(info.get("max", MAX_LAN_PLAYERS)), "ts": now,
-                    }
-            except BlockingIOError:
-                break
-            except Exception:
-                break
-        for rip in [k for k, v in self.discovered_rooms.items() if now - v["ts"] > 4.0]:
-            del self.discovered_rooms[rip]
+                    self.discovered_rooms[addr[0]] = {"name": str(info["room"])[:16], "cnt": int(info.get("cnt", 1)), "max": int(info.get("max", MAX_LAN_PLAYERS)), "ts": now}
+            except Exception: break
+        for rip in [k for k, v in self.discovered_rooms.items() if now - v["ts"] > 4.0]: del self.discovered_rooms[rip]
 
     def connect_async(self, ip):
         self._connect_state, self._connect_err = "CONNECTING", ""
         def _worker():
             s = None
             try:
-                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                s.settimeout(3.5)
-                s.connect((ip.strip(), LAN_TCP_PORT))
-                _tune_tcp(s)
-                s.setblocking(False)
+                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM); s.settimeout(3.5)
+                s.connect((ip.strip(), LAN_TCP_PORT)); _tune_tcp(s); s.setblocking(False)
                 self._connect_sock, self._connect_state = s, "CONNECTED"
             except Exception as exc:
                 if s:
@@ -120,99 +99,98 @@ class LanSession:
     def poll_connect(self):
         if self._connect_state == "CONNECTED" and self._connect_sock:
             self.conn_sock, self._connect_sock = self._connect_sock, None
-            self.connected, self._connect_state = True, "IDLE"
+            self.connected, self._connect_state, self._tx_buf = True, "IDLE", b""
             return "CONNECTED"
         if self._connect_state == "FAILED":
-            self.error, self._connect_state = self._connect_err, "IDLE"
-            return "FAILED"
+            self.error, self._connect_state = self._connect_err, "IDLE"; return "FAILED"
         return self._connect_state
 
-    def _send_sock(self, sock, raw):
-        if not sock:
-            return False
+    def _flush_sock(self, sock, buf):
+        if not sock or not buf: return buf, True
         try:
-            sock.sendall(raw)
-            return True
-        except BlockingIOError:
-            return True
-        except Exception:
-            return False
+            sent = sock.send(buf)
+            return (buf[sent:], True) if sent > 0 else (buf, False)
+        except BlockingIOError: return buf, True
+        except Exception: return b"", False
 
-    def send_json(self, obj, slot=None):
+    def send_json(self, obj, slot=None, droppable=False):
         raw = (json.dumps(obj, separators=(",", ":")) + "\n").encode("utf-8")
         if self.role == "host":
-            if slot is not None:
-                self._send_sock(self.clients.get(slot), raw)
-            else:
-                for cs in list(self.clients.values()):
-                    self._send_sock(cs, raw)
+            targets = [slot] if slot is not None else list(self.clients.keys())
+            for sl in targets:
+                cs = self.clients.get(sl)
+                if not cs: continue
+                buf = self._client_tx.get(sl, b"")
+                if droppable and len(buf) > 16384: continue
+                buf, ok = self._flush_sock(cs, buf + raw)
+                self._client_tx[sl] = buf if len(buf) < 65536 else b""
         elif self.conn_sock:
-            if not self._send_sock(self.conn_sock, raw):
-                self.connected = False
+            if droppable and len(self._tx_buf) > 8192: return
+            self._tx_buf, ok = self._flush_sock(self.conn_sock, self._tx_buf + raw)
+            if not ok: self.connected = False
 
     def _broadcast_lobby(self):
         if self.role == "host":
-            self.send_json({"type": "lobby", "mode": self.lan_mode, "arena": self.arena_mode,
-                            "slots": {str(k): v for k, v in self.slots_meta.items()}})
+            self.send_json({"type": "lobby", "mode": self.lan_mode, "arena": self.arena_mode, "slots": {str(k): v for k, v in self.slots_meta.items()}})
 
     def poll(self):
         if self.role == "host":
             now = time.monotonic()
             if self.udp_sock and not self.match_started and now - self._last_bcast > 1.0:
                 self._last_bcast = now
-                try:
-                    b = json.dumps({"room": self._room_name, "cnt": 1 + len(self.clients), "max": MAX_LAN_PLAYERS}).encode("utf-8")
-                    self.udp_sock.sendto(b, ("255.255.255.255", LAN_UDP_PORT))
+                try: self.udp_sock.sendto(json.dumps({"room": self._room_name, "cnt": 1 + len(self.clients), "max": MAX_LAN_PLAYERS}).encode("utf-8"), ("255.255.255.255", LAN_UDP_PORT))
                 except Exception: pass
             while self.server_sock and len(self.clients) < MAX_LAN_PLAYERS - 1:
                 try:
-                    cs, _ = self.server_sock.accept()
-                    _tune_tcp(cs)
-                    cs.setblocking(False)
+                    cs, _ = self.server_sock.accept(); _tune_tcp(cs); cs.setblocking(False)
                     slot = next((s for s in (2, 3, 4) if s not in self.clients), None)
-                    if slot is None:
-                        cs.close(); break
-                    self.clients[slot], self._client_rx[slot], self.connected = cs, "", True
+                    if slot is None: cs.close(); break
+                    self.clients[slot], self._client_rx[slot], self._client_tx[slot], self.connected = cs, "", b"", True
                     self.send_json({"type": "assign", "slot": slot, "mode": self.lan_mode, "arena": self.arena_mode}, slot)
                     self._broadcast_lobby()
-                except BlockingIOError: break
                 except Exception: break
             for slot, cs in list(self.clients.items()):
+                if self._client_tx.get(slot): self._client_tx[slot], _ = self._flush_sock(cs, self._client_tx[slot])
                 try:
                     chunk = cs.recv(4096)
                     if not chunk: raise ConnectionError()
                     buf = self._client_rx.get(slot, "") + chunk.decode("utf-8", errors="ignore")
                     while "\n" in buf:
                         ln, buf = buf.split("\n", 1)
-                        if ln.strip(): self._handle_host_msg(slot, json.loads(ln))
+                        if ln.strip():
+                            try: self._handle_host_msg(slot, json.loads(ln))
+                            except json.JSONDecodeError: pass
                     self._client_rx[slot] = buf
                 except BlockingIOError: pass
                 except Exception:
                     try: cs.close()
                     except Exception: pass
-                    for d in (self.clients, self._client_rx, self.slots_meta, self.client_inputs): d.pop(slot, None)
+                    for d in (self.clients, self._client_rx, self._client_tx, self.slots_meta, self.client_inputs): d.pop(slot, None)
                     self._broadcast_lobby()
                     if self.match_started and not self.clients: self.connected = False
         elif self.conn_sock:
+            if self._tx_buf:
+                self._tx_buf, ok = self._flush_sock(self.conn_sock, self._tx_buf)
+                if not ok: self.connected = False; return
             try:
                 chunk = self.conn_sock.recv(16384)
                 if not chunk: self.connected = False; return
                 self._rx_buf += chunk.decode("utf-8", errors="ignore")
                 while "\n" in self._rx_buf:
                     ln, self._rx_buf = self._rx_buf.split("\n", 1)
-                    if ln.strip(): self._handle_client_msg(json.loads(ln))
+                    if ln.strip():
+                        try: self._handle_client_msg(json.loads(ln))
+                        except json.JSONDecodeError: pass
             except BlockingIOError: pass
             except Exception: self.connected = False
 
     def _handle_host_msg(self, slot, msg):
         t = msg.get("type")
-        if t == "meta":
-            self.slots_meta[slot] = msg.get("d", {}); self.peer_meta = msg.get("d"); self._broadcast_lobby()
+        if t == "meta": self.slots_meta[slot] = msg.get("d", {}); self.peer_meta = msg.get("d"); self._broadcast_lobby()
         elif t == "in":
             self.client_inputs[slot] = msg.get("d", {})
             if slot == 2: self.latest_input = msg.get("d", {})
-        elif t == "rematch":
-            self.peer_wants_rematch = bool(msg.get("v", True))
+        elif t == "rematch": self.peer_wants_rematch = bool(msg.get("v", True))
 
     def _handle_client_msg(self, msg):
         t = msg.get("type")
@@ -232,17 +210,22 @@ class LanSession:
     def send_start_match(self, lan_mode, arena_mode):
         self.lan_mode, self.arena_mode, self.match_started = lan_mode, arena_mode, True
         self.send_json({"type": "start", "mode": lan_mode, "arena": arena_mode, "slots": {str(k): v for k, v in self.slots_meta.items()}})
-    def send_input(self, inp): self.send_json({"type": "in", "d": inp})
-    def send_state(self, state): self.send_json({"type": "st", "d": state})
+    def send_input(self, inp): self.send_json({"type": "in", "d": inp}, droppable=True)
+    def send_state(self, state):
+        now = time.monotonic()
+        if now - self._last_state_ts >= 0.032:
+            self._last_state_ts = now; self.send_json({"type": "st", "d": state}, droppable=True)
     def send_event(self, ev): self.send_json({"type": "ev", "d": ev})
     def pop_events(self): evs = list(self._events); self._events.clear(); return evs
     def send_match_over(self, payload): self.send_json({"type": "over", "d": payload})
-    def flush_tx_wait(self, sec=0.4): time.sleep(min(0.4, float(sec)))
+    def flush_tx_wait(self, sec=0.4):
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < min(0.4, float(sec)):
+            self.poll(); time.sleep(0.02)
     def send_rematch(self, val=True): self.send_json({"type": "rematch", "v": bool(val)})
     def reset_match_flags(self):
-        self.latest_match_over = None
-        self.peer_wants_rematch = self.peer_perk_ready = self.host_wave_go = False
-        self._events.clear()
+        self.latest_match_over, self.latest_state = None, {}
+        self.peer_wants_rematch = self.peer_perk_ready = self.host_wave_go = False; self._events.clear()
 
     def close(self):
         release_multicast_lock()
@@ -251,5 +234,5 @@ class LanSession:
                 try: s.close()
                 except Exception: pass
         self.server_sock = self.conn_sock = self.udp_sock = self._connect_sock = None
-        self.clients.clear(); self._client_rx.clear(); self.slots_meta.clear(); self.client_inputs.clear()
-        self.connected = self.match_started = False
+        for d in (self.clients, self._client_rx, self._client_tx, self.slots_meta, self.client_inputs): d.clear()
+        self._tx_buf, self.connected, self.match_started = b"", False, False

@@ -117,7 +117,7 @@ class TouchControls:
                 if role == "joy":
                     self._joy_origin = (max(118.0, min(WIDTH * 0.40, lx)), max(185.0, min(HEIGHT - 105.0, ly))) if self.settings.get("dynamic_joy", True) else (lay["joy"][0], lay["joy"][1])
                     self._update_joy(lx, ly)
-                elif role == "fire": self._fire_origin = (lay["fire"][0], lay["fire"][1]); self._update_fire_aim(lx, ly)
+                elif role == "fire": self._fire_origin = (lx, ly); self._update_fire_aim(lx, ly)
                 elif role == "ability": self._buf_ab = 8
                 elif role == "missile": self._buf_msl = 8
                 elif role == "ult": self._buf_ult = 8
@@ -147,7 +147,7 @@ class TouchControls:
         ox, oy = self._fire_origin or (self.get_layout()["fire"][0], self.get_layout()["fire"][1])
         max_r = max(28.0, self.get_layout()["fire"][2] * float(self.settings.get("hud_scale", 1.0)))
         dx, dy = lx - ox, ly - oy; dist = math.hypot(dx, dy)
-        if dist >= 12.0:
+        if dist >= 16.0:
             self.fire_aim_angle = math.degrees(math.atan2(-dy, dx)) % 360
             sc = min(dist, max_r) / (dist * max_r); self.fire_aim_vec = (dx * sc, dy * sc)
         else: self.fire_aim_angle, self.fire_aim_vec = None, (0.0, 0.0)

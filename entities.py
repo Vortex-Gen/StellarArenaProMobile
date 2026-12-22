@@ -149,7 +149,7 @@ class Spaceship:
             for en in (enemies or ()):
                 if en.health > 0:
                     dx, dy = wrapped_delta(self.x, self.y, en.x, en.y, arena_mode)
-                    if abs(math.sin(math.radians(math.degrees(math.atan2(-dy, dx)) - self.angle))) * math.hypot(dx, dy) < 62:
+                    if 0 < dx * math.cos(rad) - dy * math.sin(rad) < 1200 and abs(dx * math.sin(rad) + dy * math.cos(rad)) < 62:
                         en.take_damage(78, fx, sfx, self, False, True)
                         fx.add_explosion_sprite(en.x, en.y, 130)
             fx.add_text(self.x, self.y - 34, "ORBITAL BEAM!", GOLD)
@@ -356,7 +356,7 @@ class Spaceship:
             rad = math.radians(self.angle)
             valid = [e for e in (enemies or ()) if e.health > 0 and wrapped_dist(mx, my, e.x, e.y, arena_mode) < 440]
             hit = next((e for e in sorted(valid, key=lambda x: wrapped_dist(mx, my, x.x, x.y, arena_mode))
-                        if abs((math.degrees(math.atan2(-(e.y - my), e.x - mx)) - self.angle + 180) % 360 - 180) < 32), None)
+                        if abs((math.degrees(math.atan2(-wrapped_delta(mx, my, e.x, e.y, arena_mode)[1], wrapped_delta(mx, my, e.x, e.y, arena_mode)[0])) - self.angle + 180) % 360 - 180) < 32), None)
             if hit:
                 fx.add_lightning(mx, my, hit.x, hit.y, CYAN, 8)
                 hit.take_damage(15.0, fx, sfx, self, False)

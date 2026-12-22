@@ -44,11 +44,13 @@ def maybe_spawn_wave_event(wave_num, ships_assets, enemies, powerups, fonts, ui_
 
 
 def step_deep_combat(me_ship, enemies, missiles, fx, sfx, db, allow_meta, arena_mode):
-    if "hellfire" in getattr(me_ship, "synergies", ()) and getattr(me_ship, "ability_cd", 0) == max(1, me_ship.ability_max_cd - 2):
-        valid = [e for e in enemies if e.health > 0]
-        tgt = min(valid, key=lambda e: math.hypot(e.x - me_ship.x, e.y - me_ship.y)) if valid else None
-        for off in (-18, 18):
-            missiles.append(HomingMissile(me_ship.x, me_ship.y, (me_ship.angle + off) % 360, me_ship.side, tgt, ORANGE, me_ship, 16.0, True, getattr(me_ship, "proj_assets", None)))
+    if "hellfire" in getattr(me_ship, "synergies", ()):
+        acd = getattr(me_ship, "ability_cd", 0)
+        if acd >= max(1, me_ship.ability_max_cd - 4) and not getattr(me_ship, "_hf_fired", False):
+            me_ship._hf_fired = True; valid = [e for e in enemies if e.health > 0]
+            tgt = min(valid, key=lambda e: math.hypot(e.x - me_ship.x, e.y - me_ship.y)) if valid else None
+            for off in (-18, 18): missiles.append(HomingMissile(me_ship.x, me_ship.y, (me_ship.angle + off) % 360, me_ship.side, tgt, ORANGE, me_ship, 16.0, True, getattr(me_ship, "proj_assets", None)))
+        elif acd < max(1, me_ship.ability_max_cd - 6): me_ship._hf_fired = False
     for en in enemies[:]:
         bt = getattr(en, "bounty_timer", 0)
         if bt > 0 and en.health > 0:

@@ -165,7 +165,7 @@ def draw_match_hud(canvas, fonts, me_ship, opp_ship, mode, wave_num, score, comb
     if opp_ship and opp_ship.health > 0:
         rx = WIDTH - 292
         hp2_r, sh2_r = max(0.0, opp_ship.health / max(1.0, opp_ship.max_hp)), max(0.0, opp_ship.shield / max(1.0, opp_ship.max_shield))
-        is_b = isinstance(opp_ship, BossShip) or opp_ship.__class__.__name__ == "BossShip"
+        is_b = isinstance(opp_ship, BossShip) or opp_ship.__class__.__name__ == "BossShip" or getattr(opp_ship, "is_boss", False)
         nm2 = _hud_txt(fonts["small"], opp_ship.name.upper(), RED if is_b else MAGENTA)
         canvas.blit(nm2, (WIDTH - 22 - nm2.get_width(), 6))
         pygame.draw.rect(canvas, (30, 16, 24), (rx, 28, 270, 13), border_radius=4)
@@ -303,6 +303,9 @@ def apply_lan_fx(ev, fx, sfx):
     elif t == "hit": fx.add_particles(ev["x"], ev["y"], tuple(ev["c"]), 5, (1, 4), 10); fx.add_hitmarker(ev["x"], ev["y"])
     elif t == "txt": fx.add_text(ev["x"], ev["y"], ev["s"], tuple(ev["c"]))
     elif t == "lt": fx.add_lightning(ev["x1"], ev["y1"], ev["x2"], ev["y2"], tuple(ev["c"]), 8)
+    elif t == "bm": fx.add_beam(ev["x1"], ev["y1"], ev["x2"], ev["y2"], tuple(ev["c"]), ev.get("w", 8), ev.get("l", 5))
+    elif t == "emp": fx.add_emp_ring(ev["x"], ev["y"], ev.get("r", 200))
+    elif t == "vtx": fx.add_vortex_fx(ev["x"], ev["y"], ev.get("r", 200), ev.get("l", 40))
     elif t == "sfx": sfx.play(ev["k"], min_gap=0.05)
 
 

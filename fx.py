@@ -66,7 +66,7 @@ class FXManager:
         self._vfx_cache, self.sprite_fx = {}, []
         self.particles, self.shockwaves, self.texts, self.afterimages = [], [], [], []
         self.muzzle_flashes, self.toasts, self.lightnings, self.beams, self.hitmarkers, self.orbs = [], [], [], [], [], []
-        self.shake, self.hitstop, self.slowmo_timer, self.quality, self._pulse_t = 0.0, 0, 0, "HIGH", 0.0
+        self.shake, self.hitstop, self.slowmo_timer, self.quality, self._pulse_t, self._lan_hook = 0.0, 0, 0, "HIGH", 0.0, None
 
     def set_vfx_assets(self, vfx_assets): self.vfx = vfx_assets or {}; self._vfx_cache.clear()
     def clear(self):
@@ -98,8 +98,12 @@ class FXManager:
             self.sprite_fx.append([kind, float(x), float(y), int(max_px), int(life), int(life), float(spin), 0.0])
 
     def add_explosion_sprite(self, x, y, max_px=130): self.add_sprite_fx("explosion", x, y, max_px, 16, 4.0)
-    def add_emp_ring(self, x, y, max_px=200): self.add_sprite_fx("emp", x, y, max_px, 18, 6.0)
-    def add_vortex_fx(self, x, y, max_px=200, life=42): self.add_sprite_fx("vortex", x, y, max_px, life, 10.0)
+    def add_emp_ring(self, x, y, max_px=200):
+        self.add_sprite_fx("emp", x, y, max_px, 18, 6.0)
+        if self._lan_hook: self._lan_hook({"t": "emp", "x": round(x, 1), "y": round(y, 1), "r": int(max_px)})
+    def add_vortex_fx(self, x, y, max_px=200, life=42):
+        self.add_sprite_fx("vortex", x, y, max_px, life, 10.0)
+        if self._lan_hook: self._lan_hook({"t": "vtx", "x": round(x, 1), "y": round(y, 1), "r": int(max_px), "l": int(life)})
     def add_shockwave(self, x, y, color, max_radius=120):
         if len(self.shockwaves) < 16: self.shockwaves.append([x, y, 10.0, float(max_radius), color])
     def add_text(self, x, y, text, color=WHITE):
@@ -114,8 +118,10 @@ class FXManager:
         if len(self.lightnings) > 14: return
         pts = [(x1, y1)] + [(x1 + (x2 - x1) * (i / 5.0) + random.uniform(-14, 14), y1 + (y2 - y1) * (i / 5.0) + random.uniform(-14, 14)) for i in range(1, 5)] + [(x2, y2)]
         self.lightnings.append([pts, color, life])
+        if self._lan_hook: self._lan_hook({"t": "lt", "x1": round(x1, 1), "y1": round(y1, 1), "x2": round(x2, 1), "y2": round(y2, 1), "c": list(color[:3])})
     def add_beam(self, x1, y1, x2, y2, color=YELLOW, width=8, life=5):
         if len(self.beams) < 8: self.beams.append([x1, y1, x2, y2, color, width, life])
+        if self._lan_hook: self._lan_hook({"t": "bm", "x1": round(x1, 1), "y1": round(y1, 1), "x2": round(x2, 1), "y2": round(y2, 1), "c": list(color[:3]), "w": int(width), "l": int(life)})
 
     def add_kill_fx(self, x, y, fx_id="default"):
         self.add_explosion_sprite(x, y, 165 if fx_id == "gold" else 135)
