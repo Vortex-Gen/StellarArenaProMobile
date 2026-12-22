@@ -268,8 +268,10 @@ class ArenaHazards:
                     pull = (240 - d) / 240.0 * 0.30
                     if isinstance(obj, dict):
                         obj["vx"] += (dx / d) * pull * 0.8; obj["vy"] += (dy / d) * pull * 0.8
-                    else:
+                    elif hasattr(obj, "vx"):
                         obj.vx += (dx / d) * pull; obj.vy += (dy / d) * pull
+                    else:
+                        obj.x += (dx / d) * pull * 4.0; obj.y += (dy / d) * pull * 4.0
         elif self.active_kind == "wormholes":
             for s in ships:
                 if id(s) in self.warp_lock:

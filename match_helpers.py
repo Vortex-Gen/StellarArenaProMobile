@@ -160,7 +160,7 @@ def draw_match_hud(canvas, fonts, me_ship, opp_ship, mode, wave_num, score, comb
         t_s = _hud_txt(fonts["tiny"], sub_lbl, YELLOW if combo > 1 else GRAY)
         canvas.blit(t_s, (WIDTH // 2 - t_s.get_width() // 2, 42))
     else:
-        t_c = _hud_txt(fonts["ui_bold"], f"{mode} DUEL  |  {bg_name}", GOLD)
+        t_c = _hud_txt(fonts["ui_bold"], f"{'FFA DUEL' if mode == 'DUEL' else f'{mode} DUEL'}  |  {bg_name}", GOLD)
         canvas.blit(t_c, (WIDTH // 2 - t_c.get_width() // 2, 22))
     if opp_ship and opp_ship.health > 0:
         rx = WIDTH - 292

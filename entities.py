@@ -172,7 +172,7 @@ class Spaceship:
                     en.take_damage(55, fx, sfx, self, False, True)
             fx.add_text(self.x, self.y - 34, "EMP STORM!", CYAN)
         elif self.ult_type in ("drone_swarm", "meteor_rain"):
-            valid = [e for e in enemies if e.health > 0]
+            valid = [e for e in enemies if e.health > 0 and getattr(e, "downed_timer", 0) == 0]
             for off in range(-45, 50, 15):
                 missiles.append(HomingMissile(self.x, self.y, (self.angle + off) % 360, self.side,
                                               random.choice(valid) if valid else None, GOLD, self, 20.0, True, self.proj_assets))
@@ -232,7 +232,7 @@ class Spaceship:
             for sp in (-4, 0, 4):
                 self._spawn_bullet(bullets, self.angle + sp, 1.85, 14.0, 5.2, 34, 0, "rail", (150, 245, 255))
         elif ab == "Missile Salvo":
-            valid = [e for e in enemies if e.health > 0]
+            valid = [e for e in enemies if e.health > 0 and getattr(e, "downed_timer", 0) == 0]
             if missiles is not None and valid:
                 tgt = min(valid, key=lambda e: wrapped_dist(self.x, self.y, e.x, e.y, arena_mode))
                 for off in (-22, 0, 22):
@@ -263,7 +263,7 @@ class Spaceship:
     def shoot_missile(self, missiles, enemies, fx, sfx, arena_mode):
         if self.missiles <= 0 or self.missile_cd > 0:
             return
-        valid = [e for e in enemies if e.health > 0]
+        valid = [e for e in enemies if e.health > 0 and getattr(e, "downed_timer", 0) == 0]
         tgt = min(valid, key=lambda e: wrapped_dist(self.x, self.y, e.x, e.y, arena_mode)) if valid else None
         mx, my = self._hardpoint_pos(30, 0)
         missiles.append(HomingMissile(mx, my, self.angle, self.side, tgt, YELLOW if self.side == "left" else ORANGE, self, 25.0, False, self.proj_assets))
@@ -380,7 +380,7 @@ class Spaceship:
             sfx.play("beam", min_gap=0.08)
             cd = 7
         elif wm == "swarm":
-            valid = [e for e in (enemies or ()) if e.health > 0]
+            valid = [e for e in (enemies or ()) if e.health > 0 and getattr(e, "downed_timer", 0) == 0]
             if missiles is not None and len([m for m in missiles if m.owner is self and m.is_drone]) < 4:
                 tgt = min(valid, key=lambda e: wrapped_dist(self.x, self.y, e.x, e.y, arena_mode)) if valid else None
                 for fwd, side_o, _ in mz[:2]:

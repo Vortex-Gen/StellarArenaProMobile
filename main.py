@@ -302,7 +302,6 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                     if rm in allies: allies.remove(rm)
                     if rm in enemies: enemies.remove(rm)
                     if rm is opp_ship: opp_ship = None
-                    if rm is opp_ship: opp_ship = None
                 for sl, shp in players_map.items():
                     if sl == 1 or shp.health <= 0: continue
                     rin = lan_sess.client_inputs.get(sl) or (lan_sess.latest_input if sl == 2 else {})
@@ -375,7 +374,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                 if eff_mode == "TEST_FLIGHT":
                     me_ship.health, me_ship.shield, me_ship.invuln_timer = me_ship.max_hp, me_ship.max_shield, 90; fx.add_text(me_ship.x, me_ship.y - 30, "SANDBOX REPAIR!", GREEN); continue
                 if is_lan_host:
-                    lan_sess.send_match_over({"winner": "lose" if is_coop else "p2", "next_sec": 0}); lan_sess.flush_tx_wait(0.4); return _finish_match(False), sector_idx
+                    lan_sess.send_match_over({"winner": "lose" if is_coop else "p2", "next_sec": sector_idx}); lan_sess.flush_tx_wait(0.4); return _finish_match(False), sector_idx
                 if eff_mode in ("WAVE", "CAMPAIGN", "BOSS_RUSH") and not revive_used:
                     revive_used = True; touch_ctrl.reset()
                     rev_res = second_wind_revive_modal(screen, canvas, viewport, clock, assets, sfx, db)
