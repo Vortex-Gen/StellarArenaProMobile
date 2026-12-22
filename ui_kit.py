@@ -39,7 +39,7 @@ def _chamfer_pts(r, cut=10):
             (r.right - c, r.bottom), (r.x + c, r.bottom), (r.x, r.bottom - c), (r.x, r.y + c)]
 
 
-def draw_glass_panel(surf, rect, border_col=CYAN, alpha=165, cut=12):
+def draw_glass_panel(surf, rect, border_col=CYAN, alpha=138, cut=12):
     key = (rect.width, rect.height, tuple(border_col[:3]), int(alpha), int(cut))
     panel = _GLASS_CACHE.get(key)
     if panel is None:
@@ -63,7 +63,7 @@ def _get_sheen(w, h, col):
         if len(_SHEEN_CACHE) > 24: _SHEEN_CACHE.clear()
         s = pygame.Surface((56, h), pygame.SRCALPHA)
         for x in range(56):
-            a = int(78 * math.sin((x / 55.0) * math.pi) ** 1.6)
+            a = int(38 * (math.sin((x / 55.0) * math.pi) ** 1.8))
             pygame.draw.line(s, (min(255, col[0] + 90), min(255, col[1] + 90), min(255, col[2] + 90), a), (x + 12, 0), (x - 12, h), 1)
         _SHEEN_CACHE[k] = s
     return s
@@ -105,7 +105,7 @@ def draw_aaa_btn(surf, rect, text, font, border_col, bg_col=(16, 25, 48), text_c
             sx = int(r.x + 6 + prog * max(1, r.width - 68))
             old_clip = surf.get_clip()
             surf.set_clip(r.inflate(-10, -6))
-            surf.blit(sheen, (sx, r.y + 3), special_flags=pygame.BLEND_RGB_ADD)
+            surf.blit(sheen, (sx, r.y + 3))
             surf.set_clip(old_clip)
         b_pulse = 0.5 + 0.5 * math.sin(shimmer_t * 2.5)
         rim_g = tuple(min(255, int(c * (0.75 + 0.35 * b_pulse))) for c in border_col[:3])
