@@ -108,7 +108,7 @@ def draw_match_hud(canvas, fonts, me_ship, opp_ship, mode, wave_num, score, comb
     pygame.draw.rect(canvas, (30, 16, 24), (22, 28, 270, 13), border_radius=4); pygame.draw.rect(canvas, GREEN if hp_r > 0.3 else RED, (22, 28, int(270 * hp_r), 13), border_radius=4)
     pygame.draw.rect(canvas, (14, 26, 44), (22, 44, 270, 9), border_radius=3); pygame.draw.rect(canvas, CYAN, (22, 44, int(270 * sh_r), 9), border_radius=3)
     pygame.draw.rect(canvas, (32, 26, 12), (22, 56, 270, 7), border_radius=3); pygame.draw.rect(canvas, GOLD, (22, 56, int(270 * od_r), 7), border_radius=3)
-    if getattr(me_ship, "fever_timer", 0) > 0: canvas.blit(_hud_txt(fonts["tiny"], "2X SHARDS FEVER!", MAGENTA), (22, 76))
+    if getattr(me_ship, "fever_timer", 0) > 0: canvas.blit(_hud_txt(fonts["tiny"], "2X SHARDS FEVER!", MAGENTA), (116, 82))
     if mode in ("WAVE", "CAMPAIGN", "COOP_WAVE", "BOSS_RAID", "COOP_CAMP", "BOSS_RUSH", "TDM_2V2"):
         top_lbl = sector_title if mode in ("CAMPAIGN", "COOP_CAMP") else (f"BOSS RUSH {wave_num}" if mode == "BOSS_RUSH" else f"WAVE {wave_num}  |  SCORE {score}")
         t_c = _hud_txt(fonts["ui_bold"], top_lbl, GOLD); canvas.blit(t_c, (WIDTH // 2 - t_c.get_width() // 2, 10))
@@ -128,7 +128,7 @@ def draw_match_hud(canvas, fonts, me_ship, opp_ship, mode, wave_num, score, comb
     if fps_val > 0: canvas.blit(_hud_txt(fonts["tiny"], f"{int(fps_val)} FPS", GREEN if fps_val >= 50 else YELLOW), (WIDTH - 86, 56))
     if kill_feed:
         for i, (msg, col, _) in enumerate(kill_feed[-3:]):
-            ks = _hud_txt(fonts["tiny"], msg, col); canvas.blit(ks, (WIDTH - 22 - ks.get_width(), 82 + i * 20))
+            ks = _hud_txt(fonts["tiny"], msg, col); canvas.blit(ks, (WIDTH - 22 - ks.get_width(), 172 + i * 20))
 
 
 def draw_announcer_banner(canvas, fonts, txt, col, timer, ui_icons=None):

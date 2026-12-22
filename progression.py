@@ -54,8 +54,17 @@ def apply_ranked_result(db, won):
     if won: delta = 30 + min(15, int(db.get("p1_streak", 0)) * 3); db["ranked_wins"] = db.get("ranked_wins", 0) + 1
     else: delta = 0 if old_rp < 300 else -14
     new_rp = max(0, old_rp + delta); db["rank_rp"] = new_rp; db["peak_rp"] = max(int(db.get("peak_rp", 0)), new_rp)
-    new_tier = get_rank_info(new_rp)[0]; save_db(db)
-    return delta, new_rp, (new_tier if new_tier != old_tier and won else None)
+    new_tier = get_rank_info(new_rp)[0]
+    promo = new_tier if (new_tier != old_tier and won) else None
+    promo_g = 0
+    if promo:
+        cl = db.setdefault("rank_claimed", [])
+        if promo not in cl:
+            cl.append(promo)
+            promo_g = {"SILVER": 10, "GOLD": 15, "PLATINUM": 20, "DIAMOND": 30, "ACE": 40, "CONQUEROR": 60}.get(promo, 10)
+            db["gems"] = db.get("gems", 0) + promo_g
+    save_db(db)
+    return delta, new_rp, (f"{promo} +{promo_g} CORES" if promo and promo_g else promo)
 
 
 def get_ship_evo_level(db, ship_key):

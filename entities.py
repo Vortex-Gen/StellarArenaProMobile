@@ -21,8 +21,7 @@ def _boss_rots(hi_img, fl_img):
     if len(_BOSS_ROT_CACHE) > 8:
         _BOSS_ROT_CACHE.clear()
     r_hi = {d: pygame.transform.rotozoom(hi_img, d - 90, 0.66) for d in range(0, 360, ROT_STEP)}
-    r_fl = {d: pygame.transform.rotozoom(fl_img, d - 90, 0.66) for d in range(0, 360, ROT_STEP)}
-    _BOSS_ROT_CACHE[key] = (hi_img, fl_img, r_hi, r_fl)
+    _BOSS_ROT_CACHE[key] = (hi_img, fl_img, r_hi, {})
     return r_hi, r_fl
 
 
@@ -131,7 +130,7 @@ class Spaceship:
             if sip > 0:
                 source_ship.shield = min(source_ship.max_shield, source_ship.shield + 3.0 * sip)
         if is_crit:
-            fx.add_crit_text(self.x, self.y, amount)
+            fx.add_crit_text(self.x, self.y, amount); sfx.play("crit", min_gap=0.07)
         elif show_text and amount >= 0.5:
             fx.add_text(self.x, self.y - 16, f"-{int(round(amount))}", RED if not had_sh else CYAN)
         return amount
@@ -273,9 +272,13 @@ class Spaceship:
         sfx.play("missile")
 
     def grant_drone(self):
-        self.drone_timer = 720
         if self.drone is None:
-            self.drone = DefenseDrone(self)
+            self.drone_timer = 720; self.drone = DefenseDrone(self)
+        else:
+            if not self.drone.permanent: self.drone_timer = 720
+            self.drone.cooldown = 0
+            self.shield = min(self.max_shield, self.shield + 20.0)
+            self.ability_cd = max(0, self.ability_cd - 90)
 
     def move(self, thrust, brake, turn, arena_mode, fx):
         if self.downed_timer > 0:
@@ -359,7 +362,7 @@ class Spaceship:
         if wm == "chain":
             mx, my = self._hardpoint_pos(30, 0)
             rad = math.radians(self.angle)
-            valid = [e for e in (enemies or ()) if e.health > 0 and wrapped_dist(mx, my, e.x, e.y, arena_mode) < 440]
+            valid = [e for e in (enemies or ()) if e.health > 0 and getattr(e, "downed_timer", 0) == 0 and wrapped_dist(mx, my, e.x, e.y, arena_mode) < 440]
             hit = next((e for e in sorted(valid, key=lambda x: wrapped_dist(mx, my, x.x, x.y, arena_mode))
                         if abs((math.degrees(math.atan2(-wrapped_delta(mx, my, e.x, e.y, arena_mode)[1], wrapped_delta(mx, my, e.x, e.y, arena_mode)[0])) - self.angle + 180) % 360 - 180) < 32), None)
             if hit:
@@ -577,8 +580,11 @@ class BossShip(Spaceship):
             sfx.play("heavy")
 
     def draw(self, surface, arena_mode, cam_x=0, cam_y=0):
-        cache = self.boss_rot_fl if self.hit_flash > 0 else self.boss_rot_hi
-        rot = cache[int(round(self.angle / float(ROT_STEP)) * ROT_STEP) % 360]
+        ang = int(round(self.angle / float(ROT_STEP)) * ROT_STEP) % 360
+        if self.hit_flash > 0:
+            rot = self.boss_rot_fl.get(ang)
+            if rot is None: rot = self.boss_rot_fl[ang] = pygame.transform.rotozoom(self.flash_img, ang - 90, 0.66)
+        else: rot = self.boss_rot_hi[ang]
         for px, py in get_wrapped_positions(self.x, self.y, 64, arena_mode):
             sx, sy = int(px - cam_x), int(py - cam_y)
             surface.blit(rot, rot.get_rect(center=(sx, sy)).topleft)

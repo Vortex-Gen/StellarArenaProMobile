@@ -145,9 +145,9 @@ class DefenseDrone:
         self.owner, self.pet_id, self.pet_pack, self.permanent = owner, pet_id, pet_pack, permanent
         self.orbit_ang, self.aim_ang = 0.0, owner.angle
         self.x, self.y = owner.x + 52, owner.y
-        self.cooldown, self.heal_timer = 0, 240
+        self.cooldown, self.heal_timer, self.shot_cnt = 0, 240, 0
 
-    def update(self, enemies, bullets, arena_mode, sfx, fx=None):
+    def update(self, enemies, bullets, arena_mode, sfx, fx=None, missiles=None):
         self.orbit_ang = (self.orbit_ang + 0.075) % (math.pi * 2)
         self.x = self.owner.x + math.cos(self.orbit_ang) * 52
         self.y = self.owner.y + math.sin(self.orbit_ang) * 52
@@ -164,19 +164,25 @@ class DefenseDrone:
         if self.cooldown > 0:
             self.cooldown -= 1
             return
-        valid = [e for e in enemies if e.health > 0]
-        if not valid:
-            return
+        valid = [e for e in enemies if e.health > 0 and getattr(e, "downed_timer", 0) == 0]
+        if not valid: return
         nearest = min(valid, key=lambda e: wrapped_dist(self.x, self.y, e.x, e.y, arena_mode))
         if wrapped_dist(self.x, self.y, nearest.x, nearest.y, arena_mode) < 460:
             dx, dy = wrapped_delta(self.x, self.y, nearest.x, nearest.y, arena_mode)
-            self.aim_ang = math.degrees(math.atan2(-dy, dx)) % 360
-            rad = math.radians(self.aim_ang)
-            col = GOLD if self.pet_id == "striker" else (CYAN if self.pet_id == "wingman" else PURPLE)
-            dmg = 8.5 if self.pet_id == "striker" else 6.0
-            bullets.append({"x": self.x, "y": self.y, "vx": math.cos(rad) * 14.0, "vy": -math.sin(rad) * 14.0, "angle": self.aim_ang,
-                            "life": 42, "damage": dmg, "radius": 3.2, "side": self.owner.side, "color": col, "shape": "bolt", "crit": False, "bounce": 0, "owner": self.owner})
-            self.cooldown = 18 if self.pet_id == "striker" else 25
+            self.aim_ang = math.degrees(math.atan2(-dy, dx)) % 360; self.shot_cnt += 1
+            if self.pet_id == "striker":
+                for off in (-4.5, 4.5):
+                    rad = math.radians(self.aim_ang + off)
+                    bullets.append({"x": self.x, "y": self.y, "vx": math.cos(rad) * 14.5, "vy": -math.sin(rad) * 14.5, "angle": self.aim_ang + off,
+                                    "life": 42, "damage": 5.5, "radius": 3.2, "side": self.owner.side, "color": GOLD, "shape": "bolt", "crit": False, "bounce": 0, "owner": self.owner})
+                if missiles is not None and self.shot_cnt % 4 == 0:
+                    missiles.append(HomingMissile(self.x, self.y, self.aim_ang, self.owner.side, nearest, GOLD, self.owner, 11.0, True, getattr(self.owner, "proj_assets", None)))
+                self.cooldown = 18
+            else:
+                rad = math.radians(self.aim_ang); col = CYAN if self.pet_id == "wingman" else PURPLE
+                bullets.append({"x": self.x, "y": self.y, "vx": math.cos(rad) * 14.0, "vy": -math.sin(rad) * 14.0, "angle": self.aim_ang,
+                                "life": 42, "damage": 6.0, "radius": 3.2, "side": self.owner.side, "color": col, "shape": "bolt", "crit": False, "bounce": 0, "owner": self.owner})
+                self.cooldown = 25
             sfx.play("rapid", min_gap=0.07)
 
     def draw(self, surface, cam_x=0, cam_y=0):

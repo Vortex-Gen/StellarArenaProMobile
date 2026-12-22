@@ -233,8 +233,15 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                             if mode_sp == "free_crate" and ok: mark_free_crate_claimed(db)
                             if ok: crate_banner = (bt, bi, bc); status_msg, status_col = f"{bt}: {bi}", bc; sfx.play("achievement")
                             else: status_msg, status_col = bi, RED; sfx.play("error")
-                        if pl in ("free_spin", "free_crate"):
-                            ok = ad_mgr.show_rewarded(screen, canvas, viewport, clock, fonts, sfx, db, "LUCK ROYALE SPIN", on_reward=lambda m=pl: _finish_spin(m))
+                        if pl == "free_spin":
+                            def _on_free_spin_ad():
+                                nonlocal spin_vel, spin_cb
+                                db["last_free_spin_ts"] = time.time()
+                                spin_vel, spin_cb = 0.65, (lambda: _finish_spin("cyber_done"))
+                            ad_mgr.show_rewarded(screen, canvas, viewport, clock, fonts, sfx, db, "LUCK ROYALE SPIN", on_reward=_on_free_spin_ad)
+                            if getattr(ad_mgr, "last_status", "") == "QUIT": return QUIT_TOKEN
+                        elif pl == "free_crate":
+                            ad_mgr.show_rewarded(screen, canvas, viewport, clock, fonts, sfx, db, "FREE RECON CRATE", on_reward=lambda: _finish_spin("free_crate"))
                             if getattr(ad_mgr, "last_status", "") == "QUIT": return QUIT_TOKEN
                         elif pl == "cyber_spin":
                             if db.get("gems", 0) < 15: status_msg, status_col = "NEED 15 NOVA CORES", RED; sfx.play("error")

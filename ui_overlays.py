@@ -6,7 +6,7 @@ from lifecycle import QUIT_TOKEN
 from monetization import get_ad_manager
 from net_lan import LanSession
 from progression import get_ship_upgrades, get_rank_info, is_ship_unlocked
-from storage import load_settings
+from storage import load_settings, save_db
 from ui_kit import fit_surf, draw_aaa_btn, draw_rank_badge, draw_safe_header, UITapTracker, hit_tap
 
 
@@ -30,6 +30,37 @@ def _build_local_meta(db, p1_ship, arena_mode, lan_mode):
     }
 
 
+def _edit_callsign_modal(screen, canvas, viewport, clock, fonts, sfx, db):
+    nm, tracker = str(db.get("callsign") or "")[:10], UITapTracker()
+    snap = canvas.copy(); dim = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA); dim.fill((4, 6, 14, 210)); snap.blit(dim, (0, 0))
+    box = pygame.Rect(WIDTH // 2 - 420, HEIGHT // 2 - 245, 840, 490)
+    kbtns = [(pygame.Rect(box.centerx - (len(r) * 74) // 2 + ci * 74, box.y + 150 + ri * 60, 66, 50), ch)
+             for ri, r in enumerate(("1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM")) for ci, ch in enumerate(r)]
+    del_r, ok_r, cls_r = pygame.Rect(box.x + 60, box.bottom - 72, 160, 50), pygame.Rect(box.x + 310, box.bottom - 72, 220, 50), pygame.Rect(box.right - 210, box.bottom - 72, 150, 50)
+    while True:
+        canvas.blit(snap, (0, 0)); ppos = tracker.pressed_pos()
+        pygame.draw.rect(canvas, PANEL_BG, box, border_radius=16); pygame.draw.rect(canvas, CYAN, box, 2, border_radius=16)
+        t1 = fonts["h2"].render("PILOT CALLSIGN", True, GOLD); canvas.blit(t1, (box.centerx - t1.get_width() // 2, box.y + 18))
+        ib = pygame.Rect(box.x + 140, box.y + 68, box.width - 280, 54)
+        pygame.draw.rect(canvas, (10, 16, 30), ib, border_radius=10); pygame.draw.rect(canvas, GOLD, ib, 2, border_radius=10)
+        cs = fit_surf(nm or "TYPE NAME...", fonts["h2"], WHITE if nm else GRAY, ib.width - 24)
+        canvas.blit(cs, (ib.centerx - cs.get_width() // 2, ib.centery - cs.get_height() // 2))
+        for kr, ch in kbtns: draw_aaa_btn(canvas, kr, ch, fonts["ui_bold"], CYAN, pressed=bool(ppos and kr.collidepoint(*ppos)))
+        draw_aaa_btn(canvas, del_r, "DEL", fonts["small"], ORANGE); draw_aaa_btn(canvas, ok_r, "SAVE NAME", fonts["ui_bold"], GREEN); draw_aaa_btn(canvas, cls_r, "CANCEL", fonts["small"], RED)
+        viewport.present(screen, canvas)
+        q, b, tap = tracker.process(viewport, sfx)
+        if q: return QUIT_TOKEN
+        if b: return None
+        if tap:
+            if hit_tap(cls_r, tap): sfx.play("click"); return None
+            if hit_tap(del_r, tap): nm = nm[:-1]; sfx.play("click")
+            elif hit_tap(ok_r, tap) and nm.strip(): db["callsign"] = nm.strip()[:10]; save_db(db); sfx.play("win"); return db["callsign"]
+            else:
+                for kr, ch in kbtns:
+                    if hit_tap(kr, tap, slop=4) and len(nm) < 10: nm += ch; sfx.play("click"); break
+        clock.tick(60)
+
+
 def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, arena_mode, settings=None, bg_idx=None):
     fonts, use_bg = assets["fonts"], _resolve_bg_idx(settings, bg_idx)
     sess = LanSession()
@@ -37,7 +68,7 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
     ip_str, status, role, connecting, meta_sent = "192.168.43.1", "CREATE 4P SQUAD OR JOIN NEARBY ROOM", None, False, False
     lan_modes = [("COOP_WAVE", "4P CO-OP WAVES"), ("BOSS_RAID", "4P BOSS RAID"), ("TDM_2V2", "2V2 SQUAD BRAWL"), ("DUEL", "4P FFA / 1V1"), ("COOP_CAMP", "4P CAMPAIGN")]
     lm_idx, tracker = 0, UITapTracker()
-    host_r, join_r, mode_btn = pygame.Rect(52, 134, 510, 52), pygame.Rect(52, 260, 510, 48), pygame.Rect(610, 134, 616, 48)
+    host_r, join_r, mode_btn, name_btn = pygame.Rect(52, 134, 510, 52), pygame.Rect(52, 260, 510, 48), pygame.Rect(610, 134, 424, 48), pygame.Rect(1046, 134, 180, 48)
     launch_r = pygame.Rect(610, 624, 616, 56)
     keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "DEL"]
     key_rects = [pygame.Rect(52 + (i % 3) * 174, 322 + (i // 3) * 56, 162, 48) for i in range(len(keys))]
@@ -110,6 +141,7 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
         pygame.draw.rect(canvas, PANEL_BG, sq_box, border_radius=16)
         pygame.draw.rect(canvas, GOLD, sq_box, 2, border_radius=16)
         draw_aaa_btn(canvas, mode_btn, f"MODE: {lan_modes[lm_idx][1]} >" if role != "client" else f"MODE: {sess.lan_mode}", fonts["ui_bold"], GOLD, (24, 34, 62))
+        draw_aaa_btn(canvas, name_btn, f"ID: {str(db.get('callsign') or 'RENAME')[:8].upper()}", fonts["small"], CYAN)
         for sl in range(1, 5):
             sr = pygame.Rect(sq_box.x + 20, sq_box.y + 16 + (sl - 1) * 96, sq_box.width - 40, 84)
             smeta = sess.slots_meta.get(sl)
@@ -148,7 +180,14 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
                 sfx.play("click")
                 sess.close()
                 return None
-            if hit_tap(mode_btn, tap) and role != "client":
+            if hit_tap(name_btn, tap):
+                sfx.play("click")
+                if _edit_callsign_modal(screen, canvas, viewport, clock, fonts, sfx, db) == QUIT_TOKEN:
+                    sess.close(); return QUIT_TOKEN
+                hm = _build_local_meta(db, p1_ship, arena_mode, lan_modes[lm_idx][0])
+                if role == "host": sess.slots_meta[1] = hm; sess._broadcast_lobby()
+                elif role == "client" and sess.connected: sess.send_meta(hm)
+            elif hit_tap(mode_btn, tap) and role != "client":
                 lm_idx = (lm_idx + 1) % len(lan_modes)
                 if role == "host":
                     sess.lan_mode = lan_modes[lm_idx][0]

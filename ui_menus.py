@@ -78,7 +78,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         r_name, r_col, _, _ = get_rank_info(db.get("rank_rp", 0))
         pygame.draw.rect(canvas, (18, 28, 52), rank_r, border_radius=12); pygame.draw.rect(canvas, r_col, rank_r, 1, border_radius=12)
         draw_rank_badge(canvas, rank_r.centerx, rank_r.centery, r_name, r_col, 24, ui_icons=ui_icons)
-        canvas.blit(fit_surf(PILOTS_CONFIG.get(eq_p, {}).get("name", "PILOT"), fonts["ui_bold"], WHITE, 185), (104, 18))
+        canvas.blit(fit_surf(str(db.get("callsign") or PILOTS_CONFIG.get(eq_p, {}).get("name", "PILOT")).upper(), fonts["ui_bold"], WHITE, 185), (104, 18))
         canvas.blit(fit_surf(f"LV.{lvl} | {r_name} ({db.get('rank_rp', 0)} RP)", fonts["tiny"], r_col, 188), (104, 46))
         pygame.draw.rect(canvas, (6, 10, 20), (104, 67, 178, 8), border_radius=4)
         if xp_c > 0: pygame.draw.rect(canvas, CYAN, (104, 67, max(6, int(178 * min(1.0, xp_c / max(1, xp_req)))), 8), border_radius=4)
@@ -138,6 +138,9 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
 
         cur_m_id, cur_m_t, _, _ = modes[sel_mode_idx]
         draw_aaa_btn(canvas, play_r, f"DEPLOY: {cur_m_t} >", fonts["h2"], GOLD, (22, 62, 46), WHITE, pressed=bool(ppos and play_r.collidepoint(*ppos)), icon="play", shimmer_t=pulse)
+        if any(not is_ship_unlocked(db, k) and SHIP_CONFIG[k].get("unlock_currency") == "shards" and db.get("shards", 0) >= SHIP_CONFIG[k].get("unlock_cost", 99999) for k in SHIP_CONFIG):
+            ub = fit_surf("NEW SHIP UNLOCK READY IN HANGAR!", fonts["tiny"], GREEN, 380)
+            canvas.blit(ub, (play_r.centerx - ub.get_width() // 2, play_r.y - 20))
         draw_aaa_btn(canvas, diff_r, f"AI: {ai_diffs[diff_idx]}", fonts["small"], ORANGE, pressed=bool(ppos and diff_r.collidepoint(*ppos)))
         draw_aaa_btn(canvas, arena_r, f"MAP: {arenas[arena_idx].upper()}", fonts["small"], PURPLE, pressed=bool(ppos and arena_r.collidepoint(*ppos)))
         draw_aaa_btn(canvas, bg_r, f"BG: {bg_name[:12]}", fonts["small"], CYAN, pressed=bool(ppos and bg_r.collidepoint(*ppos)))

@@ -139,8 +139,13 @@ class LanSession:
             now = time.monotonic()
             if self.udp_sock and not self.match_started and now - self._last_bcast > 1.0:
                 self._last_bcast = now
-                try: self.udp_sock.sendto(json.dumps({"room": self._room_name, "cnt": 1 + len(self.clients), "max": MAX_LAN_PLAYERS}).encode("utf-8"), ("255.255.255.255", LAN_UDP_PORT))
-                except Exception: pass
+                pkt = json.dumps({"room": self._room_name, "cnt": 1 + len(self.clients), "max": MAX_LAN_PLAYERS}).encode("utf-8")
+                bcasts = ["255.255.255.255"]
+                if self.local_ip.count(".") == 3 and not self.local_ip.startswith("127."):
+                    bcasts.append(self.local_ip.rsplit(".", 1)[0] + ".255")
+                for b_ip in bcasts:
+                    try: self.udp_sock.sendto(pkt, (b_ip, LAN_UDP_PORT))
+                    except Exception: pass
             while self.server_sock and len(self.clients) < MAX_LAN_PLAYERS - 1:
                 try:
                     cs, _ = self.server_sock.accept(); _tune_tcp(cs); cs.setblocking(False)

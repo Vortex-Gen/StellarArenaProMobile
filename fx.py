@@ -215,9 +215,22 @@ class FXManager:
             for k in range(4):
                 a0 = self._pulse_t * 0.4 + k * (math.pi * 0.5)
                 pygame.draw.arc(surface, scol, rect, a0, a0 + 1.05, 3)
+        beam_im = self.vfx.get("beam")
         for x1, y1, x2, y2, col, w, _ in self.beams:
-            pygame.draw.line(surface, col, (int(x1 - cam_x), int(y1 - cam_y)), (int(x2 - cam_x), int(y2 - cam_y)), w)
-            pygame.draw.line(surface, WHITE, (int(x1 - cam_x), int(y1 - cam_y)), (int(x2 - cam_x), int(y2 - cam_y)), max(2, w // 3))
+            sx1, sy1, sx2, sy2 = int(x1 - cam_x), int(y1 - cam_y), int(x2 - cam_x), int(y2 - cam_y)
+            if beam_im:
+                dx, dy = sx2 - sx1, sy2 - sy1
+                lq = max(64, min(1240, ((int(math.hypot(dx, dy)) + 39) // 40) * 40))
+                bw = max(20, int(w * 2.8))
+                aq = int(round(math.degrees(math.atan2(-dy, dx)) / 3.0) * 3) % 360
+                bk = ("bm", lq, bw, aq)
+                bs = self._vfx_cache.get(bk)
+                if bs is None:
+                    if len(self._vfx_cache) > 96: self._vfx_cache.clear()
+                    bs = self._vfx_cache[bk] = pygame.transform.rotate(pygame.transform.smoothscale(beam_im, (lq, bw)), aq)
+                surface.blit(bs, bs.get_rect(center=((sx1 + sx2) // 2, (sy1 + sy2) // 2)).topleft, special_flags=pygame.BLEND_RGB_ADD)
+            pygame.draw.line(surface, col, (sx1, sy1), (sx2, sy2), w)
+            pygame.draw.line(surface, WHITE, (sx1, sy1), (sx2, sy2), max(2, w // 3))
         for pts, col, _ in self.lightnings: pygame.draw.lines(surface, col, False, [(int(px - cam_x), int(py - cam_y)) for px, py in pts], 3)
         for x, y, col, rad, life in self.muzzle_flashes:
             g = _get_glow(col, max(4, int(rad * (life / 3.5))))
