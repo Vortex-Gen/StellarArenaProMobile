@@ -38,7 +38,8 @@ class LanSession:
         self.start_payload = self.peer_meta = self.latest_match_over = None
         self.lan_mode, self.arena_mode, self.error = "COOP_WAVE", "walls", ""
         self.latest_input, self.latest_state, self.discovered_rooms = {}, {}, {}
-        self.peer_wants_rematch = self.peer_perk_ready = self.host_wave_go = False
+        self.peer_wants_rematch = self.peer_perk_ready = self.host_wave_go = self._host_rematch = False
+        self.rematch_slots = set()
         self._rx_buf, self._tx_buf, self._events = "", b"", []
         self._last_bcast = self._last_state_ts = 0.0
         self._room_name, self._connect_state, self._connect_sock, self._connect_err = "STELLAR SQUAD", "IDLE", None, ""
@@ -166,6 +167,9 @@ class LanSession:
                     try: cs.close()
                     except Exception: pass
                     for d in (self.clients, self._client_rx, self._client_tx, self.slots_meta, self.client_inputs): d.pop(slot, None)
+                    self.rematch_slots.discard(slot)
+                    if self._host_rematch and self.clients and all(s in self.rematch_slots for s in self.clients):
+                        self.peer_wants_rematch = True; self.send_json({"type": "rematch", "v": True, "all": True})
                     self._broadcast_lobby()
                     if self.match_started and not self.clients: self.connected = False
         elif self.conn_sock:
@@ -190,7 +194,11 @@ class LanSession:
         elif t == "in":
             self.client_inputs[slot] = msg.get("d", {})
             if slot == 2: self.latest_input = msg.get("d", {})
-        elif t == "rematch": self.peer_wants_rematch = bool(msg.get("v", True))
+        elif t == "rematch":
+            if msg.get("v", True): self.rematch_slots.add(slot)
+            else: self.rematch_slots.discard(slot)
+            if self._host_rematch and self.clients and all(s in self.rematch_slots for s in self.clients):
+                self.peer_wants_rematch = True; self.send_json({"type": "rematch", "v": True, "all": True})
 
     def _handle_client_msg(self, msg):
         t = msg.get("type")
@@ -204,7 +212,9 @@ class LanSession:
         elif t == "st": self.latest_state = msg.get("d", {})
         elif t == "ev": self._events.append(msg.get("d", {}))
         elif t == "over": self.latest_match_over = msg.get("d", {})
-        elif t == "rematch": self.peer_wants_rematch = bool(msg.get("v", True))
+        elif t == "rematch":
+            if msg.get("all"): self.peer_wants_rematch = True
+            elif not msg.get("v", True): self.peer_wants_rematch = False
 
     def send_meta(self, meta): self.send_json({"type": "meta", "d": meta})
     def send_start_match(self, lan_mode, arena_mode):
@@ -222,10 +232,16 @@ class LanSession:
         t0 = time.monotonic()
         while time.monotonic() - t0 < min(0.4, float(sec)):
             self.poll(); time.sleep(0.02)
-    def send_rematch(self, val=True): self.send_json({"type": "rematch", "v": bool(val)})
+    def send_rematch(self, val=True):
+        if self.role == "host":
+            self._host_rematch = bool(val)
+            if not val: self.send_json({"type": "rematch", "v": False, "all": False})
+            elif self.clients and all(s in self.rematch_slots for s in self.clients):
+                self.peer_wants_rematch = True; self.send_json({"type": "rematch", "v": True, "all": True})
+        else: self.send_json({"type": "rematch", "v": bool(val)})
     def reset_match_flags(self):
         self.latest_match_over, self.latest_state = None, {}
-        self.peer_wants_rematch = self.peer_perk_ready = self.host_wave_go = False; self._events.clear()
+        self.peer_wants_rematch = self.peer_perk_ready = self.host_wave_go = self._host_rematch = False; self.rematch_slots.clear(); self._events.clear()
 
     def close(self):
         release_multicast_lock()
@@ -235,4 +251,4 @@ class LanSession:
                 except Exception: pass
         self.server_sock = self.conn_sock = self.udp_sock = self._connect_sock = None
         for d in (self.clients, self._client_rx, self._client_tx, self.slots_meta, self.client_inputs): d.clear()
-        self._tx_buf, self.connected, self.match_started = b"", False, False
+        self._tx_buf, self.connected, self.match_started, self._host_rematch = b"", False, False, False; self.rematch_slots.clear()

@@ -259,7 +259,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                     if is_coop: won = (ov.get("winner") == "coop")
                     elif is_tdm: won = (ov.get("winner_side") == me_ship.side)
                     else: won = (ov.get("winner_slot") == my_slot or (ov.get("winner") == "p2" and my_slot == 2))
-                    return _finish_match(won), sector_idx
+                    return _finish_match(won), int(ov.get("next_sec", sector_idx))
                 if not lan_sess.connected: return "MENU", sector_idx
                 t_act["thrust"] = max(1.0 if keys[c1["thrust"]] else 0.0, t_act["thrust"]); t_act["turn"] = trn_val
                 for ka in ("brake", "fire", "ability", "missile"): t_act[ka] = bool(keys[c1[ka]]) or t_act[ka]
@@ -375,7 +375,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                 if eff_mode == "TEST_FLIGHT":
                     me_ship.health, me_ship.shield, me_ship.invuln_timer = me_ship.max_hp, me_ship.max_shield, 90; fx.add_text(me_ship.x, me_ship.y - 30, "SANDBOX REPAIR!", GREEN); continue
                 if is_lan_host:
-                    lan_sess.send_match_over({"winner": "lose" if is_coop else "p2"}); lan_sess.flush_tx_wait(0.4); return _finish_match(False), sector_idx
+                    lan_sess.send_match_over({"winner": "lose" if is_coop else "p2", "next_sec": 0}); lan_sess.flush_tx_wait(0.4); return _finish_match(False), sector_idx
                 if eff_mode in ("WAVE", "CAMPAIGN", "BOSS_RUSH") and not revive_used:
                     revive_used = True; touch_ctrl.reset()
                     rev_res = second_wind_revive_modal(screen, canvas, viewport, clock, assets, sfx, db)
@@ -411,7 +411,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                         if ev_res: ann_txt, ann_col, ann_timer = ev_res[0], ev_res[1], 130
                     continue
                 if is_lan_host:
-                    lan_sess.send_match_over({"winner": "coop" if is_coop else "p1"}); lan_sess.flush_tx_wait(0.4); nxt_s = (sector_idx + 1) if (eff_mode == "COOP_CAMP" and sector_idx < len(CAMPAIGN_SECTORS) - 1) else 0; return _finish_match(True), nxt_s
+                    nxt_s = (sector_idx + 1) if (eff_mode == "COOP_CAMP" and sector_idx < len(CAMPAIGN_SECTORS) - 1) else 0; lan_sess.send_match_over({"winner": "coop" if is_coop else "p1", "next_sec": nxt_s}); lan_sess.flush_tx_wait(0.4); return _finish_match(True), nxt_s
                 pending_end, end_delay_t, fx.slowmo_timer = True, 18, 54
 
         if accum >= step_dt: accum = 0.0

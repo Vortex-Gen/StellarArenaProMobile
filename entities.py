@@ -35,7 +35,7 @@ class Spaceship:
         self.chips, self.evo_lv = set(chips or ()), int(evo_lv)
         self.vfx_assets, self.proj_assets = vfx_assets or {}, proj_assets or {}
         self.x, self.y, self.vx, self.vy = float(x), float(y), 0.0, 0.0
-        self.angle = 0.0 if side == "left" else 180.0
+        self.angle = 0.0 if side in ("left", "p1", "p3") else 180.0
         self.image_key, self.name = image_key, cfg["name"]
         pack = ensure_ship_rot_cache(get_tinted_ship_pack(ship_assets, image_key, skin_id))
         self.high_img, self.flash_img, self.prev_img, self.hud_img, self.rot_hi, self.rot_fl = pack
@@ -51,7 +51,7 @@ class Spaceship:
         self.radius = int(cfg.get("radius", 26))
         sh_im = self.vfx_assets.get("shield")
         self._sh_surf = pygame.transform.smoothscale(sh_im, (self.radius * 2 + 20, self.radius * 2 + 20)) if sh_im else None
-        self.side, self.team_color = side, (CYAN if side == "left" else MAGENTA)
+        self.side, self.team_color = side, {"left": CYAN, "p1": CYAN, "p2": MAGENTA, "p3": GREEN, "p4": GOLD}.get(side, MAGENTA)
         base_cd = max(110, 235 - upg.get("cd", 0) * bon["cd"]) * p_bon.get("cd", 1.0)
         self.cooldown, self.ability_cd, self.ability_max_cd = 0, 0, int(base_cd)
         self.max_missiles = 4 + (2 if "double_msl" in self.chips else 0)
