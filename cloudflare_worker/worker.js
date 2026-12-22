@@ -9,6 +9,9 @@ export default {
     if (url.pathname === "/whoami") {
       return Response.json({ ip, ipv6_prefix: ipv6Prefix });
     }
+    if (url.pathname === "/version") {
+      return Response.json({ latest_version: "1.0.0", latest_code: 1, force: false, changelog: "Smooth 60FPS, 4P LAN Squad, Glow VFX & Test Flight!", download_url: "https://github.com/Vortex-Gen/StellarArenaProMobile/releases/latest/download/stellararena-release-signed.apk" });
+    }
 
     const HOME_WIFI_IPS = [];
     const HOME_WIFI_PREFIXES = [];

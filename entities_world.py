@@ -30,8 +30,8 @@ class PowerUp:
             return
         sx, sy = int(self.x - cam_x), int(self.y - cam_y)
         r = self.radius + int(math.sin(self.pulse) * 3)
-        pygame.draw.circle(surface, (14, 20, 38), (sx, sy), r)
-        pygame.draw.circle(surface, self.color, (sx, sy), r, 2)
+        pts = [(int(sx + math.cos(self.pulse * 0.3 + i * 0.785) * r), int(sy + math.sin(self.pulse * 0.3 + i * 0.785) * r)) for i in range(8)]
+        pygame.draw.polygon(surface, (14, 20, 38), pts); pygame.draw.polygon(surface, self.color, pts, 2)
         if self.icon_surf:
             surface.blit(self.icon_surf, self.icon_surf.get_rect(center=(sx, sy)).topleft)
         else:
@@ -339,8 +339,8 @@ class ArenaHazards:
                 pygame.draw.circle(surface, col, (wx, wy), 28 + int(math.sin(self.pulse * 1.5) * 3), 2)
         elif self.active_kind == "ion_nebula":
             nx, ny = int(self.pos1[0] - cam_x), int(self.pos1[1] - cam_y)
-            pygame.draw.circle(surface, (0, 120, 80), (nx, ny), 110, 2)
-            pygame.draw.circle(surface, (0, 255, 160), (nx, ny), 92 + int(math.sin(self.pulse) * 5), 1)
+            for k in range(4): pygame.draw.arc(surface, (0, 255, 160), (nx - 110, ny - 110, 220, 220), self.pulse + k * 1.57, self.pulse + k * 1.57 + 1.0, 2)
+            for k in range(3): pygame.draw.arc(surface, (0, 150, 100), (nx - 78, ny - 78, 156, 156), -self.pulse + k * 2.09, -self.pulse + k * 2.09 + 1.2, 2)
         elif self.active_kind == "solar_flare":
             fy = int(self.flare_y - cam_y)
             if self.timer > 65 and (self.timer // 5) % 2 == 0:

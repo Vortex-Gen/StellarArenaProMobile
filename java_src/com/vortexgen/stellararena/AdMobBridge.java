@@ -218,4 +218,23 @@ public class AdMobBridge {
         });
         return true;
     }
+    public static boolean installApk(final Activity activity, final String apkPath) {
+        if (!isActivityAlive(activity) || apkPath == null) return false;
+        try {
+            java.io.File f = new java.io.File(apkPath);
+            if (!f.exists()) return false;
+            if (android.os.Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) {
+                android.content.Intent perm = new android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + activity.getPackageName()));
+                perm.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                activity.startActivity(perm);
+                return false;
+            }
+            android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(activity, activity.getPackageName() + ".fileprovider", f);
+            android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_VIEW);
+            intent.setDataAndType(uri, "application/vnd.android.package-archive");
+            intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(intent);
+            return true;
+        } catch (Throwable t) { lastAdError = "upd:" + t.getMessage(); return false; }
+    }
 }

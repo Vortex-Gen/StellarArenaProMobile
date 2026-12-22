@@ -19,7 +19,7 @@ android.ndk = 28c
 android.accept_sdk_license = True
 android.enable_androidx = True
 android.add_src = java_src
-android.permissions = INTERNET,ACCESS_NETWORK_STATE,ACCESS_WIFI_STATE,CHANGE_WIFI_MULTICAST_STATE,VIBRATE,WAKE_LOCK
+android.permissions = INTERNET,ACCESS_NETWORK_STATE,ACCESS_WIFI_STATE,CHANGE_WIFI_MULTICAST_STATE,VIBRATE,WAKE_LOCK,REQUEST_INSTALL_PACKAGES
 android.gradle_dependencies = com.google.android.gms:play-services-ads:23.0.0
 android.meta_data = com.google.android.gms.ads.APPLICATION_ID=ca-app-pub-7293846721000268~9196581044
 android.archs = arm64-v8a, armeabi-v7a

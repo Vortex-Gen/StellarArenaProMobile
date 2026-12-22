@@ -20,8 +20,8 @@ def _boss_rots(hi_img, fl_img):
         return hit[2], hit[3]
     if len(_BOSS_ROT_CACHE) > 8:
         _BOSS_ROT_CACHE.clear()
-    r_hi = {d: pygame.transform.rotozoom(hi_img, d - 90, 0.96) for d in range(0, 360, ROT_STEP)}
-    r_fl = {d: pygame.transform.rotozoom(fl_img, d - 90, 0.96) for d in range(0, 360, ROT_STEP)}
+    r_hi = {d: pygame.transform.rotozoom(hi_img, d - 90, 0.66) for d in range(0, 360, ROT_STEP)}
+    r_fl = {d: pygame.transform.rotozoom(fl_img, d - 90, 0.66) for d in range(0, 360, ROT_STEP)}
     _BOSS_ROT_CACHE[key] = (hi_img, fl_img, r_hi, r_fl)
     return r_hi, r_fl
 
@@ -375,7 +375,7 @@ class Spaceship:
             for en in (enemies or ()):
                 if en.health > 0:
                     dx, dy = wrapped_delta(mx, my, en.x, en.y, arena_mode)
-                    if math.hypot(dx, dy) < 620 and abs((math.degrees(math.atan2(-dy, dx)) - self.angle + 180) % 360 - 180) < 12:
+                    if 0 < dx * math.cos(rad) - dy * math.sin(rad) < 620 and abs(dx * math.sin(rad) + dy * math.cos(rad)) < 26:
                         en.take_damage(10.5, fx, sfx, self, False)
             sfx.play("beam", min_gap=0.08)
             cd = 7
@@ -471,7 +471,8 @@ class Spaceship:
         for px, py in get_wrapped_positions(self.x, self.y, 46, arena_mode):
             sx, sy = px - cam_x, py - cam_y
             if self.overdrive_timer > 0 or self.evo_lv >= 3:
-                pygame.draw.circle(surface, GOLD, (int(sx), int(sy)), self.radius + 12, 2)
+                rr = self.radius + 12; rbox = (int(sx - rr), int(sy - rr), rr * 2, rr * 2); base_a = (pygame.time.get_ticks() * 0.004)
+                for k in range(3): pygame.draw.arc(surface, GOLD, rbox, base_a + k * 2.09, base_a + k * 2.09 + 1.15, 2)
             if self.thrusting:
                 for bo, so, sz, tcol in self.thrusters:
                     nx, ny = sx + math.cos(rad) * bo + math.cos(rad_p) * so, sy - math.sin(rad) * bo - math.sin(rad_p) * so
@@ -486,8 +487,8 @@ class Spaceship:
                 if self._sh_surf:
                     surface.blit(self._sh_surf, self._sh_surf.get_rect(center=(int(sx), int(sy))).topleft)
                 if self.reflect_timer > 0 or not self._sh_surf:
-                    pygame.draw.circle(surface, GREEN if self.reflect_timer > 0 else (GOLD if self.overdrive_timer > 0 else self.team_color),
-                                       (int(sx), int(sy)), self.radius + 8, 3 if self.reflect_timer > 0 else 2)
+                    sr = self.radius + 8; sc_c = GREEN if self.reflect_timer > 0 else (GOLD if self.overdrive_timer > 0 else self.team_color); ba = pygame.time.get_ticks() * 0.005
+                    for k in range(4): pygame.draw.arc(surface, sc_c, (int(sx - sr), int(sy - sr), sr * 2, sr * 2), ba + k * 1.57, ba + k * 1.57 + 0.95, 3 if self.reflect_timer > 0 else 2)
         if self.drone:
             self.drone.draw(surface, cam_x, cam_y)
 
@@ -504,7 +505,6 @@ class BossShip(Spaceship):
         self.turret_l_hp, self.turret_r_hp = 90.0 + wave_num * 10, 90.0 + wave_num * 10
         self.phase_timer, self.spiral_ang, self.boss_phase = 0, 0.0, 1
         self.boss_rot_hi, self.boss_rot_fl = _boss_rots(self.high_img, self.flash_img)
-        self._boss_sh = pygame.transform.smoothscale(self.vfx_assets["shield"], (132, 132)) if self.vfx_assets.get("shield") else None
         self._boss_sh = pygame.transform.smoothscale(self.vfx_assets["shield"], (132, 132)) if self.vfx_assets.get("shield") else None
 
     def take_damage(self, amount, fx, sfx, source_ship=None, grant_invuln=True, is_crit=False, show_text=True):
@@ -579,7 +579,8 @@ class BossShip(Spaceship):
             if self.shield > 0 and self._boss_sh:
                 surface.blit(self._boss_sh, self._boss_sh.get_rect(center=(sx, sy)).topleft)
             if self.boss_phase >= 2 or (self.shield > 0 and not self._boss_sh):
-                pygame.draw.circle(surface, GOLD if self.boss_phase == 3 else (ORANGE if self.boss_phase == 2 else RED), (sx, sy), 60, 3 if self.boss_phase >= 2 else 2)
+                bc = GOLD if self.boss_phase == 3 else (ORANGE if self.boss_phase == 2 else RED); ba = pygame.time.get_ticks() * 0.003
+                for k in range(4): pygame.draw.arc(surface, bc, (sx - 60, sy - 60, 120, 120), ba + k * 1.57, ba + k * 1.57 + 1.05, 3 if self.boss_phase >= 2 else 2)
             for off_x, thp in ((-42, self.turret_l_hp), (42, self.turret_r_hp)):
                 if thp > 0:
                     pygame.draw.circle(surface, ORANGE, (sx + off_x, sy), 7, 2)

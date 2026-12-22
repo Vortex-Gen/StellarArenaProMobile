@@ -15,7 +15,7 @@ OWNER_DEVICE_IDS = set()
 CHECK_INTERVAL_SEC = 30.0
 HTTP_TIMEOUT_SEC = 1.6
 PENDING_GRACE_SEC = 2.2
-NET_CACHE_SEC = 1.0
+NET_CACHE_SEC = 12.0
 
 
 def _tcp_probe(host="8.8.8.8", port=53, timeout=1.2):
