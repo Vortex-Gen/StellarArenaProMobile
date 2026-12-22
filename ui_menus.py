@@ -34,7 +34,8 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
     ai_diffs, arenas = ["EASY", "NORMAL", "HARD", "INSANE"], ["walls", "warp"]
     diff_idx, arena_idx = int(init_diff) % len(ai_diffs), int(init_arena) % len(arenas)
     bg_idx = (int(init_bg) % len(bgs)) if bgs else 0
-    pulse, spin_ang, spin_vel, tracker, rot_cache = 0.0, 0.0, 0.0, UITapTracker(), {}
+    pulse, spin_ang, spin_vel, tracker, rot_cache, exit_warn_t = 0.0, 0.0, 0.0, UITapTracker(), {}, 0
+    pygame.event.clear()
     ship_keys = [k for k in SHIP_CONFIG if k in ships] or list(ships.keys())
     demo_key = db.get("last_ship", ship_keys[0])
     if demo_key not in ships: demo_key = ship_keys[0]
@@ -138,12 +139,19 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         draw_aaa_btn(canvas, arena_r, f"MAP: {arenas[arena_idx].upper()}", fonts["small"], PURPLE, pressed=bool(ppos and arena_r.collidepoint(*ppos)))
         draw_aaa_btn(canvas, bg_r, f"BG: {bg_name[:12]}", fonts["small"], CYAN, pressed=bool(ppos and bg_r.collidepoint(*ppos)))
         if not is_android(): draw_aaa_btn(canvas, quit_r, "QUIT", fonts["ui_bold"], RED, pressed=bool(ppos and quit_r.collidepoint(*ppos)))
+        if exit_warn_t > 0:
+            exit_warn_t -= 1; ew = fit_surf("PRESS BACK AGAIN TO EXIT", fonts["ui_bold"], GOLD, 420)
+            ep = pygame.Rect(WIDTH // 2 - ew.get_width() // 2 - 24, HEIGHT - 122, ew.get_width() + 48, 42)
+            pygame.draw.rect(canvas, (14, 20, 38), ep, border_radius=10); pygame.draw.rect(canvas, GOLD, ep, 2, border_radius=10)
+            canvas.blit(ew, (ep.centerx - ew.get_width() // 2, ep.centery - ew.get_height() // 2))
         viewport.present(screen, canvas)
         quit_req, back_req, tap = tracker.process(viewport, sfx, [mode_sv])
         if tracker.down_pos and ship_zone.collidepoint(*tracker.down_pos) and abs(tracker.swipe_dx) > 0.2:
             spin_vel = max(-18.0, min(18.0, -tracker.swipe_dx * 0.55)); spin_ang = (spin_ang + spin_vel) % 360.0
         if quit_req: return QUIT_TOKEN, 0, 0, 0
-        if back_req: return "QUIT", diff_idx, arena_idx, bg_idx
+        if back_req:
+            if exit_warn_t > 0: return "QUIT", diff_idx, arena_idx, bg_idx
+            exit_warn_t = 120; sfx.play("click")
         if tap:
             if hit_tap(prof_r, tap):
                 sfx.play("click")

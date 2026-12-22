@@ -369,6 +369,8 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
 
             team_dead = all(a.health <= 0 or a.downed_timer > 0 for a in allies) if is_coop else (me_ship.health <= 0)
             if team_dead:
+                if eff_mode == "TEST_FLIGHT":
+                    me_ship.health, me_ship.shield, me_ship.invuln_timer = me_ship.max_hp, me_ship.max_shield, 90; fx.add_text(me_ship.x, me_ship.y - 30, "SANDBOX REPAIR!", GREEN); continue
                 if is_lan_host:
                     lan_sess.send_match_over({"winner": "lose" if is_coop else "p2"}); lan_sess.flush_tx_wait(0.4); return _finish_match(False), sector_idx
                 if eff_mode in ("WAVE", "CAMPAIGN", "BOSS_RUSH") and not revive_used:
