@@ -51,9 +51,12 @@ def draw_tactical_minimap(canvas, me_ship, allies, enemies, powerups, hazards):
     if hazards and getattr(hazards, "active_kind", None) in ("black_hole", "ion_nebula", "wormholes"):
         pygame.draw.circle(canvas, PURPLE, _pt(*hazards.pos1), 3)
     for pu in powerups:
-        pygame.draw.circle(canvas, YELLOW, _pt(pu.x, pu.y), 2)
+        px, py = (pu["x"], pu["y"]) if isinstance(pu, dict) else (pu.x, pu.y)
+        pygame.draw.circle(canvas, YELLOW, _pt(px, py), 2)
     for en in enemies:
-        if en and en.health > 0:
+        if isinstance(en, dict):
+            if en.get("hp", 0) > 0: pygame.draw.circle(canvas, GOLD if en.get("b") else RED, _pt(en["x"], en["y"]), 4 if en.get("b") else 3)
+        elif en and en.health > 0:
             is_b = en.__class__.__name__ == "BossShip"
             pygame.draw.circle(canvas, GOLD if is_b else RED, _pt(en.x, en.y), 4 if is_b else 3)
     for al in allies:

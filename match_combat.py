@@ -65,7 +65,7 @@ def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, f
                     if shp is p1_ref and allow_meta:
                         unlock_achievement(db, "reflect_master", fx.add_achievement_toast)
                     break
-                atk = b.get("owner") or (p1_ref if (b["side"] == "left" and p1_ref and p1_ref.side == "left") else p2_ref)
+                atk = b.get("owner") or (p1_ref if (p1_ref and b["side"] == p1_ref.side) else (p2_ref if (p2_ref and b["side"] == p2_ref.side) else None))
                 shp.take_damage(b["damage"], fx, sfx, source_ship=atk, grant_invuln=False, is_crit=b.get("crit", False))
                 fx.add_particles(b["x"], b["y"], b["color"], 5, (1, 4), 10)
                 fx.add_hitmarker(b["x"], b["y"], b.get("crit", False))

@@ -120,7 +120,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
     elif mode == "LAN" and (is_tdm or is_ffa):
         enemies = [s for s in players_map.values() if s.side != me_ship.side]
     else:
-        enemies = [] if is_lan_client else spawn_wave_enemies(ships_assets, 1, sector_idx if eff_mode in ("CAMPAIGN", "COOP_CAMP") else None, boss_raid=(eff_mode in ("BOSS_RAID", "BOSS_RUSH")))
+        enemies = [] if is_lan_client else spawn_wave_enemies(ships_assets, 1, sector_idx if eff_mode in ("CAMPAIGN", "COOP_CAMP") else None, boss_raid=(eff_mode in ("BOSS_RAID", "BOSS_RUSH")), vfx_assets=vfx_assets, proj_assets=proj_assets)
         if enemies: opp_ship = enemies[0]
 
     allies = [s for s in players_map.values() if s.side == me_ship.side] if (is_coop or is_tdm) else [me_ship]
@@ -402,7 +402,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                         if perk_draft_overlay(screen, canvas, viewport, clock, fonts, sfx, [me_ship]) == QUIT_TOKEN: return QUIT_TOKEN, sector_idx
                         touch_ctrl.reset()
                     bullets.clear(); missiles.clear(); powerups.clear(); hazards.reset()
-                    enemies = spawn_wave_enemies(ships_assets, wave_num, boss_raid=(eff_mode == "BOSS_RUSH")); opp_ship = enemies[0]
+                    enemies = spawn_wave_enemies(ships_assets, wave_num, boss_raid=(eff_mode == "BOSS_RUSH"), vfx_assets=vfx_assets, proj_assets=proj_assets); opp_ship = enemies[0]
                     has_b = any(isinstance(e, BossShip) for e in enemies); sfx.play_bgm("boss" if has_b else "battle")
                     if has_b: ann_txt, ann_col, ann_timer = (f"BOSS RUSH MK-{wave_num}! +4 CORES!" if eff_mode == "BOSS_RUSH" else f"WARNING: WAVE {wave_num} OVERLORD!"), RED, 150
                     else:
@@ -448,7 +448,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
         draw_threat_arrows(canvas, me_ship, missiles, arena_mode)
         draw_match_hud(canvas, fonts, me_ship, hud_opp, eff_mode, wave_num, score, combo, sec_title, bgs[bg_idx % len(bgs)][0] if bgs else "SPACE", kill_feed, clock.get_fps() if settings.get("show_fps") else 0)
         draw_deep_hud(canvas, fonts, me_ship, enemies, eff_mode)
-        if not is_lan_client: draw_tactical_minimap(canvas, me_ship, allies, enemies, powerups, hazards)
+        draw_tactical_minimap(canvas, me_ship, allies, lan_en if is_lan_client else enemies, lan_pu if is_lan_client else powerups, hazards)
         draw_announcer_banner(canvas, fonts, ann_txt, ann_col, ann_timer, ui_icons=ui_icons)
         draw_tutorial_banner(canvas, fonts, tut_timer)
         if mode != "LOCAL2P": touch_ctrl.draw(canvas, fonts, me_ship, edit_mode=False)

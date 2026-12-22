@@ -297,7 +297,7 @@ class ArenaHazards:
                 fx.trigger_shake(6)
             for s in ships:
                 if s.health > 0 and abs(s.y - self.flare_y) < 40:
-                    s.take_damage(0.45, fx, sfx, grant_invuln=False, show_text=(self.timer % 20 == 0))
+                    if self.timer % 20 == 0: s.take_damage(9.0, fx, sfx, grant_invuln=False)
                     if abs(s.vy) < 7.0:
                         s.vy += (1.0 if s.y >= self.flare_y else -1.0)
         elif self.active_kind == "mines":
@@ -308,7 +308,7 @@ class ArenaHazards:
                 for s in ships:
                     mdx, mdy = wrapped_delta(m[0], m[1], s.x, s.y, arena_mode)
                     md = math.hypot(mdx, mdy)
-                    if s.health > 0 and md < 60:
+                    if s.health > 0 and getattr(s, "downed_timer", 0) == 0 and md < 60:
                         s.take_damage(18.0, fx, sfx)
                         d = md or 1.0
                         s.vx += (mdx / d) * 8.0; s.vy += (mdy / d) * 8.0

@@ -64,6 +64,8 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
                 pm["slots"] = slots
                 pm["my_slot"] = sess.my_slot
                 return sess, "client", p2_fallback, sp.get("arena", arena_mode), pm
+        elif role == "client" and not connecting:
+            role, meta_sent, status = None, False, "HOST CLOSED THE ROOM"
 
         draw_screen_bg(canvas, assets, use_bg, dim_alpha=125)
         ppos = tracker.pressed_pos()

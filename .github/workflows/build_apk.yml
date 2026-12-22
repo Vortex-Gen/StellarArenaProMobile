@@ -131,6 +131,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           sed -i 's/^android\.release_artifact\s*=.*/android.release_artifact = aab/' buildozer.spec
+          sed -i 's/,REQUEST_INSTALL_PACKAGES//g' buildozer.spec
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
             printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > /tmp/release.keystore
             export P4A_RELEASE_KEYSTORE=/tmp/release.keystore P4A_RELEASE_KEYSTORE_PASSWD="$KEYSTORE_PASSWORD" P4A_RELEASE_KEYALIAS="$KEY_ALIAS" P4A_RELEASE_KEYALIAS_PASSWD="$KEY_PASSWORD"
@@ -152,6 +153,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           sed -i 's/^android\.release_artifact\s*=.*/android.release_artifact = apk/' buildozer.spec
+          sed -i 's/WAKE_LOCK$/WAKE_LOCK,REQUEST_INSTALL_PACKAGES/' buildozer.spec
           export P4A_RELEASE_KEYSTORE=/tmp/release.keystore P4A_RELEASE_KEYSTORE_PASSWD="$KEYSTORE_PASSWORD" P4A_RELEASE_KEYALIAS="$KEY_ALIAS" P4A_RELEASE_KEYALIAS_PASSWD="$KEY_PASSWORD"
           yes | buildozer -v android release
           REL_APK=$(find bin -maxdepth 1 -type f -name "*.apk" ! -name "*debug*" ! -name "*unsigned*" | head -n1)
