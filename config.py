@@ -171,3 +171,16 @@ MANUAL_SECTIONS = [
         "RANKED: Climb Bronze -> Conqueror across 10 Campaign Sectors.",
     ]),
 ]
+
+SQUAD_BONDS = {
+    ("pilot_nova", "wingman"): {"name": "SOLAR SYNC", "desc": "+15% Shield & +15% Ult Charge", "sh": 1.15, "od": 1.15},
+    ("pilot_titan", "medic"): {"name": "IRON AEGIS", "desc": "+20% Max HP & +25% Shield Regen", "hp": 1.20, "regen": 1.25},
+    ("pilot_viper", "striker"): {"name": "APEX PREDATOR", "desc": "+12% Crit & +10% Speed", "crit": 0.12, "speed": 1.10},
+    ("pilot_kael", "striker"): {"name": "PHANTOM STRIKE", "desc": "-15% Skill CD & +10% Crit", "cd": 0.85, "crit": 0.10},
+}
+DAILY_MODIFIERS = [
+    {"id": "glass", "name": "GLASS CANNON", "desc": "2.5X DMG | 55% HP | 2X SHARDS", "dmg": 2.5, "hp": 0.55, "sh_mult": 2},
+    {"id": "hyper", "name": "HYPER OVERDRIVE", "desc": "2X ULT CHARGE | -40% SKILL CD", "od": 2.0, "cd": 0.60, "sh_mult": 2},
+    {"id": "salvo", "name": "MISSILE MAYHEM", "desc": "+4 MAX MISSILES | FAST REFILL", "msl": 4, "sh_mult": 2},
+    {"id": "gauntlet", "name": "OVERLORD GAUNTLET", "desc": "BOSS + ESCORTS | +5 CORES WIN", "boss": True, "sh_mult": 2},
+]

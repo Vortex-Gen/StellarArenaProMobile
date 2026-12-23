@@ -43,7 +43,7 @@ def load_db():
         "unlocked_trails": ["default"], "equipped_trail": "default",
         "unlocked_pilots": ["pilot_nova"], "equipped_pilot": "pilot_nova",
         "unlocked_pets": ["none", "wingman"], "equipped_pet": "wingman",
-        "unlocked_chips": [], "equipped_chips": [],
+        "unlocked_chips": [], "equipped_chips": [], "presets": [{}, {}, {}],
         "unlocked_kill_fx": ["default"], "equipped_kill_fx": "default",
         "campaign_stars": {}, "campaign_unlocked": 0,
         "daily_missions": {"date": "", "tasks": []}, "achievements": [],

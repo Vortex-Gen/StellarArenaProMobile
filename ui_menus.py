@@ -45,6 +45,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         ("ARCADE", "QUICK DUEL", "1v1 AI Tactical Fight", CYAN),
         ("WAVE", "WAVE SURVIVAL", "Waves, Perks & Bosses", MAGENTA),
         ("BOSS_RUSH", "BOSS RUSH", "3 Mega Bosses + Cores", RED),
+        ("DAILY", "DAILY CHALLENGE", "60s Modifier + Cores", PURPLE),
         ("CAMPAIGN", "CAMPAIGN", "10 Sectors & 30 Stars", ORANGE),
         ("LAN", "4P WI-FI / LAN", "4-Player Co-op, Raid & PvP", GREEN),
         ("LOCAL2P", "2P LOCAL", "Same-Device Duel", YELLOW),
@@ -122,7 +123,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         scfg = SHIP_CONFIG.get(demo_key, {})
         evo_lv, _, _ = get_ship_evo_level(db, demo_key)
         draw_glass_panel(canvas, info_pill, scfg.get("color", CYAN), 102)
-        nm_s = fit_surf(f"{scfg.get('name', '').upper()}" + (f" [EVO LV.{evo_lv}]" if evo_lv > 0 else ""), fonts["h2"], GOLD if evo_lv >= 3 else scfg.get("color", CYAN), 408)
+        nm_s = fit_surf(("* " if evo_lv >= 3 else "") + f"{scfg.get('name', '').upper()}" + (f" [EVO LV.{evo_lv}]" if evo_lv > 0 else ""), fonts["h2"], GOLD if evo_lv >= 3 else scfg.get("color", CYAN), 408)
         ab_s = fit_surf(f"SKILL: {scfg.get('ability', '')}  |  < SWIPE TO SPIN 360 >", fonts["tiny"], WHITE, 412)
         canvas.blit(nm_s, (cx - nm_s.get_width() // 2, info_pill.y + 10)); canvas.blit(ab_s, (cx - ab_s.get_width() // 2, info_pill.y + 44))
 

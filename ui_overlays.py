@@ -316,9 +316,9 @@ def round_or_match_overlay(screen, canvas, viewport, clock, assets, sfx, db, tit
         t2 = fit_surf(subtitle, fonts["hud"], GOLD if is_final_sector and campaign_won else CYAN, box.width - 48)
         canvas.blit(t1, (box.centerx - t1.get_width() // 2, box.y + 20))
         canvas.blit(t2, (box.centerx - t2.get_width() // 2, box.y + 70))
-        for i, ln in enumerate(lines[:4]):
+        for i, ln in enumerate(lines[:5]):
             ls = fit_surf(ln, fonts["small"], WHITE, box.width - 48)
-            canvas.blit(ls, (box.centerx - ls.get_width() // 2, box.y + 112 + i * 28))
+            canvas.blit(ls, (box.centerx - ls.get_width() // 2, box.y + 106 + i * 25))
         if rp_info:
             delta, new_rp, promoted = rp_info
             rn, rc, _, _ = get_rank_info(new_rp)

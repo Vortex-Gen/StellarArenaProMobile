@@ -82,12 +82,13 @@ def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, f
                     emit_lan_fx(lan_sess, {"t": "hit", "x": round(b["x"], 1), "y": round(b["y"], 1), "c": list(b["color"])})
                     emit_lan_fx(lan_sess, {"t": "sfx", "k": "hitmarker"})
                 if shp is p1_ref:
+                    fx.trigger_edge_flash(CYAN if shp.shield > 0 else RED, 7)
                     trigger_haptic(haptics_on, 14)
                 hit_done = True
                 break
             elif (shp is p1_ref or (p2_ref and shp is p2_ref and shp.side == "left")) and not b.get("grazed") and dist_s < (shp.radius + b["radius"] + 26.0):
                 b["grazed"] = True
-                shp.charge_overdrive(6.5, fx, sfx)
+                shp.graze_count = getattr(shp, "graze_count", 0) + 1; shp.charge_overdrive(6.5, fx, sfx)
                 shp.shield = min(shp.max_shield, shp.shield + 1.5)
                 fx.add_particles(b["x"], b["y"], CYAN, 3, (1, 3), 8)
                 fx.add_text(shp.x, shp.y - 34, "GRAZE +ULT", CYAN)

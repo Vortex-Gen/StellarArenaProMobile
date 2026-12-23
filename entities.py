@@ -4,7 +4,7 @@ from collections import deque
 import pygame
 from config import (
     ARENA_W, ARENA_H, ROT_STEP, SHIP_CONFIG, UPGRADE_CONFIG, TRAILS_CONFIG,
-    PILOTS_CONFIG, BOSS_ASSET_KEY, BOSS_KEYS, WHITE, CYAN, MAGENTA, GREEN, YELLOW, GOLD, ORANGE, RED, PURPLE,
+    PILOTS_CONFIG, SQUAD_BONDS, BOSS_ASSET_KEY, BOSS_KEYS, WHITE, CYAN, MAGENTA, GREEN, YELLOW, GOLD, ORANGE, RED, PURPLE,
 )
 from assets_loader import get_tinted_ship_pack, ensure_ship_rot_cache
 from fx import wrapped_delta, wrapped_dist, get_wrapped_positions
@@ -40,10 +40,17 @@ class Spaceship:
         pack = ensure_ship_rot_cache(get_tinted_ship_pack(ship_assets, image_key, skin_id))
         self.high_img, self.flash_img, self.prev_img, self.hud_img, self.rot_hi, self.rot_fl = pack
         self.trail_id, self.pilot_bonus = trail_id, p_bon
-        self.max_hp = float(cfg["max_hp"] + upg.get("hp", 0) * bon["hp"]) * p_bon.get("hp", 1.0)
-        self.max_shield = float(cfg["max_shield"] + upg.get("shield", 0) * bon["shield"])
+        bond = SQUAD_BONDS.get((pilot_id, pet_id), {})
+        self.squad_bond = bond.get("name")
+        self.pilot_bonus = dict(p_bon)
+        for bk, bv in (("crit", 0.0), ("od_mult", 1.0), ("shield_regen", 1.0)):
+            if bk == "crit" and "crit" in bond: self.pilot_bonus["crit"] = self.pilot_bonus.get("crit", 0.0) + bond["crit"]
+        if "od" in bond: self.pilot_bonus["od_mult"] = self.pilot_bonus.get("od_mult", 1.0) * bond["od"]
+        if "regen" in bond: self.pilot_bonus["shield_regen"] = self.pilot_bonus.get("shield_regen", 1.0) * bond["regen"]
+        self.max_hp = float(cfg["max_hp"] + upg.get("hp", 0) * bon["hp"]) * p_bon.get("hp", 1.0) * bond.get("hp", 1.0)
+        self.max_shield = float(cfg["max_shield"] + upg.get("shield", 0) * bon["shield"]) * bond.get("sh", 1.0)
         self.health, self.shield = self.max_hp, self.max_shield
-        self.speed = (cfg["speed"] + upg.get("speed", 0) * bon["speed"]) * p_bon.get("speed", 1.0)
+        self.speed = (cfg["speed"] + upg.get("speed", 0) * bon["speed"]) * p_bon.get("speed", 1.0) * bond.get("speed", 1.0)
         self.weapon_mode, self.ability_name, self.ult_type = cfg["weapon"], cfg["ability"], cfg.get("ult", "meteor_rain")
         self.accent_color, self.bullet_color = cfg["color"], cfg.get("bullet_color", cfg["color"])
         self.muzzles = cfg.get("muzzles", [(28, -6, 1.0), (28, 6, 1.0)])
@@ -52,7 +59,7 @@ class Spaceship:
         sh_im = self.vfx_assets.get("shield")
         self._sh_surf = pygame.transform.smoothscale(sh_im, (self.radius * 2 + 20, self.radius * 2 + 20)) if sh_im else None
         self.side, self.team_color = side, {"left": CYAN, "p1": CYAN, "p2": MAGENTA, "p3": GREEN, "p4": GOLD}.get(side, MAGENTA)
-        base_cd = max(110, 235 - upg.get("cd", 0) * bon["cd"]) * p_bon.get("cd", 1.0)
+        base_cd = max(110, 235 - upg.get("cd", 0) * bon["cd"]) * p_bon.get("cd", 1.0) * bond.get("cd", 1.0)
         self.cooldown, self.ability_cd, self.ability_max_cd = 0, 0, int(base_cd)
         self.max_missiles = 4 + (2 if "double_msl" in self.chips else 0)
         self.missiles = 2 + (2 if "double_msl" in self.chips else 0)
@@ -64,7 +71,7 @@ class Spaceship:
         self.invuln_timer = self.hit_flash = self.jam_timer = self.reflect_timer = self.chrono_timer = self.magnet_timer = 0
         self.downed_timer = self.revive_prog = 0
         self._phoenix_used = self._cloak_used = False
-        self.thrusting, self.damage_dealt = False, 0
+        self.thrusting, self.damage_dealt, self.dash_cd, self.graze_count, self.crit_count, self.dmg_mult = False, 0, 0, 0, 0, 1.0
         self.trail = deque(maxlen=10)
 
     def _hardpoint_pos(self, fwd, side_off):
@@ -131,6 +138,7 @@ class Spaceship:
             if sip > 0:
                 source_ship.shield = min(source_ship.max_shield, source_ship.shield + 3.0 * sip)
         if is_crit:
+            if source_ship is not None: source_ship.crit_count = getattr(source_ship, "crit_count", 0) + 1
             fx.add_crit_text(self.x, self.y, amount); sfx.play("crit", min_gap=0.07)
         elif show_text and amount >= 0.5:
             fx.add_text(self.x, self.y - 16, f"-{int(round(amount))}", RED if not had_sh else CYAN)
@@ -272,6 +280,14 @@ class Spaceship:
         fx.add_muzzle(mx, my, ORANGE, 10)
         sfx.play("missile")
 
+    def activate_dash(self, fx, sfx, move_ang=None):
+        if self.dash_cd > 0 or self.downed_timer > 0 or self.health <= 0: return False
+        self.dash_cd = 105; ang = self.angle if move_ang is None else move_ang; rad = math.radians(ang)
+        self.vx = math.cos(rad) * 14.5; self.vy = -math.sin(rad) * 14.5; self.invuln_timer = max(self.invuln_timer, 18)
+        rot = self.rot_hi[int(round(self.angle / float(ROT_STEP)) * ROT_STEP) % 360]
+        for st in range(3): fx.add_afterimage(rot, self.x - math.cos(rad) * st * 14, self.y + math.sin(rad) * st * 14, CYAN)
+        fx.add_shockwave(self.x, self.y, CYAN, 75); fx.add_text(self.x, self.y - 24, "EVADE!", CYAN); sfx.play("warp"); return True
+
     def grant_drone(self):
         if self.drone is None:
             self.drone_timer = 720; self.drone = DefenseDrone(self)
@@ -322,7 +338,7 @@ class Spaceship:
             elif self.y > ARENA_H - self.radius: self.y, self.vy = ARENA_H - self.radius, -abs(self.vy) * 0.75
         self.trail.append(self._hardpoint_pos(self.thrusters[0][0] + 4, 0))
         for attr in ("cooldown", "ability_cd", "missile_cd", "overdrive_timer", "invuln_timer",
-                     "hit_flash", "jam_timer", "reflect_timer", "chrono_timer", "magnet_timer"):
+                     "hit_flash", "jam_timer", "reflect_timer", "chrono_timer", "magnet_timer", "dash_cd"):
             v = getattr(self, attr)
             if v > 0:
                 setattr(self, attr, v - 1)
@@ -347,7 +363,7 @@ class Spaceship:
         rad = math.radians(angle_deg)
         crit_p = 0.22 * self.perks.get("crit_core", 0) + self.pilot_bonus.get("crit", 0.0)
         is_crit = crit_p > 0 and random.random() < min(0.7, crit_p)
-        final_d = dmg * (1.25 if self.overdrive_timer > 0 else 1.0) * (1.10 if self.evo_lv >= 3 else 1.0) * (2.0 if is_crit else 1.0)
+        final_d = dmg * getattr(self, "dmg_mult", 1.0) * (1.25 if self.overdrive_timer > 0 else 1.0) * (1.10 if self.evo_lv >= 3 else 1.0) * (2.0 if is_crit else 1.0)
         b_col = GOLD if (is_crit or self.overdrive_timer > 0) else (custom_col or (self.bullet_color if self.side == "left" else self.team_color))
         bullets.append({"x": bx, "y": by, "vx": self.vx * 0.28 + math.cos(rad) * 15.0 * speed_mult,
                         "vy": self.vy * 0.28 - math.sin(rad) * 15.0 * speed_mult, "angle": angle_deg,
@@ -513,7 +529,7 @@ class BossShip(Spaceship):
         self.max_hp, self.max_shield = float(320 + wave_num * 55), float(130 + wave_num * 24)
         self.health, self.shield, self.radius, self.team_color = self.max_hp, self.max_shield, 54, RED
         self.turret_l_hp, self.turret_r_hp = 90.0 + wave_num * 10, 90.0 + wave_num * 10
-        self.phase_timer, self.spiral_ang, self.boss_phase = 0, 0.0, 1
+        self.phase_timer, self.spiral_ang, self.boss_phase, self.stagger_timer = 0, 0.0, 1, 0
         self.boss_rot_hi, self.boss_rot_fl = _boss_rots(self.high_img, self.flash_img)
         self._boss_sh = pygame.transform.smoothscale(self.vfx_assets["shield"], (132, 132)) if self.vfx_assets.get("shield") else None
 
@@ -530,9 +546,15 @@ class BossShip(Spaceship):
                 fx.add_explosion_sprite(self.x + 42, self.y, 120)
                 fx.add_text(self.x + 42, self.y - 25, "RIGHT TURRET BROKEN!", GOLD)
                 sfx.play("explosion")
-        return super().take_damage(amount, fx, sfx, source_ship, grant_invuln, is_crit, show_text)
+        had_sh = self.shield > 0
+        if self.stagger_timer > 0: amount *= 2.0; is_crit = True
+        res = super().take_damage(amount, fx, sfx, source_ship, grant_invuln, is_crit, show_text)
+        if had_sh and self.shield <= 0 and self.health > 0 and self.stagger_timer <= 0:
+            self.stagger_timer = 150; fx.add_shockwave(self.x, self.y, GOLD, 190); fx.add_text(self.x, self.y - 54, "STAGGERED! 2X DMG!", GOLD); sfx.play("shield_break")
+        return res
 
     def update_boss(self, players, bullets, fx, sfx):
+        if self.stagger_timer > 0: self.stagger_timer -= 1; return
         hp_pct = self.health / max(1.0, self.max_hp)
         if hp_pct <= 0.30 and self.boss_phase < 3:
             self.boss_phase = 3
@@ -591,6 +613,7 @@ class BossShip(Spaceship):
             surface.blit(rot, rot.get_rect(center=(sx, sy)).topleft)
             if self.shield > 0 and self._boss_sh:
                 surface.blit(self._boss_sh, self._boss_sh.get_rect(center=(sx, sy)).topleft)
+            if self.stagger_timer > 0: pygame.draw.circle(surface, GOLD, (sx, sy), 66, 4)
             if self.boss_phase >= 2 or (self.shield > 0 and not self._boss_sh):
                 bc = GOLD if self.boss_phase == 3 else (ORANGE if self.boss_phase == 2 else RED); ba = pygame.time.get_ticks() * 0.003
                 for k in range(4): pygame.draw.arc(surface, bc, (sx - 60, sy - 60, 120, 120), ba + k * 1.57, ba + k * 1.57 + 1.05, 3 if self.boss_phase >= 2 else 2)

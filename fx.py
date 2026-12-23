@@ -67,12 +67,15 @@ class FXManager:
         self.particles, self.shockwaves, self.texts, self.afterimages = [], [], [], []
         self.muzzle_flashes, self.toasts, self.lightnings, self.beams, self.hitmarkers, self.orbs = [], [], [], [], [], []
         self.shake, self.hitstop, self.slowmo_timer, self.quality, self._pulse_t, self._lan_hook = 0.0, 0, 0, "HIGH", 0.0, None
+        self.edge_col, self.edge_t = RED, 0
 
     def set_vfx_assets(self, vfx_assets): self.vfx = vfx_assets or {}; self._vfx_cache.clear()
     def clear(self):
         for lst in (self.particles, self.shockwaves, self.texts, self.afterimages, self.muzzle_flashes,
                     self.lightnings, self.beams, self.hitmarkers, self.orbs, self.sprite_fx): lst.clear()
         self.shake = 0.0; self.hitstop = self.slowmo_timer = 0
+    def trigger_edge_flash(self, color=RED, frames=7):
+        self.edge_col, self.edge_t = color, max(self.edge_t, int(frames))
     def trigger_shake(self, amount, hitstop_frames=0):
         self.shake = min(18.0, max(self.shake, amount))
         if hitstop_frames > self.hitstop: self.hitstop = hitstop_frames
@@ -168,6 +171,7 @@ class FXManager:
         self._pulse_t += 0.14
         if self.shake > 0: self.shake = max(0.0, self.shake - 0.85)
         if self.slowmo_timer > 0: self.slowmo_timer -= 1
+        if self.edge_t > 0: self.edge_t -= 1
         for attr in ("muzzle_flashes", "afterimages", "lightnings", "beams", "hitmarkers"):
             setattr(self, attr, [it for it in getattr(self, attr) if (it.__setitem__(-1, it[-1] - 1) is None and it[-1] > 0)])
         self.shockwaves = [sw for sw in self.shockwaves if (sw.__setitem__(2, sw[2] + 7.5) is None and sw[2] < sw[3])]
@@ -250,6 +254,8 @@ class FXManager:
         for x, y, _, ts, _ in self.texts: surface.blit(ts, (int(x - cam_x - ts.get_width() // 2), int(y - cam_y)))
 
     def draw_low_hp_edge(self, surface, hp_ratio):
+        if self.edge_t > 0:
+            for r in ((0, 0, WIDTH, 6), (0, HEIGHT - 6, WIDTH, 6), (0, 0, 6, HEIGHT), (WIDTH - 6, 0, 6, HEIGHT)): pygame.draw.rect(surface, self.edge_col, r)
         if 0 < hp_ratio < 0.25:
             p = 0.5 + 0.5 * math.sin(self._pulse_t * 1.6); c = (int(160 + 90 * p), 20, 48)
             for r in ((0, 0, WIDTH, 4), (0, HEIGHT - 4, WIDTH, 4), (0, 0, 4, HEIGHT), (WIDTH - 4, 0, 4, HEIGHT)): pygame.draw.rect(surface, c, r)

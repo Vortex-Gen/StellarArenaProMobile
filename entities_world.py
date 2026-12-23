@@ -365,3 +365,41 @@ class ArenaHazards:
                     surface.blit(mn_im, mn_im.get_rect(center=(sx, sy)).topleft)
                 col = GRAY if arm > 0 else (RED if int(self.pulse * 4) % 2 == 0 else ORANGE)
                 pygame.draw.circle(surface, col, (sx, sy), 15, 2)
+
+
+class CaptureBeacon:
+    def __init__(self, x=None, y=None):
+        self.x = float(random.randint(360, ARENA_W - 360) if x is None else x)
+        self.y = float(random.randint(180, ARENA_H - 150) if y is None else y)
+        self.radius, self.prog, self.owner_side, self.life, self.fire_t = 54, 0.0, None, 900, 0
+
+    def update(self, allies, enemies, bullets, fx, sfx, arena_mode):
+        self.life -= 1
+        if self.life <= 0: return False
+        if self.owner_side is None:
+            near = any(a.health > 0 and getattr(a, "downed_timer", 0) == 0 and wrapped_dist(self.x, self.y, a.x, a.y, arena_mode) < self.radius for a in allies)
+            if near:
+                self.prog += 1.5
+                if self.prog >= 100.0:
+                    self.owner_side, self.life = allies[0].side, 480
+                    for a in allies:
+                        if a.health > 0: a.health = min(a.max_hp, a.health + 18); a.shield = min(a.max_shield, a.shield + 28)
+                    fx.add_shockwave(self.x, self.y, GREEN, 130); fx.add_text(self.x, self.y - 36, "BEACON CAPTURED! +TURRET", GREEN); sfx.play("upgrade")
+            else: self.prog = max(0.0, self.prog - 0.5)
+        else:
+            self.fire_t += 1
+            if self.fire_t % 22 == 0 and enemies:
+                tgt = min((e for e in enemies if e.health > 0), key=lambda e: wrapped_dist(self.x, self.y, e.x, e.y, arena_mode), default=None)
+                if tgt:
+                    dx, dy = wrapped_delta(self.x, self.y, tgt.x, tgt.y, arena_mode); ang = math.degrees(math.atan2(-dy, dx)) % 360; rad = math.radians(ang)
+                    bullets.append({"x": self.x, "y": self.y, "vx": math.cos(rad) * 14.0, "vy": -math.sin(rad) * 14.0, "angle": ang, "life": 45, "damage": 11.0, "radius": 4.0, "side": self.owner_side, "color": GREEN, "shape": "bolt", "crit": False, "bounce": 0, "owner": None})
+                    sfx.play("rapid", min_gap=0.06)
+        return True
+
+    def draw(self, surface, cam_x=0, cam_y=0):
+        sx, sy = int(self.x - cam_x), int(self.y - cam_y)
+        col = GREEN if self.owner_side else CYAN
+        pygame.draw.circle(surface, col, (sx, sy), self.radius, 2)
+        pygame.draw.circle(surface, col, (sx, sy), 12)
+        if not self.owner_side and self.prog > 0:
+            pygame.draw.arc(surface, GOLD, (sx - self.radius, sy - self.radius, self.radius * 2, self.radius * 2), math.pi / 2, math.pi / 2 + (self.prog / 100.0) * math.pi * 2, 4)

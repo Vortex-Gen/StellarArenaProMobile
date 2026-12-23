@@ -2,11 +2,11 @@ import pygame
 from assets_loader import draw_screen_bg
 from config import (
     WIDTH, HEIGHT, PANEL_BG, CYAN, YELLOW, GREEN, MAGENTA, RED, WHITE, GRAY, GOLD,
-    PILOTS_CONFIG, PETS_CONFIG, CHIPS_CONFIG,
+    PILOTS_CONFIG, PETS_CONFIG, CHIPS_CONFIG, SQUAD_BONDS,
 )
 from lifecycle import QUIT_TOKEN
 from progression import unlock_or_equip_pilot, unlock_or_equip_pet, unlock_or_toggle_chip
-from storage import load_settings
+from storage import load_settings, save_db
 from ui_kit import fit_surf, wrap_text, draw_aaa_btn, draw_safe_header, ScrollView, UITapTracker, hit_tap
 
 
@@ -18,6 +18,9 @@ def loadout_armory_screen(screen, canvas, viewport, clock, assets, db, sfx, sett
     active_tab, status_msg, status_col = "PILOTS", "", CYAN
     tracker = UITapTracker()
     tab_rects = [pygame.Rect(44 + i * 400, 96, 388, 48) for i in range(3)]
+    save_mode = False
+    pre_rects = [pygame.Rect(44 + i * 140, HEIGHT - 50, 130, 38) for i in range(3)]
+    save_tog_r = pygame.Rect(468, HEIGHT - 50, 150, 38)
     sv = ScrollView(pygame.Rect(44, 156, WIDTH - 88, HEIGHT - 208))
 
     while True:
@@ -125,12 +128,34 @@ def loadout_armory_screen(screen, canvas, viewport, clock, assets, db, sfx, sett
             pygame.draw.rect(canvas, status_col, pill, width=2, border_radius=10)
             canvas.blit(sm, (pill.centerx - sm.get_width() // 2, pill.centery - sm.get_height() // 2))
 
+        bond = SQUAD_BONDS.get((db.get("equipped_pilot", "pilot_nova"), db.get("equipped_pet", "wingman")))
+        if bond:
+            bt = fit_surf(f"BOND ACTIVE: {bond['name']} ({bond['desc']})", fonts["tiny"], GOLD, 580)
+            canvas.blit(bt, (WIDTH - 44 - bt.get_width(), HEIGHT - 42))
+        presets = db.setdefault("presets", [{}, {}, {}])
+        for pi, pr in enumerate(pre_rects):
+            has_p = bool(pi < len(presets) and presets[pi])
+            draw_aaa_btn(canvas, pr, f"{'SAVE' if save_mode else 'LOAD'} P{pi+1}", fonts["tiny"], GOLD if save_mode else (GREEN if has_p else GRAY))
+        draw_aaa_btn(canvas, save_tog_r, "SAVE MODE: ON" if save_mode else "EDIT PRESETS", fonts["tiny"], ORANGE if save_mode else CYAN)
         viewport.present(screen, canvas)
         quit_req, back_req, tap = tracker.process(viewport, sfx, [sv])
         if quit_req: return QUIT_TOKEN
         if back_req: sfx.play("click"); return None
         if tap:
             if hit_tap(back_r, tap): sfx.play("click"); return None
+            if hit_tap(save_tog_r, tap): save_mode = not save_mode; sfx.play("click"); continue
+            for pi, pr in enumerate(pre_rects):
+                if hit_tap(pr, tap):
+                    presets = db.setdefault("presets", [{}, {}, {}])
+                    while len(presets) < 3: presets.append({})
+                    if save_mode:
+                        presets[pi] = {"pilot": db.get("equipped_pilot", "pilot_nova"), "pet": db.get("equipped_pet", "wingman"), "chips": list(db.get("equipped_chips", []))}
+                        save_db(db); save_mode = False; status_msg, status_col = f"SAVED PRESET P{pi+1}!", GREEN; sfx.play("upgrade")
+                    elif presets[pi]:
+                        db["equipped_pilot"] = presets[pi].get("pilot", "pilot_nova"); db["equipped_pet"] = presets[pi].get("pet", "wingman"); db["equipped_chips"] = list(presets[pi].get("chips", []))
+                        save_db(db); status_msg, status_col = f"LOADED PRESET P{pi+1}!", CYAN; sfx.play("win")
+                    else: status_msg, status_col = f"PRESET P{pi+1} EMPTY — TAP EDIT PRESETS", GRAY; sfx.play("error")
+                    break
             for tr, tname in zip(tab_rects, tabs):
                 if hit_tap(tr, tap): active_tab, sv.scroll_y, status_msg = tname, 0.0, ""; sfx.play("click"); break
             for rect, (kind, val), clip_r in actions:
