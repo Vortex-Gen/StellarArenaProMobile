@@ -1,19 +1,18 @@
 import pygame
-from assets_loader import draw_screen_bg
+from assets_loader import draw_screen_bg, get_ui_icon
 from config import WIDTH, HEIGHT, PANEL_BG, CYAN, GREEN, YELLOW, ORANGE, RED, WHITE, GRAY, GOLD
 from storage import save_settings
 from monetization import get_ad_manager
 from network_guard import get_ad_guard
 from lifecycle import PRIVACY_POLICY_URL, handle_common_event, is_back_event, open_external_url, QUIT_TOKEN
-from ui_kit import fit_surf, draw_aaa_btn, draw_safe_header, ScrollView, UITapTracker, hit_tap
-
+from ui_kit import fit_surf, draw_aaa_btn, draw_aaa_card, draw_tactile_slider, draw_ribbon_banner, draw_safe_header, ScrollView, UITapTracker, hit_tap
 
 def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, sfx, touch_ctrl):
     fonts, bgs, guard = assets["fonts"], (assets.get("bgs") or []), get_ad_guard()
     guard.refresh_async(force=True)
-    edit_hud_rect = pygame.Rect(WIDTH - 320, 20, 276, 54)
-    policy_rect = pygame.Rect(WIDTH // 2 - 180, HEIGHT - 58, 360, 44)
-    sv = ScrollView(pygame.Rect(54, 102, WIDTH - 108, HEIGHT - 172))
+    sfx_ic, bgm_ic = get_ui_icon(assets, "ui_sfx_icon", 30), get_ui_icon(assets, "ui_bgm_icon", 30)
+    edit_hud_rect, policy_rect = pygame.Rect(WIDTH - 320, 18, 276, 52), pygame.Rect(WIDTH // 2 - 180, HEIGHT - 56, 360, 44)
+    sv = ScrollView(pygame.Rect(54, 102, WIDTH - 108, HEIGHT - 170))
     tracker, hud_edit_mode = UITapTracker(), False
     rows = [
         ("bg_idx", "BACKGROUND SECTOR"), ("sfx_volume", "SFX VOLUME"), ("bgm_volume", "MUSIC (BGM) VOLUME"),
@@ -22,15 +21,15 @@ def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, s
         ("show_fps", "SHOW FPS COUNTER"), ("gfx_quality", "GRAPHICS QUALITY"), ("screen_fit", "SCREEN DISPLAY"),
         ("hud_scale", "TOUCH HUD SIZE"), ("hud_opacity", "TOUCH HUD OPACITY"), ("ad_consent", "AD PREFERENCES"),
     ]
-    sv.set_content_height(len(rows) * 64 + 10)
+    sv.set_content_height(len(rows) * 66 + 10)
+    slider_keys = {"sfx_volume": (0.0, 1.0, CYAN), "bgm_volume": (0.0, 1.0, GOLD), "hud_scale": (0.8, 1.35, GREEN), "hud_opacity": (0.45, 0.95, YELLOW)}
 
     while True:
-        draw_screen_bg(canvas, assets, settings.get("bg_idx", 0), dim_alpha=125)
+        draw_screen_bg(canvas, assets, settings.get("bg_idx", 0), dim_alpha=115, use_lobby=True)
         if hud_edit_mode:
-            t1 = fonts["h2"].render("DRAG TOUCH BUTTONS TO REPOSITION", True, GOLD)
-            canvas.blit(t1, (WIDTH // 2 - t1.get_width() // 2, 26))
+            t1 = fonts["h2"].render("DRAG TOUCH BUTTONS TO REPOSITION", True, GOLD); canvas.blit(t1, (WIDTH // 2 - t1.get_width() // 2, 26))
             done_r, rst_r = pygame.Rect(WIDTH // 2 - 210, HEIGHT - 78, 198, 54), pygame.Rect(WIDTH // 2 + 12, HEIGHT - 78, 198, 54)
-            draw_aaa_btn(canvas, done_r, "SAVE HUD", fonts["ui_bold"], GREEN); draw_aaa_btn(canvas, rst_r, "RESET", fonts["ui_bold"], ORANGE)
+            draw_aaa_btn(canvas, done_r, "SAVE HUD", fonts["ui_bold"], GREEN, (16, 56, 42)); draw_aaa_btn(canvas, rst_r, "RESET", fonts["ui_bold"], ORANGE)
             touch_ctrl.draw(canvas, fonts, None, edit_mode=True); viewport.present(screen, canvas)
             for ev in pygame.event.get():
                 if handle_common_event(ev, sfx, viewport): touch_ctrl._drag_role = None; save_settings(settings); return QUIT_TOKEN
@@ -47,24 +46,32 @@ def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, s
         draw_aaa_btn(canvas, edit_hud_rect, "CUSTOMIZE TOUCH HUD", fonts["small"], GOLD, pressed=bool(ppos and edit_hud_rect.collidepoint(*ppos)))
         row_rects = []; canvas.set_clip(sv.rect)
         for i, (key, label) in enumerate(rows):
-            rect = pygame.Rect(64, int(106 + i * 64 - sv.scroll_y), WIDTH - 148, 54); row_rects.append((rect, key))
-            pygame.draw.rect(canvas, PANEL_BG, rect, border_radius=12); pygame.draw.rect(canvas, CYAN if key == "bg_idx" else GRAY, rect, 1, border_radius=12)
-            canvas.blit(fit_surf(label, fonts["ui_bold"], WHITE, rect.width - 330), (rect.x + 22, rect.centery - 12))
+            rect = pygame.Rect(64, int(106 + i * 66 - sv.scroll_y), WIDTH - 148, 56); row_rects.append((rect, key))
+            draw_aaa_card(canvas, rect, CYAN if key == "bg_idx" else GRAY, key in slider_keys, 10, 200)
+            ric = sfx_ic if key == "sfx_volume" else (bgm_ic if key == "bgm_volume" else None)
+            if ric: canvas.blit(ric, (rect.x + 16, rect.centery - 15))
+            canvas.blit(fit_surf(label, fonts["ui_bold"], WHITE, rect.width - 420), (rect.x + (56 if ric else 22), rect.centery - 12))
             val = settings.get(key)
-            if key == "bg_idx":
-                bi = int(settings.get("bg_idx", 0)) % len(bgs) if bgs else 0
-                v_txt = f"{bgs[bi][0]} ({bi + 1}/{len(bgs)})" if bgs else "DEFAULT"
-            elif isinstance(val, bool): v_txt = "ENABLED" if val else "OFF"
-            elif isinstance(val, float): v_txt = f"{int(round(val * 100))}%"
-            elif key == "ad_consent": v_txt = "NON-PERSONALIZED" if val == "non_personalized" else "PERSONALIZED"
-            elif key == "screen_fit": v_txt = "FULLSCREEN" if val != "SAFE_FIT" else "SAFE FIT (16:9)"
-            else: v_txt = str(val).upper()
-            vs = fit_surf(f"<  {v_txt}  >", fonts["hud"], CYAN, 300)
-            canvas.blit(vs, (rect.right - vs.get_width() - 22, rect.centery - vs.get_height() // 2))
+            if key in slider_keys:
+                smin, smax, scol = slider_keys[key]
+                ratio = (float(val) - smin) / max(0.01, smax - smin)
+                draw_tactile_slider(canvas, rect.right - 320, rect.centery - 8, 210, ratio, scol)
+                vs = fit_surf(f"{int(round(float(val) * 100))}%", fonts["hud"], scol, 90)
+                canvas.blit(vs, (rect.right - vs.get_width() - 22, rect.centery - vs.get_height() // 2))
+            else:
+                if key == "bg_idx":
+                    bi = int(settings.get("bg_idx", 0)) % len(bgs) if bgs else 0
+                    v_txt = f"{bgs[bi][0]} ({bi + 1}/{len(bgs)})" if bgs else "DEFAULT"
+                elif isinstance(val, bool): v_txt = "ENABLED" if val else "OFF"
+                elif key == "ad_consent": v_txt = "NON-PERSONALIZED" if val == "non_personalized" else "PERSONALIZED"
+                elif key == "screen_fit": v_txt = "FULLSCREEN" if val != "SAFE_FIT" else "SAFE FIT (16:9)"
+                else: v_txt = str(val).upper()
+                vs = fit_surf(f"<  {v_txt}  >", fonts["hud"], CYAN if val is not False else GRAY, 320)
+                canvas.blit(vs, (rect.right - vs.get_width() - 22, rect.centery - vs.get_height() // 2))
         canvas.set_clip(None); sv.draw_scrollbar(canvas, CYAN)
-        canvas.blit(fonts["tiny"].render(f"DEV ID: {guard.get_device_id()}", True, GRAY), (54, HEIGHT - 40))
+        canvas.blit(fonts["tiny"].render(f"DEV ID: {guard.get_device_id()}", True, GRAY), (54, HEIGHT - 38))
         net_s = fonts["tiny"].render(f"NET: {guard.detect_transport().upper()} | {guard.last_mode.upper()}", True, GREEN if not guard.is_ads_allowed() else GRAY)
-        canvas.blit(net_s, (WIDTH - 54 - net_s.get_width(), HEIGHT - 40))
+        canvas.blit(net_s, (WIDTH - 54 - net_s.get_width(), HEIGHT - 38))
         draw_aaa_btn(canvas, policy_rect, "PRIVACY POLICY", fonts["small"], GRAY, pressed=bool(ppos and policy_rect.collidepoint(*ppos)))
         viewport.present(screen, canvas)
         q, b, tap = tracker.process(viewport, sfx, [sv])
@@ -76,36 +83,32 @@ def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, s
             if hit_tap(policy_rect, tap): open_external_url(PRIVACY_POLICY_URL); sfx.play("click"); continue
             for rect, key in row_rects:
                 if hit_tap(rect, tap, slop=4, clip_rect=sv.rect):
-                    if key == "bg_idx" and bgs: settings["bg_idx"] = (int(settings.get("bg_idx", 0)) + 1) % len(bgs)
-                    elif key == "sfx_volume":
-                        nv = round((settings.get("sfx_volume", 0.75) + 0.25) % 1.25, 2)
-                        settings["sfx_volume"] = 0.0 if nv > 1.0 else nv; sfx.set_volume(settings["sfx_volume"])
-                    elif key == "bgm_volume":
-                        nv = round((settings.get("bgm_volume", 0.45) + 0.25) % 1.25, 2)
-                        settings["bgm_volume"] = 0.0 if nv > 1.0 else nv; sfx.set_bgm_volume(settings["bgm_volume"])
-                        if settings["bgm_volume"] > 0: sfx.play_bgm("menu")
+                    ux = tap[1][0]
+                    if key in slider_keys:
+                        smin, smax, _ = slider_keys[key]; sx0 = rect.right - 320
+                        if sx0 - 14 <= ux <= sx0 + 224:
+                            nv = round(smin + max(0.0, min(1.0, (ux - sx0) / 210.0)) * (smax - smin), 2)
+                        else:
+                            opts = [0.0, 0.25, 0.5, 0.75, 1.0] if smax == 1.0 else ([0.8, 1.0, 1.2, 1.35] if key == "hud_scale" else [0.45, 0.65, 0.80, 0.95])
+                            cur = float(settings.get(key, opts[1])); nv = opts[(min(range(len(opts)), key=lambda i: abs(opts[i] - cur)) + 1) % len(opts)]
+                        settings[key] = nv
+                        if key == "sfx_volume": sfx.set_volume(nv)
+                        elif key == "bgm_volume":
+                            sfx.set_bgm_volume(nv)
+                            if nv > 0: sfx.play_bgm("menu")
+                    elif key == "bg_idx" and bgs: settings["bg_idx"] = (int(settings.get("bg_idx", 0)) + 1) % len(bgs)
                     elif key == "muted": settings["muted"] = not settings.get("muted", False); sfx.set_muted(settings["muted"])
                     elif key in ("auto_fire", "aim_assist", "haptics", "arena_events", "show_fps"): settings[key] = not bool(settings.get(key, True))
                     elif key == "joystick_type": settings[key] = "FIXED" if settings.get(key) == "FLOATING" else "FLOATING"
-                    elif key == "screen_fit":
-                        settings[key] = "SAFE_FIT" if settings.get(key, "FULLSCREEN") != "SAFE_FIT" else "FULLSCREEN"
-                        viewport.set_fill(settings[key] != "SAFE_FIT")
+                    elif key == "screen_fit": settings[key] = "SAFE_FIT" if settings.get(key, "FULLSCREEN") != "SAFE_FIT" else "FULLSCREEN"; viewport.set_fill(settings[key] != "SAFE_FIT")
                     elif key == "gfx_quality":
-                        order = ["HIGH", "ULTRA", "BATTERY"]; cur = settings.get(key, "HIGH")
-                        settings[key] = order[(order.index(cur) + 1) % len(order)] if cur in order else "HIGH"
-                    elif key in ("hud_scale", "hud_opacity"):
-                        opts = [0.8, 1.0, 1.2, 1.35] if key == "hud_scale" else [0.45, 0.65, 0.80, 0.95]
-                        cur = float(settings.get(key, opts[1]))
-                        settings[key] = opts[(min(range(len(opts)), key=lambda i: abs(opts[i] - cur)) + 1) % len(opts)]
-                    elif key == "ad_consent":
-                        settings[key] = "non_personalized" if settings.get(key) != "non_personalized" else "personalized"
-                        get_ad_manager().apply_consent(settings)
+                        order = ["HIGH", "ULTRA", "BATTERY"]; cur = settings.get(key, "HIGH"); settings[key] = order[(order.index(cur) + 1) % len(order)] if cur in order else "HIGH"
+                    elif key == "ad_consent": settings[key] = "non_personalized" if settings.get(key) != "non_personalized" else "personalized"; get_ad_manager().apply_consent(settings)
                     touch_ctrl.sync_from_settings(); save_settings(settings); sfx.play("click"); break
         clock.tick(60)
 
-
 def pause_modal(screen, canvas, viewport, clock, fonts, sfx, settings, touch_ctrl, assets=None, hide_restart=False):
-    snapshot = canvas.copy(); dim = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA); dim.fill((4, 6, 14, 190))
+    snapshot = canvas.copy(); dim = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA); dim.fill((4, 6, 14, 195))
     bgs, bg_changed, tracker = ((assets.get("bgs") or []) if assets else []), False, UITapTracker()
     box = pygame.Rect(WIDTH // 2 - 255, HEIGHT // 2 - 225, 510, 450 if bgs else 380)
     res_r, af_r = pygame.Rect(box.x + 45, box.y + 84, 420, 56), pygame.Rect(box.x + 45, box.y + 154, 420, 56)
@@ -115,14 +118,12 @@ def pause_modal(screen, canvas, viewport, clock, fonts, sfx, settings, touch_ctr
     while True:
         if bg_changed and bgs: draw_screen_bg(canvas, assets, settings.get("bg_idx", 0), dim_alpha=155)
         else: canvas.blit(snapshot, (0, 0)); canvas.blit(dim, (0, 0))
-        ppos = tracker.pressed_pos(); pygame.draw.rect(canvas, PANEL_BG, box, border_radius=16); pygame.draw.rect(canvas, CYAN, box, 2, border_radius=16)
-        pt = fonts["h1"].render("SYSTEM PAUSED", True, CYAN); canvas.blit(pt, (box.centerx - pt.get_width() // 2, box.y + 22))
+        ppos = tracker.pressed_pos(); draw_aaa_card(canvas, box, CYAN, True, 16, 238)
+        draw_ribbon_banner(canvas, box.centerx, box.y + 34, 340, 48, "SYSTEM PAUSED", fonts["h2"], CYAN)
         af_on = bool(settings.get("auto_fire", True))
-        draw_aaa_btn(canvas, res_r, "RESUME COMBAT", fonts["ui_bold"], GREEN, pressed=bool(ppos and res_r.collidepoint(*ppos)))
+        draw_aaa_btn(canvas, res_r, "RESUME COMBAT", fonts["ui_bold"], GREEN, (16, 56, 42), pressed=bool(ppos and res_r.collidepoint(*ppos)))
         draw_aaa_btn(canvas, af_r, f"AUTO-FIRE: {'ON' if af_on else 'OFF'}", fonts["ui_bold"], YELLOW if af_on else GRAY)
-        if bg_r:
-            bi = int(settings.get("bg_idx", 0)) % len(bgs)
-            draw_aaa_btn(canvas, bg_r, f"BG: {bgs[bi][0]} ({bi + 1}/{len(bgs)})", fonts["small"], CYAN)
+        if bg_r: bi = int(settings.get("bg_idx", 0)) % len(bgs); draw_aaa_btn(canvas, bg_r, f"BG: {bgs[bi][0]} ({bi + 1}/{len(bgs)})", fonts["small"], CYAN)
         draw_aaa_btn(canvas, rst_r, "RESTART MATCH" if not hide_restart else "RESTART (N/A IN LAN)", fonts["ui_bold"] if not hide_restart else fonts["small"], ORANGE if not hide_restart else GRAY)
         draw_aaa_btn(canvas, menu_r, "ABORT TO MENU", fonts["ui_bold"], RED, pressed=bool(ppos and menu_r.collidepoint(*ppos)))
         viewport.present(screen, canvas)

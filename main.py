@@ -344,7 +344,8 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                     if sl == 1 or shp.health <= 0: continue
                     rin = lan_sess.client_inputs.get(sl) or (lan_sess.latest_input if sl == 2 else {})
                     if rin:
-                        shp.move(rin.get("thrust", 0.0), rin.get("brake", False), rin.get("turn", 0.0), arena_mode, fx)
+                        ra = rin.get("aim_angle"); rt = max(-1.5, min(1.5, ((ra - shp.angle + 180) % 360 - 180) / 14.0)) if ra is not None else rin.get("turn", 0.0)
+                        shp.move(rin.get("thrust", 0.0), rin.get("brake", False), rt, arena_mode, fx)
                         tgts = enemies if is_coop else [o for o in players_map.values() if o.side != shp.side and o.health > 0]
                         if shp.downed_timer == 0:
                             if rin.get("fire"): shp.shoot(bullets, fx, sfx, tgts, missiles, arena_mode)
@@ -638,7 +639,9 @@ def main():
                 if lan_info: lan_info[0].reset_match_flags()
                 act, sec = run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_ctrl, mode, p1_s, lan_info[2] if lan_info else p2_s, ai_diff or "NORMAL", ar, bg_idx, lan_info, sec)
                 bg_idx = int(settings.get("bg_idx", bg_idx))
-                if act == QUIT_TOKEN: pygame.quit(); return
+                if act == QUIT_TOKEN:
+                    if lan_info: lan_info[0].close()
+                    pygame.quit(); return
                 if act in ("AGAIN", "RESTART", "NEXT_SECTOR"):
                     if lan_info:
                         rm_res = lan_rematch_wait(screen, canvas, viewport, clock, assets["fonts"], sfx, lan_info[0], assets, settings, bg_idx)
@@ -650,6 +653,7 @@ def main():
                 sfx.play_bgm("menu"); break
             if lan_info: lan_info[0].close(); sfx.play_bgm("menu")
         except Exception as exc:
+            if locals().get("lan_info"): lan_info[0].close()
             _log_crash(exc)
             try:
                 canvas.fill((12, 10, 22))

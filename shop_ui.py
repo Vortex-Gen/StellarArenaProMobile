@@ -1,44 +1,29 @@
-import math
-import time
-import pygame
+import math, time, pygame
 from assets_loader import draw_screen_bg, get_tinted_ship_pack, get_ui_icon
-from config import (
-    WIDTH, HEIGHT, PANEL_BG, CYAN, YELLOW, GREEN, MAGENTA, RED, WHITE, GRAY, GOLD, PURPLE, ORANGE,
-    SKINS_CONFIG, TRAILS_CONFIG, CRATES_CONFIG, KILL_FX_CONFIG,
-)
+from config import WIDTH, HEIGHT, PANEL_BG, CYAN, YELLOW, GREEN, MAGENTA, RED, WHITE, GRAY, GOLD, PURPLE, ORANGE, SKINS_CONFIG, TRAILS_CONFIG, CRATES_CONFIG, KILL_FX_CONFIG
 from lifecycle import QUIT_TOKEN
-from monetization import (
-    STORE_BUNDLES, purchase_store_bundle, can_claim_free_crate, mark_free_crate_claimed,
-    can_claim_free_spin, can_claim_ad_pack, get_ad_manager,
-)
-from progression import (
-    unlock_or_equip_skin, unlock_or_equip_trail, unlock_or_equip_kill_fx, get_flash_deal, buy_flash_deal,
-    get_daily_login_status, claim_daily_login, open_supply_crate, luck_royale_spin, claim_pass_tier, redeem_gift_code,
-)
+from monetization import STORE_BUNDLES, purchase_store_bundle, can_claim_free_crate, mark_free_crate_claimed, can_claim_free_spin, can_claim_ad_pack, get_ad_manager
+from progression import unlock_or_equip_skin, unlock_or_equip_trail, unlock_or_equip_kill_fx, get_flash_deal, buy_flash_deal, get_daily_login_status, claim_daily_login, open_supply_crate, luck_royale_spin, claim_pass_tier, redeem_gift_code
 from storage import load_settings
-from ui_kit import fit_surf, wrap_text, draw_aaa_btn, draw_safe_header, ScrollView, UITapTracker, hit_tap
-
+from ui_kit import fit_surf, wrap_text, draw_aaa_btn, draw_aaa_card, draw_glass_panel, draw_safe_header, ScrollView, UITapTracker, hit_tap
 
 def _redeem_code_modal(screen, canvas, viewport, clock, fonts, sfx, db):
     code_str, msg, msg_col, tracker = "", "TYPE CODE (E.G. VORTEX17, STELLAR100)", CYAN, UITapTracker()
     snap = canvas.copy(); dim = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA); dim.fill((4, 6, 14, 210)); snap.blit(dim, (0, 0))
     box = pygame.Rect(WIDTH // 2 - 430, HEIGHT // 2 - 265, 860, 530)
-    key_btns = [(pygame.Rect(box.centerx - (len(r) * 74) // 2 + ci * 74, box.y + 188 + ri * 62, 66, 52), ch)
-                for ri, r in enumerate(("1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM")) for ci, ch in enumerate(r)]
+    key_btns = [(pygame.Rect(box.centerx - (len(r) * 74) // 2 + ci * 74, box.y + 188 + ri * 62, 66, 52), ch) for ri, r in enumerate(("1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM")) for ci, ch in enumerate(r)]
     del_r, clr_r = pygame.Rect(box.x + 56, box.bottom - 76, 150, 52), pygame.Rect(box.x + 220, box.bottom - 76, 150, 52)
     go_r, cls_r = pygame.Rect(box.x + 410, box.bottom - 76, 220, 52), pygame.Rect(box.right - 196, box.bottom - 76, 140, 52)
     while True:
         canvas.blit(snap, (0, 0)); ppos = tracker.pressed_pos()
-        pygame.draw.rect(canvas, PANEL_BG, box, border_radius=16); pygame.draw.rect(canvas, GOLD, box, 2, border_radius=16)
+        draw_aaa_card(canvas, box, GOLD, True, 16, 238)
         t1 = fonts["h2"].render("REDEEM GIFT / PROMO CODE", True, GOLD); canvas.blit(t1, (box.centerx - t1.get_width() // 2, box.y + 20))
-        ib = pygame.Rect(box.x + 120, box.y + 72, box.width - 240, 56)
-        pygame.draw.rect(canvas, (10, 16, 30), ib, border_radius=10); pygame.draw.rect(canvas, CYAN, ib, 2, border_radius=10)
-        cs = fit_surf(code_str or "ENTER CODE...", fonts["h2"], WHITE if code_str else GRAY, ib.width - 24)
-        canvas.blit(cs, (ib.centerx - cs.get_width() // 2, ib.centery - cs.get_height() // 2))
+        ib = pygame.Rect(box.x + 120, box.y + 72, box.width - 240, 56); draw_glass_panel(canvas, ib, CYAN, 220, 10)
+        cs = fit_surf(code_str or "ENTER CODE...", fonts["h2"], WHITE if code_str else GRAY, ib.width - 24); canvas.blit(cs, (ib.centerx - cs.get_width() // 2, ib.centery - cs.get_height() // 2))
         ms = fit_surf(msg, fonts["small"], msg_col, box.width - 60); canvas.blit(ms, (box.centerx - ms.get_width() // 2, box.y + 144))
         for kr, ch in key_btns: draw_aaa_btn(canvas, kr, ch, fonts["ui_bold"], CYAN, pressed=bool(ppos and kr.collidepoint(*ppos)))
         draw_aaa_btn(canvas, del_r, "DEL", fonts["small"], ORANGE); draw_aaa_btn(canvas, clr_r, "CLEAR", fonts["small"], GRAY)
-        draw_aaa_btn(canvas, go_r, "REDEEM!", fonts["ui_bold"], GREEN); draw_aaa_btn(canvas, cls_r, "CLOSE", fonts["small"], RED)
+        draw_aaa_btn(canvas, go_r, "REDEEM!", fonts["ui_bold"], GREEN, (16, 56, 42)); draw_aaa_btn(canvas, cls_r, "CLOSE", fonts["small"], RED)
         viewport.present(screen, canvas)
         q, b, tap = tracker.process(viewport, sfx)
         if q: return QUIT_TOKEN
@@ -55,44 +40,44 @@ def _redeem_code_modal(screen, canvas, viewport, clock, fonts, sfx, db):
                     if hit_tap(kr, tap, slop=4) and len(code_str) < 14: code_str += ch; sfx.play("click"); break
         clock.tick(60)
 
-
 def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, selected_ship="ship_first.png", start_tab="STORE", settings=None, bg_idx=None):
     fonts, ships, ad_mgr = assets["fonts"], assets["ships"], get_ad_manager()
     use_bg = int(bg_idx if bg_idx is not None else (settings.get("bg_idx", 0) if settings else load_settings().get("bg_idx", 0)))
     tabs = ["STORE", "SKINS & FX", "LUCK ROYALE", "PASS & DAILY"]
     active_tab = start_tab if start_tab in tabs else ("LUCK ROYALE" if start_tab == "CRATES" else "STORE")
     status_msg, status_col, crate_banner, pulse, wheel_ang, spin_vel, spin_cb = "", CYAN, None, 0.0, 0.0, 0.0, None
-    tracker, skin_rot_cache = UITapTracker(), {}
-    tab_rects = [pygame.Rect(44 + i * 298, 96, 286, 48) for i in range(4)]
+    tracker, tab_rects = UITapTracker(), [pygame.Rect(44 + i * 298, 96, 286, 48) for i in range(4)]
     sv, skin_sv = ScrollView(pygame.Rect(44, 156, WIDTH - 88, HEIGHT - 208)), ScrollView(pygame.Rect(396, 156, 840, HEIGHT - 208))
     wheel_icons = [get_ui_icon(assets, wk, 30) for wk in ("icon_shard", "icon_core", "pu_overdrive", "chip_overclock", "crate_recon", "ks_hypernova", "pu_shield", "pu_nuke")]
     cyb_84, cyb_64, rec_64 = get_ui_icon(assets, "crate_cyber", 84), get_ui_icon(assets, "crate_cyber", 64), get_ui_icon(assets, "crate_recon", 64)
+    mega_ic, ped_sm = get_ui_icon(assets, "ui_daily_megapack", 84), get_ui_icon(assets, "pedestal_holo", (200, 108))
+    sh_34, co_34, st_34 = get_ui_icon(assets, "icon_shard", 34), get_ui_icon(assets, "icon_core", 34), get_ui_icon(assets, "ui_star_on", 34)
 
     while True:
-        pulse += 0.08
+        pulse += 0.075
         if spin_vel > 0.02:
             wheel_ang = (wheel_ang + spin_vel) % (math.pi * 2); spin_vel *= 0.93
             if int(wheel_ang * 4) != int((wheel_ang - spin_vel) * 4): sfx.play("click", min_gap=0.05)
             if spin_vel <= 0.04 and spin_cb: spin_vel = 0.0; fn = spin_cb; spin_cb = None; fn()
-        draw_screen_bg(canvas, assets, use_bg, dim_alpha=115, use_lobby=True)
+        draw_screen_bg(canvas, assets, use_bg, dim_alpha=105, use_lobby=True)
         ppos = tracker.pressed_pos()
         back_r = draw_safe_header(canvas, fonts, "GALACTIC EXCHANGE", "< BACK", f"SHARDS: {db.get('shards', 0)} | CORES: {db.get('gems', 0)}", YELLOW, ppos)
         for tr, tname in zip(tab_rects, tabs):
             act = (tname == active_tab)
-            draw_aaa_btn(canvas, tr, tname, fonts["ui_bold"], GOLD if act else GRAY, (28, 42, 76) if act else PANEL_BG, GOLD if act else WHITE, pressed=bool(ppos and tr.collidepoint(*ppos)))
+            draw_aaa_btn(canvas, tr, tname, fonts["btn"], GOLD if act else GRAY, (28, 46, 84) if act else PANEL_BG, GOLD if act else WHITE, pressed=bool(ppos and tr.collidepoint(*ppos)), shimmer_t=pulse if act else 0.0)
         actions, active_sv = [], (skin_sv if active_tab == "SKINS & FX" else sv)
 
         if active_tab == "STORE":
             sv.set_content_height(660); canvas.set_clip(sv.rect)
             for i, b in enumerate(STORE_BUNDLES):
                 card = pygame.Rect(52 + (i % 2) * 594, int(162 + (i // 2) * 230 - sv.scroll_y), 576, 210)
-                pygame.draw.rect(canvas, PANEL_BG, card, border_radius=14); pygame.draw.rect(canvas, b["color"], card, 2, border_radius=14)
-                ic_b = get_ui_icon(assets, {"free_ad_pack": "crate_recon", "starter_supply": "icon_shard", "shard_vault": "icon_core", "vip_pass": "ks_hypernova"}.get(b["id"], ""), 58)
-                if ic_b: canvas.blit(ic_b, (card.right - 80, card.bottom - 76))
+                draw_aaa_card(canvas, card, b["color"], True, 14, 210)
+                ic_b = get_ui_icon(assets, {"free_ad_pack": "crate_recon", "starter_supply": "icon_shard", "shard_vault": "icon_core", "vip_pass": "ks_hypernova"}.get(b["id"], ""), 64)
+                if ic_b: canvas.blit(ic_b, (card.right - 84, card.bottom - 80))
                 canvas.blit(fit_surf(b["title"], fonts["h2"], b["color"], card.width - 44), (card.x + 22, card.y + 18))
                 dy = card.y + 60
-                for ln in wrap_text(b["desc"], fonts["hud"], card.width - 44, 2):
-                    canvas.blit(fit_surf(ln, fonts["hud"], WHITE, card.width - 44), (card.x + 22, dy)); dy += 26
+                for ln in wrap_text(b["desc"], fonts["small"], card.width - 44, 2):
+                    canvas.blit(fit_surf(ln, fonts["small"], WHITE, card.width - 44), (card.x + 22, dy)); dy += 26
                 btn, can_c = pygame.Rect(card.x + 22, card.bottom - 66, 320, 48), True
                 if b["id"] == "vip_pass" and db.get("vip_pass"): lbl, bc, can_c = "ACTIVE VIP PILOT", GREEN, False
                 elif b["id"] == "free_ad_pack":
@@ -106,34 +91,28 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                 if can_c: actions.append((btn, ("bundle", b), sv.rect))
             fd = get_flash_deal(db); f_card, g_card = pygame.Rect(52, int(622 - sv.scroll_y), 576, 178), pygame.Rect(646, int(622 - sv.scroll_y), 576, 178)
             for crd, cc, tt, dd in ((f_card, ORANGE, fd["title"], fd["desc"]), (g_card, GREEN, "GIFT / PROMO CODE", "TRY: VORTEX17, STELLAR100, OVERDRIVE")):
-                pygame.draw.rect(canvas, PANEL_BG, crd, border_radius=14); pygame.draw.rect(canvas, cc, crd, 2, border_radius=14)
-                canvas.blit(fit_surf(tt, fonts["h2"], cc, 530), (crd.x + 22, crd.y + 16)); canvas.blit(fit_surf(dd, fonts["small"], WHITE, 530), (crd.x + 22, crd.y + 56))
+                draw_aaa_card(canvas, crd, cc, True, 14, 210); canvas.blit(fit_surf(tt, fonts["h2"], cc, 530), (crd.x + 22, crd.y + 16)); canvas.blit(fit_surf(dd, fonts["small"], WHITE, 530), (crd.x + 22, crd.y + 56))
             fb, gb = pygame.Rect(f_card.x + 22, f_card.bottom - 62, 320, 46), pygame.Rect(g_card.x + 22, g_card.bottom - 62, 320, 46)
             draw_aaa_btn(canvas, fb, "CLAIMED TODAY" if fd["bought"] else f"BUY ({fd['cost']} {'CORES' if fd['curr'] == 'gems' else 'SHARDS'})", fonts["ui_bold"], GRAY if fd["bought"] else ORANGE)
-            draw_aaa_btn(canvas, gb, "ENTER CODE >", fonts["ui_bold"], GREEN)
+            draw_aaa_btn(canvas, gb, "ENTER CODE >", fonts["ui_bold"], GREEN, (16, 54, 42))
             if not fd["bought"]: actions.append((fb, ("flash", None), sv.rect))
             actions.append((gb, ("redeem_open", None), sv.rect)); canvas.set_clip(None); sv.draw_scrollbar(canvas, GOLD)
 
         elif active_tab == "SKINS & FX":
-            pb = pygame.Rect(44, 158, 336, 496)
-            pygame.draw.rect(canvas, PANEL_BG, pb, border_radius=14); pygame.draw.rect(canvas, CYAN, pb, 2, border_radius=14)
+            pb = pygame.Rect(44, 158, 336, 496); draw_aaa_card(canvas, pb, CYAN, True, 14, 200)
             eq_sk, eq_tr, eq_kf = db.get("equipped_skin", "default"), db.get("equipped_trail", "default"), db.get("equipped_kill_fx", "default")
             s_key = selected_ship if selected_ship in ships else next(iter(ships))
-            ang_q = int(round((math.sin(pulse * 0.5) * 14) / 2.0) * 2)
-            rot_p = skin_rot_cache.get((s_key, eq_sk, ang_q))
-            if rot_p is None:
-                if len(skin_rot_cache) > 48: skin_rot_cache.clear()
-                rot_p = pygame.transform.rotozoom(get_tinted_ship_pack(ships, s_key, eq_sk)[0], ang_q, 0.85)
-                skin_rot_cache[(s_key, eq_sk, ang_q)] = rot_p
-            canvas.blit(rot_p, rot_p.get_rect(center=(pb.centerx, pb.y + 170)).topleft)
-            for lbl_t, col_t, yy in ((f"SKIN: {SKINS_CONFIG.get(eq_sk, {}).get('name', '')}", YELLOW, 320), (f"TRAIL: {TRAILS_CONFIG.get(eq_tr, {}).get('name', '')}", GREEN, 356), (f"KILL FX: {KILL_FX_CONFIG.get(eq_kf, {}).get('name', '')}", MAGENTA, 392)):
+            if ped_sm: canvas.blit(ped_sm, ped_sm.get_rect(center=(pb.centerx, pb.y + 222)).topleft)
+            rot_p = pygame.transform.rotozoom(get_tinted_ship_pack(ships, s_key, eq_sk)[0], math.sin(pulse * 0.6) * 14.0, 0.88)
+            canvas.blit(rot_p, rot_p.get_rect(center=(pb.centerx, int(pb.y + 166 + math.sin(pulse * 1.4) * 4))).topleft)
+            for lbl_t, col_t, yy in ((f"SKIN: {SKINS_CONFIG.get(eq_sk, {}).get('name', '')}", YELLOW, 332), (f"TRAIL: {TRAILS_CONFIG.get(eq_tr, {}).get('name', '')}", GREEN, 368), (f"KILL FX: {KILL_FX_CONFIG.get(eq_kf, {}).get('name', '')}", MAGENTA, 404)):
                 ts = fit_surf(lbl_t, fonts["small"], col_t, pb.width - 28); canvas.blit(ts, (pb.centerx - ts.get_width() // 2, pb.y + yy))
             skin_sv.set_content_height(120 + (len(SKINS_CONFIG) + len(TRAILS_CONFIG) + len(KILL_FX_CONFIG)) * 58); canvas.set_clip(skin_sv.rect); yc = int(162 - skin_sv.scroll_y)
             for sec_t, sec_c, cfg, ul_k, eq_v, kind in (("CHROMA HULL SKINS", GOLD, SKINS_CONFIG, "unlocked_skins", eq_sk, "skin"), ("THRUSTER TRAILS", CYAN, TRAILS_CONFIG, "unlocked_trails", eq_tr, "trail"), ("KILL EXPLOSION FX", MAGENTA, KILL_FX_CONFIG, "unlocked_kill_fx", eq_kf, "kill_fx")):
                 canvas.blit(fonts["ui_bold"].render(sec_t, True, sec_c), (404, yc)); yc += 32
                 for iid, info in cfg.items():
                     row, unl, eq = pygame.Rect(404, yc, 814, 50), iid in db.get(ul_k, ["default"]), (eq_v == iid)
-                    pygame.draw.rect(canvas, (22, 34, 62) if eq else PANEL_BG, row, border_radius=10); pygame.draw.rect(canvas, sec_c if eq else GRAY, row, 2 if eq else 1, border_radius=10)
+                    draw_aaa_btn(canvas, row, "", fonts["hud"], sec_c if eq else GRAY, (22, 36, 66) if eq else PANEL_BG, bg_alpha=225 if eq else 190)
                     dot = info.get("tint") or info.get("color"); dot = (CYAN, GREEN, YELLOW, MAGENTA)[int(pulse * 2) % 4] if dot == "rainbow" else (dot or CYAN)
                     pygame.draw.circle(canvas, dot, (row.x + 24, row.centery), 10); canvas.blit(fit_surf(info["name"], fonts["hud"], WHITE, row.width - 250), (row.x + 46, row.centery - 11))
                     draw_aaa_btn(canvas, pygame.Rect(row.right - 186, row.y + 5, 176, 40), "EQUIPPED" if eq else ("EQUIP" if unl else f"{info['cost']} {'CORES' if info['currency'] == 'gems' else 'SH'}"), fonts["small"], sec_c if eq else CYAN)
@@ -142,8 +121,8 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
             canvas.set_clip(None); skin_sv.draw_scrollbar(canvas, MAGENTA)
 
         elif active_tab == "LUCK ROYALE":
-            sv.set_content_height(480); cx_w, cy_w, wr = 260, 385, 152
-            pygame.draw.circle(canvas, (14, 22, 42), (cx_w, cy_w), wr + 10); pygame.draw.circle(canvas, GOLD, (cx_w, cy_w), wr + 10, 3)
+            sv.set_content_height(480); cx_w, cy_w, wr = 260, 390, 152
+            pygame.draw.circle(canvas, (14, 22, 42), (cx_w, cy_w), wr + 12); pygame.draw.circle(canvas, GOLD, (cx_w, cy_w), wr + 12, 3)
             for s_i, sc in enumerate((CYAN, MAGENTA, GOLD, GREEN, PURPLE, ORANGE, RED, YELLOW)):
                 a1 = wheel_ang + s_i * (math.pi / 4.0)
                 pygame.draw.line(canvas, sc, (cx_w, cy_w), (int(cx_w + math.cos(a1) * wr), int(cy_w + math.sin(a1) * wr)), 3)
@@ -152,44 +131,47 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                 else: pygame.draw.circle(canvas, sc, (px_w, py_w), 12)
             if cyb_84: canvas.blit(cyb_84, cyb_84.get_rect(center=(cx_w, cy_w)).topleft)
             pygame.draw.polygon(canvas, RED, [(cx_w, cy_w - wr - 16), (cx_w - 14, cy_w - wr - 34), (cx_w + 14, cy_w - wr - 34)])
-            pity = int(db.get("spin_pity", 0)); pt = fit_surf(f"MYTHIC PITY: {pity} / 10", fonts["ui_bold"], GOLD, 320)
-            canvas.blit(pt, (cx_w - pt.get_width() // 2, 168))
-            pygame.draw.rect(canvas, (22, 34, 58), (cx_w - 140, 198, 280, 12), border_radius=6)
-            pygame.draw.rect(canvas, MAGENTA, (cx_w - 140, 198, max(8, int(280 * (pity / 10.0))), 12), border_radius=6)
+            pity = int(db.get("spin_pity", 0)); pt = fit_surf(f"MYTHIC PITY: {pity} / 10", fonts["ui_bold"], GOLD, 320); canvas.blit(pt, (cx_w - pt.get_width() // 2, 168))
+            pygame.draw.rect(canvas, (22, 34, 58), (cx_w - 140, 198, 280, 12), border_radius=6); pygame.draw.rect(canvas, MAGENTA, (cx_w - 140, 198, max(8, int(280 * (pity / 10.0))), 12), border_radius=6)
             ok_fs, rem_fs = can_claim_free_spin(db); ok_fc, rem_fc = can_claim_free_crate(db)
             for i, (oid, ot, od, ob, oc, en, ic) in enumerate((
                 ("free_spin", "DAILY FREE SPIN (WATCH AD)", "Spin Cyber Wheel for FREE!", "SPIN FREE" if ok_fs else f"READY {rem_fs//60}M{rem_fs%60:02d}S", CYAN, ok_fs, cyb_64),
                 ("cyber_spin", "CYBER ROYALE SPIN (15 CORES)", "24% Mythic Ship / Skin / Jackpot!", "SPIN x1 (15 CORES)", MAGENTA, True, cyb_64),
                 ("recon", "RECON SUPPLY CRATE", CRATES_CONFIG["standard"]["desc"], f"OPEN ({CRATES_CONFIG['standard']['cost']} SHARDS)", YELLOW, True, rec_64),
-                ("free_crate", "AD RECON CRATE", "Bonus Sponsored Recon Crate!", "OPEN FREE" if ok_fc else f"READY {rem_fc//60}M{rem_fc%60:02d}S", GREEN, ok_fc, rec_64),
-            )):
-                bx = pygame.Rect(468, 166 + i * 108, 760, 92); pygame.draw.rect(canvas, PANEL_BG, bx, border_radius=12); pygame.draw.rect(canvas, oc, bx, 2, border_radius=12)
+                ("free_crate", "AD RECON CRATE", "Bonus Sponsored Recon Crate!", "OPEN FREE" if ok_fc else f"READY {rem_fc//60}M{rem_fc%60:02d}S", GREEN, ok_fc, rec_64))):
+                bx = pygame.Rect(468, 166 + i * 108, 760, 92); draw_aaa_card(canvas, bx, oc, True, 12, 210)
                 if ic: canvas.blit(ic, ic.get_rect(center=(bx.x + 48, bx.centery)).topleft)
-                tx_o = bx.x + (88 if ic else 20)
-                canvas.blit(fit_surf(ot, fonts["ui_bold"], oc, 410), (tx_o, bx.y + 14)); canvas.blit(fit_surf(od, fonts["small"], WHITE, 410), (tx_o, bx.y + 48))
+                tx_o = bx.x + (88 if ic else 20); canvas.blit(fit_surf(ot, fonts["ui_bold"], oc, 410), (tx_o, bx.y + 14)); canvas.blit(fit_surf(od, fonts["small"], WHITE, 410), (tx_o, bx.y + 48))
                 btn = pygame.Rect(bx.right - 230, bx.centery - 24, 212, 48); draw_aaa_btn(canvas, btn, ob, fonts["small"], oc if en else GRAY)
                 if en and spin_vel == 0.0: actions.append((btn, ("royale", oid), None))
             if crate_banner:
-                bt, bi, bc = crate_banner; br = pygame.Rect(468, 600, 760, 56)
-                pygame.draw.rect(canvas, (18, 28, 54), br, border_radius=12); pygame.draw.rect(canvas, bc, br, 3, border_radius=12)
+                bt, bi, bc = crate_banner; br = pygame.Rect(468, 600, 760, 56); draw_aaa_card(canvas, br, bc, True, 12, 235)
                 bs = fit_surf(f"REWARD: {bt} -> {bi}", fonts["ui_bold"], bc, 710); canvas.blit(bs, (br.centerx - bs.get_width() // 2, br.centery - bs.get_height() // 2))
 
         elif active_tab == "PASS & DAILY":
-            sv.set_content_height(550); canvas.set_clip(sv.rect); y0 = int(162 - sv.scroll_y)
+            sv.set_content_height(560); canvas.set_clip(sv.rect); y0 = int(162 - sv.scroll_y)
             can_claim, next_day, rewards = get_daily_login_status(db); canvas.blit(fonts["h2"].render("7-DAY DAILY CHECK-IN", True, GREEN), (52, y0))
-            for idx, (_, _, rlbl) in enumerate(rewards):
-                dn = idx + 1; dr, cur = pygame.Rect(52 + idx * 168, y0 + 38, 156, 130), (dn == next_day)
-                pygame.draw.rect(canvas, (22, 36, 62) if (cur and can_claim) else PANEL_BG, dr, border_radius=10)
-                pygame.draw.rect(canvas, GREEN if (cur and can_claim) else (CYAN if (dn < next_day or not can_claim) else GRAY), dr, 2 if cur else 1, border_radius=10)
-                dt, rt = fonts["ui_bold"].render(f"DAY {dn}", True, GOLD if dn == 7 else WHITE), fit_surf(rlbl, fonts["tiny"], CYAN, dr.width - 14)
-                canvas.blit(dt, (dr.centerx - dt.get_width() // 2, dr.y + 16)); canvas.blit(rt, (dr.centerx - rt.get_width() // 2, dr.y + 58))
-            cdl = pygame.Rect(52, y0 + 182, 360, 48); draw_aaa_btn(canvas, cdl, f"CLAIM DAY {next_day}" if can_claim else "CHECK-IN DONE", fonts["ui_bold"], GREEN if can_claim else GRAY)
+            for idx, (rk_d, _, rlbl) in enumerate(rewards):
+                dn = idx + 1; cur = (dn == next_day); is_7 = (dn == 7)
+                dr = pygame.Rect(52 + (idx % 3) * 244, y0 + 38 + (idx // 3) * 96, 232, 86) if not is_7 else pygame.Rect(784, y0 + 38, 434, 182)
+                col_d = GOLD if is_7 else (GREEN if (cur and can_claim) else (CYAN if (dn < next_day or not can_claim) else GRAY))
+                draw_aaa_card(canvas, dr, col_d, cur or is_7, 12, 220)
+                if is_7:
+                    if mega_ic: canvas.blit(mega_ic, (dr.x + 22, dr.centery - 42))
+                    canvas.blit(fonts["h2"].render("DAY 7 MEGA PACK", True, GOLD), (dr.x + 124, dr.y + 34))
+                    canvas.blit(fit_surf(rlbl + " JACKPOT!", fonts["ui_bold"], CYAN, 290), (dr.x + 124, dr.y + 78))
+                else:
+                    dic = co_34 if rk_d == "gems" else (st_34 if rk_d == "skin" else sh_34)
+                    if dic: canvas.blit(dic, (dr.x + 12, dr.centery - 17))
+                    canvas.blit(fonts["ui_bold"].render(f"DAY {dn}", True, WHITE), (dr.x + 56, dr.y + 14))
+                    canvas.blit(fit_surf(rlbl, fonts["small"], CYAN, dr.width - 66), (dr.x + 56, dr.y + 44))
+            cdl = pygame.Rect(52, y0 + 230, 360, 48); draw_aaa_btn(canvas, cdl, f"CLAIM DAY {next_day}" if can_claim else "CHECK-IN DONE", fonts["ui_bold"], GREEN if can_claim else GRAY, (16, 54, 42) if can_claim else PANEL_BG)
             if can_claim: actions.append((cdl, ("daily_login", None), sv.rect))
             pxp, cl_t = db.get("pilot_pass_xp", 0), db.get("claimed_pass_tiers", [])
-            canvas.blit(fit_surf(f"PILOT PASS (XP: {pxp})", fonts["h2"], GOLD, WIDTH - 120), (52, y0 + 248))
+            canvas.blit(fit_surf(f"PILOT PASS (XP: {pxp})", fonts["h2"], GOLD, WIDTH - 120), (52, y0 + 292))
             for tier in range(1, 7):
-                tr, unl, is_cl = pygame.Rect(52 + (tier - 1) * 196, y0 + 290, 184, 170), pxp >= tier * 300, tier in cl_t
-                pygame.draw.rect(canvas, PANEL_BG, tr, border_radius=10); pygame.draw.rect(canvas, GOLD if unl else GRAY, tr, 2 if unl else 1, border_radius=10)
+                tr, unl, is_cl = pygame.Rect(52 + (tier - 1) * 196, y0 + 334, 184, 170), pxp >= tier * 300, tier in cl_t
+                draw_aaa_card(canvas, tr, GOLD if unl else GRAY, unl, 12, 210)
                 t1, t2, t3 = fonts["ui_bold"].render(f"TIER {tier}", True, GOLD), fonts["hud"].render(f"{tier*300} XP", True, GRAY), fit_surf("+15 CORES" if tier % 5 == 0 else f"+{120+tier*20} SH", fonts["small"], CYAN, 160)
                 canvas.blit(t1, (tr.centerx - t1.get_width() // 2, tr.y + 14)); canvas.blit(t2, (tr.centerx - t2.get_width() // 2, tr.y + 44)); canvas.blit(t3, (tr.centerx - t3.get_width() // 2, tr.y + 78))
                 cb = pygame.Rect(tr.x + 14, tr.bottom - 48, tr.width - 28, 36); draw_aaa_btn(canvas, cb, "CLAIMED" if is_cl else ("CLAIM" if unl else "LOCKED"), fonts["small"], GREEN if (unl and not is_cl) else GRAY)
@@ -197,17 +179,14 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
             canvas.set_clip(None); sv.draw_scrollbar(canvas, GOLD)
 
         if status_msg:
-            sm = fit_surf(status_msg, fonts["ui_bold"], status_col, WIDTH - 140)
-            pill = pygame.Rect(WIDTH // 2 - sm.get_width() // 2 - 22, HEIGHT - 46, sm.get_width() + 44, 38)
-            pygame.draw.rect(canvas, (10, 16, 32), pill, border_radius=10); pygame.draw.rect(canvas, status_col, pill, 2, border_radius=10)
-            canvas.blit(sm, (pill.centerx - sm.get_width() // 2, pill.centery - sm.get_height() // 2))
+            sm = fit_surf(status_msg, fonts["ui_bold"], status_col, WIDTH - 140); pill = pygame.Rect(WIDTH // 2 - sm.get_width() // 2 - 22, HEIGHT - 46, sm.get_width() + 44, 38)
+            draw_glass_panel(canvas, pill, status_col, 235, 10); canvas.blit(sm, (pill.centerx - sm.get_width() // 2, pill.centery - sm.get_height() // 2))
         viewport.present(screen, canvas)
         quit_req, back_req, tap = tracker.process(viewport, sfx, [active_sv])
         if quit_req: return QUIT_TOKEN
         if back_req and spin_vel == 0.0: sfx.play("click"); return None
         if tap:
-            if spin_vel > 0.0: pass
-            else:
+            if spin_vel == 0.0:
                 if hit_tap(back_r, tap): sfx.play("click"); return None
                 for tr, tname in zip(tab_rects, tabs):
                     if hit_tap(tr, tap): active_tab, status_msg = tname, ""; sv.scroll_y = skin_sv.scroll_y = 0.0; sfx.play("click"); break
@@ -236,8 +215,7 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                         if pl == "free_spin":
                             def _on_free_spin_ad():
                                 nonlocal spin_vel, spin_cb
-                                db["last_free_spin_ts"] = time.time()
-                                spin_vel, spin_cb = 0.65, (lambda: _finish_spin("cyber_done"))
+                                db["last_free_spin_ts"] = time.time(); spin_vel, spin_cb = 0.65, (lambda: _finish_spin("cyber_done"))
                             ad_mgr.show_rewarded(screen, canvas, viewport, clock, fonts, sfx, db, "LUCK ROYALE SPIN", on_reward=_on_free_spin_ad)
                             if getattr(ad_mgr, "last_status", "") == "QUIT": return QUIT_TOKEN
                         elif pl == "free_crate":
@@ -245,7 +223,7 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                             if getattr(ad_mgr, "last_status", "") == "QUIT": return QUIT_TOKEN
                         elif pl == "cyber_spin":
                             if db.get("gems", 0) < 15: status_msg, status_col = "NEED 15 NOVA CORES", RED; sfx.play("error")
-                            else: db["gems"] -= 15; spin_vel, spin_cb = 0.65, (lambda: _finish_spin("free_crate" if False else "cyber_done"))
+                            else: db["gems"] -= 15; spin_vel, spin_cb = 0.65, (lambda: _finish_spin("cyber_done"))
                         else: _finish_spin("recon")
                     elif ak == "daily_login": ok, status_msg = claim_daily_login(db); status_col = GREEN if ok else RED; sfx.play("achievement" if ok else "error")
                     elif ak == "pass_tier": ok, status_msg = claim_pass_tier(db, pl); status_col = GREEN if ok else RED; sfx.play("achievement" if ok else "error")

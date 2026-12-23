@@ -1,29 +1,23 @@
 from collections import deque
-import os
-import pygame
+import os, pygame
 try:
     from PIL import Image, ImageSequence
     HAS_PIL = True
     LANCZOS = getattr(getattr(Image, "Resampling", Image), "LANCZOS", Image.BICUBIC)
 except Exception:
     Image = ImageSequence = None
-    HAS_PIL = False
-    LANCZOS = None
+    HAS_PIL, LANCZOS = False, None
 from paths import resolve_asset, list_asset_files
-from config import (
-    WIDTH, HEIGHT, ARENA_W, ARENA_H, CYAN, ORANGE,
-    SHIP_CONFIG, SKINS_CONFIG, PILOTS_CONFIG, PETS_CONFIG, BOSS_KEYS, ROT_STEP, BG_LABELS,
-)
+from config import WIDTH, HEIGHT, ARENA_W, ARENA_H, CYAN, ORANGE, SHIP_CONFIG, SKINS_CONFIG, PILOTS_CONFIG, PETS_CONFIG, BOSS_KEYS, ROT_STEP, BG_LABELS
 
 _SKIN_PACK_CACHE, _SCREEN_BG_CACHE, _UI_ICON_CACHE = {}, {}, {}
-
 
 def _load_font(font_file, size, fallback_file="Orbitron-Bold.ttf", allow_sys=False):
     p = resolve_asset("fonts", font_file) if font_file else None
     if p:
         try:
             fb_p = resolve_asset("fonts", fallback_file)
-            if not allow_sys or not (fb_p and os.path.getsize(p) == os.path.getsize(fb_p)):
+            if not allow_sys or not (fb_p and font_file != fallback_file and os.path.getsize(p) == os.path.getsize(fb_p)):
                 return pygame.font.Font(p, size)
         except Exception: pass
     if allow_sys:
@@ -38,18 +32,19 @@ def _load_font(font_file, size, fallback_file="Orbitron-Bold.ttf", allow_sys=Fal
         except Exception: pass
     return pygame.font.Font(None, int(size * 1.25))
 
-
 def load_fonts():
     return {
-        "title": _load_font("Orbitron-Bold.ttf", 44), "h1": _load_font("Orbitron-Bold.ttf", 34),
-        "h2": _load_font("Orbitron-Bold.ttf", 24), "ui_bold": _load_font("Orbitron-Bold.ttf", 20),
-        "hud": _load_font("JetBrainsMono-Bold.ttf", 19, allow_sys=True),
-        "small": _load_font("JetBrainsMono-Bold.ttf", 17, allow_sys=True),
-        "tiny": _load_font("JetBrainsMono-Bold.ttf", 15, allow_sys=True),
-        "dmg": _load_font("JetBrainsMono-Bold.ttf", 21, allow_sys=True),
-        "mono": _load_font("JetBrainsMono-Bold.ttf", 17, allow_sys=True),
+        "title": _load_font("Orbitron-Bold.ttf", 44),
+        "h1": _load_font("Orbitron-Bold.ttf", 33),
+        "h2": _load_font("Exo2-ExtraBold.ttf", 24, "Orbitron-Bold.ttf"),
+        "ui_bold": _load_font("Exo2-ExtraBold.ttf", 20, "Orbitron-Bold.ttf"),
+        "btn": _load_font("Exo2-ExtraBold.ttf", 21, "Orbitron-Bold.ttf"),
+        "hud": _load_font("JetBrainsMono-Bold.ttf", 19, "Orbitron-Bold.ttf", allow_sys=True),
+        "small": _load_font("Rajdhani-Bold.ttf", 20, "JetBrainsMono-Bold.ttf", allow_sys=True),
+        "tiny": _load_font("Rajdhani-Bold.ttf", 16, "JetBrainsMono-Bold.ttf", allow_sys=True),
+        "dmg": _load_font("JetBrainsMono-Bold.ttf", 21, "Orbitron-Bold.ttf", allow_sys=True),
+        "mono": _load_font("JetBrainsMono-Bold.ttf", 17, "Orbitron-Bold.ttf", allow_sys=True),
     }
-
 
 def _cover_crop_pg(surf, tw, th):
     w, h = surf.get_size()
@@ -58,12 +53,10 @@ def _cover_crop_pg(surf, tw, th):
     scaled = pygame.transform.smoothscale(surf, (max(tw, int(round(w * sc))), max(th, int(round(h * sc)))))
     return scaled.subsurface(pygame.Rect(max(0, (scaled.get_width() - tw) // 2), max(0, (scaled.get_height() - th) // 2), tw, th)).copy()
 
-
 def load_splash_surface(tw=WIDTH, th=HEIGHT):
     p = resolve_asset("splash.png")
     try: return _cover_crop_pg(pygame.image.load(p), tw, th).convert() if p else None
     except Exception: return None
-
 
 def get_ui_icon(assets, key, size):
     ui_icons = (assets.get("ui_icons") or {}) if isinstance(assets, dict) else {}
@@ -74,15 +67,13 @@ def get_ui_icon(assets, key, size):
     ck = (key, sz)
     hit = _UI_ICON_CACHE.get(ck)
     if hit is None:
-        if len(_UI_ICON_CACHE) > 96: _UI_ICON_CACHE.clear()
+        if len(_UI_ICON_CACHE) > 128: _UI_ICON_CACHE.clear()
         hit = pygame.transform.smoothscale(raw, sz)
         _UI_ICON_CACHE[ck] = hit
     return hit
 
-
 def draw_screen_bg(canvas, assets, bg_idx=0, dim_alpha=95, use_lobby=False):
-    bgs = assets.get("bgs") or []
-    cw, ch = canvas.get_size()
+    bgs, cw, ch = (assets.get("bgs") or []), *canvas.get_size()
     bg_surf = assets.get("lobby_bg") if (use_lobby and assets.get("lobby_bg") is not None) else None
     if bg_surf is None:
         if not bgs: canvas.fill((6, 10, 22)); return
@@ -94,32 +85,21 @@ def draw_screen_bg(canvas, assets, bg_idx=0, dim_alpha=95, use_lobby=False):
         if len(_SCREEN_BG_CACHE) > 10: _SCREEN_BG_CACHE.clear()
         baked = _cover_crop_pg(bg_surf, cw, ch).convert()
         if da > 0:
-            dim = pygame.Surface((cw, ch), pygame.SRCALPHA)
-            dim.fill((4, 8, 20, da))
-            baked.blit(dim, (0, 0))
-        cached = baked.convert()
-        _SCREEN_BG_CACHE[ck] = cached
+            dim = pygame.Surface((cw, ch), pygame.SRCALPHA); dim.fill((4, 8, 20, da)); baked.blit(dim, (0, 0))
+        cached = baked.convert(); _SCREEN_BG_CACHE[ck] = cached
     canvas.blit(cached, (0, 0))
 
-
 class _LazyRotDict(dict):
-    def __init__(self, src_surf, scale=0.34):
-        super().__init__()
-        self._src, self._sc = src_surf, scale
+    def __init__(self, src_surf, scale=0.34): super().__init__(); self._src, self._sc = src_surf, scale
     def __missing__(self, d):
-        v = pygame.transform.rotozoom(self._src, d - 90, self._sc)
-        self[d] = v
-        return v
-
+        if len(self) > 200: self.clear()
+        v = pygame.transform.rotozoom(self._src, d - 90, self._sc); self[d] = v; return v
 
 def ensure_ship_rot_cache(pack):
     hi_pg, fl_pg, p112, p40, rot_hi, rot_fl = pack
     if not isinstance(rot_hi, _LazyRotDict):
-        rot_hi = _LazyRotDict(hi_pg, 0.34)
-        rot_fl = _LazyRotDict(fl_pg, 0.34)
-        return (hi_pg, fl_pg, p112, p40, rot_hi, rot_fl)
+        return (hi_pg, fl_pg, p112, p40, _LazyRotDict(hi_pg, 0.34), _LazyRotDict(fl_pg, 0.34))
     return pack
-
 
 def get_tinted_ship_pack(ship_assets, ship_key, skin_id="default"):
     base = ship_assets[ship_key]
@@ -129,14 +109,10 @@ def get_tinted_ship_pack(ship_assets, ship_key, skin_id="default"):
     ck = (ship_key, skin_id)
     if ck in _SKIN_PACK_CACHE: return _SKIN_PACK_CACHE[ck]
     if len(_SKIN_PACK_CACHE) > 12: _SKIN_PACK_CACHE.clear()
-    hi_pg, fl_pg = base[0], base[1]
-    tinted = hi_pg.copy()
-    tr, tg, tb = tint
+    hi_pg, fl_pg = base[0], base[1]; tinted = hi_pg.copy(); tr, tg, tb = tint
     tinted.fill((min(255, int(tr * 0.65 + 90)), min(255, int(tg * 0.65 + 90)), min(255, int(tb * 0.65 + 90)), 255), special_flags=pygame.BLEND_RGBA_MULT)
     pack = (tinted, fl_pg, pygame.transform.smoothscale(tinted, (112, 112)), pygame.transform.smoothscale(tinted, (40, 40)), {}, {})
-    _SKIN_PACK_CACHE[ck] = pack
-    return pack
-
+    _SKIN_PACK_CACHE[ck] = pack; return pack
 
 def _load_rgba_scaled(folder, filename, size):
     p = resolve_asset(folder, filename)
@@ -149,61 +125,43 @@ def _load_rgba_scaled(folder, filename, size):
         return img
     except Exception: return None
 
-
 def _load_sprite_pack(folder, filename, direct_path=None):
     path = direct_path or resolve_asset(folder, filename)
     if not path: return None
     try:
-        raw = pygame.image.load(path).convert_alpha()
-        bb = raw.get_bounding_rect(min_alpha=12)
+        raw = pygame.image.load(path).convert_alpha(); bb = raw.get_bounding_rect(min_alpha=12)
         if bb.width > 4 and bb.height > 4: raw = raw.subsurface(bb).copy()
-        rw, rh = raw.get_size()
-        sc = 196.0 / float(max(1, rw, rh))
+        rw, rh = raw.get_size(); sc = 196.0 / float(max(1, rw, rh))
         scaled = pygame.transform.smoothscale(raw, (max(1, int(round(rw * sc))), max(1, int(round(rh * sc)))))
-        hi_pg = pygame.Surface((210, 210), pygame.SRCALPHA)
-        hi_pg.blit(scaled, ((210 - scaled.get_width()) // 2, (210 - scaled.get_height()) // 2))
+        hi_pg = pygame.Surface((210, 210), pygame.SRCALPHA); hi_pg.blit(scaled, ((210 - scaled.get_width()) // 2, (210 - scaled.get_height()) // 2))
         fl_pg = pygame.mask.from_surface(hi_pg).to_surface(setcolor=(255, 255, 255, 255), unsetcolor=(0, 0, 0, 0)).convert_alpha()
         return hi_pg, fl_pg, pygame.transform.smoothscale(hi_pg, (112, 112)), pygame.transform.smoothscale(hi_pg, (40, 40)), {}, {}
     except Exception: return None
 
-
 def _auto_register_ship(fn, pack):
     if fn in SHIP_CONFIG or fn in BOSS_KEYS: return
-    col = pygame.transform.average_color(pack[0])[:3]
-    bright = tuple(max(80, min(255, c + 60)) for c in col)
+    col = pygame.transform.average_color(pack[0])[:3]; bright = tuple(max(80, min(255, c + 60)) for c in col)
     nm = os.path.splitext(fn)[0].replace("-removebg-preview", "").replace("ship_", "").replace("_", " ").strip().title() or "Vanguard X"
-    SHIP_CONFIG[fn] = {
-        "name": nm, "max_hp": 124, "max_shield": 78, "speed": 0.75, "radius": 26,
-        "weapon": "twin", "ability": "Phase Dash", "ult": "meteor_rain",
-        "desc": f"Custom prototype {nm} interceptor.", "color": bright, "bullet_color": bright,
-        "tier": "ELITE", "unlock_cost": 0, "unlock_currency": "free",
-        "muzzles": [(28, -10, 0.95), (28, 10, 0.95)], "thrusters": [(-25, -8, 5, bright), (-25, 8, 5, ORANGE)],
-    }
-
+    SHIP_CONFIG[fn] = {"name": nm, "max_hp": 124, "max_shield": 78, "speed": 0.75, "radius": 26, "weapon": "twin", "ability": "Phase Dash", "ult": "meteor_rain", "desc": f"Custom prototype {nm} interceptor.", "color": bright, "bullet_color": bright, "tier": "ELITE", "unlock_cost": 0, "unlock_currency": "free", "muzzles": [(28, -10, 0.95), (28, 10, 0.95)], "thrusters": [(-25, -8, 5, bright), (-25, 8, 5, ORANGE)]}
 
 def _load_pilot_pack(filename, color):
-    path = resolve_asset("pilots", filename) if filename else None
-    surf = None
+    path = resolve_asset("pilots", filename) if filename else None; surf = None
     if path:
         try: surf = _cover_crop_pg(pygame.image.load(path).convert_alpha(), 144, 144)
         except Exception: surf = None
-    if surf is None:
-        surf = pygame.Surface((144, 144), pygame.SRCALPHA); pygame.draw.circle(surf, (18, 28, 54), (72, 72), 68)
+    if surf is None: surf = pygame.Surface((144, 144), pygame.SRCALPHA); pygame.draw.circle(surf, (18, 28, 54), (72, 72), 68)
     pygame.draw.rect(surf, (*color[:3], 180), (2, 2, 140, 140), 3, border_radius=14)
     return {"lg": surf, "md": pygame.transform.smoothscale(surf, (88, 88)), "sm": pygame.transform.smoothscale(surf, (52, 52))}
 
-
 def _load_asteroid_frames():
-    path = resolve_asset("gifs", "astroid.gif")
-    lg, sm = [], []
+    path = resolve_asset("gifs", "astroid.gif"); lg, sm = [], []
     if not path or not HAS_PIL: return lg, sm
     try:
         with Image.open(path) as gif:
             base = Image.new("RGBA", gif.size, (0, 0, 0, 0))
             for fr in ImageSequence.Iterator(gif):
                 if len(lg) >= 12: break
-                cur = base.copy(); cur.alpha_composite(fr.convert("RGBA"))
-                cr = cur.resize((78, 78), LANCZOS); px = cr.load()
+                cur = base.copy(); cur.alpha_composite(fr.convert("RGBA")); cr = cur.resize((78, 78), LANCZOS); px = cr.load()
                 if px[0, 0][3] > 200 and max(px[0, 0][:3]) < 34:
                     q, vis = deque([(0, 0), (77, 0), (0, 77), (77, 77)]), set()
                     while q:
@@ -215,19 +173,14 @@ def _load_asteroid_frames():
                             for nx, ny in ((ax+1, ay), (ax-1, ay), (ax, ay+1), (ax, ay-1)):
                                 if 0 <= nx < 78 and 0 <= ny < 78 and (nx, ny) not in vis: q.append((nx, ny))
                 lg.append(pygame.image.fromstring(cr.tobytes(), cr.size, "RGBA").convert_alpha())
-                sm_i = cr.resize((42, 42), LANCZOS)
-                sm.append(pygame.image.fromstring(sm_i.tobytes(), sm_i.size, "RGBA").convert_alpha())
-                base = cur
+                sm_i = cr.resize((42, 42), LANCZOS); sm.append(pygame.image.fromstring(sm_i.tobytes(), sm_i.size, "RGBA").convert_alpha()); base = cur
     except Exception: pass
     return lg, sm
 
-
 def load_all_assets(progress_cb=None):
     _SKIN_PACK_CACHE.clear(); _SCREEN_BG_CACHE.clear(); _UI_ICON_CACHE.clear()
-    cb = progress_cb if callable(progress_cb) else (lambda *_: None)
-    cb(0.05, "LOADING FONTS..."); fonts = load_fonts()
-    bgs, lobby_bg = [], None
-    bg_files = list_asset_files("backgrounds", (".png", ".jpg", ".jpeg", ".webp"))
+    cb = progress_cb if callable(progress_cb) else (lambda *_: None); cb(0.05, "LOADING FONTS..."); fonts = load_fonts()
+    bgs, lobby_bg = [], None; bg_files = list_asset_files("backgrounds", (".png", ".jpg", ".jpeg", ".webp"))
     for bi, (fn, fp) in enumerate(bg_files):
         cb(0.07 + 0.12 * (bi / float(max(1, len(bg_files)))), f"LOADING ARENA {bi + 1}/{len(bg_files)}...")
         try:
@@ -236,8 +189,7 @@ def load_all_assets(progress_cb=None):
             if fn.lower() == "lobby_bridge.png": lobby_bg = s
             else: bgs.append((BG_LABELS.get(fn.lower(), os.path.splitext(fn)[0].upper()), s))
         except Exception: pass
-    if not bgs:
-        surf = pygame.Surface((ARENA_W, ARENA_H)); surf.fill((6, 10, 24)); bgs = [("DEEP NEBULA", surf)]
+    if not bgs: surf = pygame.Surface((ARENA_W, ARENA_H)); surf.fill((6, 10, 24)); bgs = [("DEEP NEBULA", surf)]
     ships, disk_ships = {}, dict(list_asset_files("ships", (".png", ".jpg", ".jpeg", ".webp")))
     all_keys = list(dict.fromkeys(list(SHIP_CONFIG.keys()) + list(BOSS_KEYS) + list(disk_ships.keys())))
     for i, sf in enumerate(all_keys):
@@ -245,8 +197,8 @@ def load_all_assets(progress_cb=None):
         pack = _load_sprite_pack("ships", sf, disk_ships.get(sf))
         if pack: _auto_register_ship(sf, pack); ships[sf] = pack
         elif sf in SHIP_CONFIG or sf in BOSS_KEYS:
-            col = SHIP_CONFIG.get(sf, {}).get("color", CYAN)
-            fb = pygame.Surface((210, 210), pygame.SRCALPHA); pygame.draw.polygon(fb, col, [(105, 12), (24, 188), (105, 150), (186, 188)])
+            col = SHIP_CONFIG.get(sf, {}).get("color", CYAN); fb = pygame.Surface((210, 210), pygame.SRCALPHA)
+            pygame.draw.polygon(fb, col, [(105, 12), (24, 188), (105, 150), (186, 188)])
             fl = pygame.Surface((210, 210), pygame.SRCALPHA); pygame.draw.polygon(fl, (255, 255, 255), [(105, 12), (24, 188), (105, 150), (186, 188)])
             ships[sf] = (fb, fl, pygame.transform.smoothscale(fb, (112, 112)), pygame.transform.smoothscale(fb, (40, 40)), {}, {})
     cb(0.72, "LOADING VFX & PROJECTILES...")
@@ -255,7 +207,7 @@ def load_all_assets(progress_cb=None):
     for pk in ("missile", "katana"):
         if projectiles.get(pk): projectiles[pk + "_rots"] = {d: pygame.transform.rotozoom(projectiles[pk], d - 90, 1.0) for d in range(0, 360, ROT_STEP)}
     cb(0.84, "LOADING UI & COMPANIONS...")
-    ui_icons = {os.path.splitext(fn)[0].lower(): _load_rgba_scaled("ui", fn, (320, 220) if "pedestal" in fn.lower() else (160 if ("crate" in fn.lower() or "boss" in fn.lower()) else 56))
+    ui_icons = {os.path.splitext(fn)[0].lower(): _load_rgba_scaled("ui", fn, (320, 220) if "pedestal" in fn.lower() else None)
                 for fn, _ in list_asset_files("ui", (".png",))}
     for rk_i, rk_nm in enumerate(("bronze", "silver", "gold", "platinum", "diamond", "ace", "conqueror"), 1):
         img = _load_rgba_scaled("ui", f"rank_{rk_i}_{rk_nm}.png", 64)
@@ -265,8 +217,7 @@ def load_all_assets(progress_cb=None):
         if pcfg.get("file"):
             pk = _load_sprite_pack("pets", pcfg["file"])
             if pk:
-                hi = pygame.transform.smoothscale(pk[0], (56, 56)); prev = pk[2].copy()
-                pygame.draw.circle(prev, (*pcfg["color"][:3], 170), (56, 56), 52, 2)
+                hi = pygame.transform.smoothscale(pk[0], (56, 56)); prev = pk[2].copy(); pygame.draw.circle(prev, (*pcfg["color"][:3], 170), (56, 56), 52, 2)
                 pets[pid] = {"hi": hi, "prev": prev, "hud": pk[3], "rots": {d: pygame.transform.rotozoom(hi, d - 90, 1.0) for d in range(0, 360, ROT_STEP)}}
     pilots = {pid: _load_pilot_pack(pcfg.get("file"), pcfg["color"]) for pid, pcfg in PILOTS_CONFIG.items()}
     ast_lg, ast_sm = _load_asteroid_frames()
@@ -274,5 +225,4 @@ def load_all_assets(progress_cb=None):
     try: icon = pygame.transform.smoothscale(pygame.image.load(ic_p).convert_alpha(), (64, 64)) if ic_p else None
     except Exception: icon = None
     cb(1.0, "READY")
-    return {"fonts": fonts, "bgs": bgs, "lobby_bg": lobby_bg, "ships": ships, "pets": pets, "pilots": pilots,
-            "ast_large": ast_lg, "ast_small": ast_sm, "icon": icon, "vfx": vfx, "projectiles": projectiles, "ui_icons": ui_icons}
+    return {"fonts": fonts, "bgs": bgs, "lobby_bg": lobby_bg, "ships": ships, "pets": pets, "pilots": pilots, "ast_large": ast_lg, "ast_small": ast_sm, "icon": icon, "vfx": vfx, "projectiles": projectiles, "ui_icons": ui_icons}
