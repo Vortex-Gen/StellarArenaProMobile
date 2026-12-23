@@ -169,9 +169,9 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
         fx.spawn_orbs(en.x, en.y, 7 if is_b else 3, 2 if is_b else 1)
         fx.trigger_shake(15 if is_b else 8, 6 if is_b else 2)
         sfx.play("explosion")
-        kill_feed.append((f"DESTROYED {en.name.upper()}", GOLD if is_b else CYAN, 200))
+        kill_feed.append([f"DESTROYED {en.name.upper()}", GOLD if is_b else CYAN, 200])
         ks_msg = trigger_killstreak(me_ship, kill_streak, enemies, missiles, fx, sfx, arena_mode)
-        if ks_msg: kill_feed.append((ks_msg, GOLD, 210))
+        if ks_msg: kill_feed.append([ks_msg, GOLD, 210])
         ann_txt, ann_col = ("BOSS OBLITERATED!", GOLD) if is_b else {1: ("FIRST BLOOD!", CYAN), 2: ("DOUBLE KILL!", GREEN), 3: ("TRIPLE KILL!", GOLD)}.get(kill_streak, ("GODLIKE!", MAGENTA))
         ann_timer = 105
         if is_lan_host:

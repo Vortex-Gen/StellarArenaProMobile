@@ -53,7 +53,7 @@ def apply_immersive_mode():
             if sdk >= 28:
                 try:
                     lp = window.getAttributes()
-                    lp.layoutInDisplayCutoutMode = 2
+                    lp.layoutInDisplayCutoutMode = 1
                     window.setAttributes(lp)
                 except Exception: pass
             if sdk >= 30:

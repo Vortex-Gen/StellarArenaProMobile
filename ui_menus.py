@@ -66,7 +66,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
     while True:
         pulse += 0.06
         if int(pulse * 10) % 30 == 0: ad_mgr.poll_preload()
-        draw_screen_bg(canvas, assets, bg_idx, dim_alpha=34, use_lobby=True)
+        draw_screen_bg(canvas, assets, bg_idx, dim_alpha=90, use_lobby=True)
         ppos = tracker.pressed_pos()
         bg_name = bgs[bg_idx % len(bgs)][0] if bgs else "DEEP SPACE"
 
@@ -208,7 +208,7 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
 
     while True:
         pulse += 0.07
-        draw_screen_bg(canvas, assets, bg_idx, dim_alpha=40, use_lobby=True)
+        draw_screen_bg(canvas, assets, bg_idx, dim_alpha=95, use_lobby=True)
         bg_name, ppos = (bgs[bg_idx % len(bgs)][0] if bgs else "DEFAULT"), tracker.pressed_pos()
         pygame.draw.rect(canvas, (8, 14, 28), (0, 0, WIDTH, 90)); pygame.draw.line(canvas, CYAN, (0, 90), (WIDTH, 90), 2)
         draw_aaa_btn(canvas, back_r, "< MENU", fonts["ui_bold"], GRAY, (20, 30, 52), WHITE, pressed=bool(ppos and back_r.collidepoint(*ppos)))
