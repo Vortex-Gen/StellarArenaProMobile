@@ -219,8 +219,6 @@ class LanSession:
         elif t == "st": self.latest_state = msg.get("d", {})
         elif t == "ev": self._events.append(msg.get("d", {}))
         elif t == "over": self.latest_match_over = msg.get("d", {})
-        elif t == "ping":
-            pkt = {"slot": slot, "txt": str(msg.get("txt", ""))[:18]}; self._pings.append(pkt); self.send_json({"type": "ping", **pkt})
         elif t == "ping": self._pings.append({"slot": int(msg.get("slot", 1)), "txt": str(msg.get("txt", ""))[:18]})
         elif t == "rematch":
             if msg.get("all"): self.peer_wants_rematch = True

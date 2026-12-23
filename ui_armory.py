@@ -1,7 +1,7 @@
 import pygame
 from assets_loader import draw_screen_bg
 from config import (
-    WIDTH, HEIGHT, PANEL_BG, CYAN, YELLOW, GREEN, MAGENTA, RED, WHITE, GRAY, GOLD,
+    WIDTH, HEIGHT, PANEL_BG, CYAN, YELLOW, GREEN, MAGENTA, RED, WHITE, GRAY, GOLD, ORANGE,
     PILOTS_CONFIG, PETS_CONFIG, CHIPS_CONFIG, SQUAD_BONDS,
 )
 from lifecycle import QUIT_TOKEN
