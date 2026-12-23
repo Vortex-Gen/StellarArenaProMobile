@@ -86,7 +86,7 @@ class FXManager:
         return s
 
     def add_particles(self, x, y, color, count=10, speed_range=(1.5, 5.5), life=22, radius=2.5):
-        cap = 22 if self.quality == "BATTERY" else (55 if self.quality == "HIGH" else 90)
+        cap = 18 if self.quality == "BATTERY" else (34 if self.quality == "HIGH" else 64)
         if len(self.particles) >= cap: return
         n = max(1, count // 3) if self.quality == "BATTERY" else (count if self.quality == "ULTRA" else max(2, int(count * 0.65)))
         for _ in range(n):
@@ -237,9 +237,11 @@ class FXManager:
             surface.blit(g, (int(x - cam_x) - g.get_width() // 2, int(y - cam_y) - g.get_height() // 2), special_flags=pygame.BLEND_RGB_ADD)
         for p in self.particles:
             ratio = p[4] / max(1, p[5]); px, py = int(p[0] - cam_x), int(p[1] - cam_y)
-            if self.quality != "BATTERY":
+            if self.quality == "ULTRA":
                 g = _get_glow(p[6], max(4, int(p[7] * 2.2 * ratio)))
                 surface.blit(g, (px - g.get_width() // 2, py - g.get_height() // 2), special_flags=pygame.BLEND_RGB_ADD)
+            elif self.quality == "HIGH":
+                pygame.draw.circle(surface, p[6], (px, py), max(2, int(p[7] * 1.3 * ratio)))
             else:
                 pygame.draw.line(surface, p[6], (px, py), (int(px - p[2] * 1.4), int(py - p[3] * 1.4)), 2)
         for hx, hy, col, sz, _ in self.hitmarkers:

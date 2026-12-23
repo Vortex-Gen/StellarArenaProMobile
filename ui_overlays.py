@@ -278,7 +278,9 @@ def second_wind_revive_modal(screen, canvas, viewport, clock, assets, sfx, db):
         draw_aaa_btn(canvas, skip_r, "NO THANKS", fonts["ui_bold"], RED, pressed=bool(ppos and skip_r.collidepoint(*ppos)))
         viewport.present(screen, canvas)
         quit_req, back_req, tap = tracker.process(viewport, sfx)
-        if quit_req or back_req:
+        if quit_req:
+            return QUIT_TOKEN
+        if back_req:
             return False
         if tap:
             if hit_tap(ad_r, tap):

@@ -425,6 +425,8 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                         touch_ctrl.reset()
                         if perk_draft_overlay(screen, canvas, viewport, clock, fonts, sfx, [me_ship]) == QUIT_TOKEN: return QUIT_TOKEN, sector_idx
                         touch_ctrl.reset()
+                        pygame.event.clear()
+                    fx.hitstop = 0; fx.slowmo_timer = 0; accum = 0.0; clock.tick(FPS)
                     bullets.clear(); missiles.clear(); powerups.clear(); hazards.reset()
                     enemies = spawn_wave_enemies(ships_assets, wave_num, boss_raid=(eff_mode == "BOSS_RUSH"), vfx_assets=vfx_assets, proj_assets=proj_assets); opp_ship = enemies[0]
                     has_b = any(isinstance(e, BossShip) for e in enemies); sfx.play_bgm("boss" if has_b else "battle")
@@ -511,7 +513,7 @@ def main():
         screen = pygame.display.set_mode((info.current_w or WIDTH, info.current_h or HEIGHT), pygame.RESIZABLE)
     pygame.display.set_caption(APP_TITLE)
     apply_immersive_mode()
-    viewport = Viewport(WIDTH, HEIGHT, sdl_scaled=False, fill_screen=False)
+    viewport = Viewport(WIDTH, HEIGHT, sdl_scaled=False, fill_screen=(settings.get("screen_fit", "FULLSCREEN") != "SAFE_FIT"))
     for _ in range(6):
         for _ev in pygame.event.get():
             handle_common_event(_ev, None, viewport)
@@ -605,7 +607,16 @@ def main():
                 sfx.play_bgm("menu"); break
             if lan_info: lan_info[0].close(); sfx.play_bgm("menu")
         except Exception as exc:
-            _log_crash(exc); sfx.play_bgm("menu"); pygame.time.wait(250)
+            _log_crash(exc)
+            try:
+                canvas.fill((12, 10, 22))
+                et = assets["fonts"]["small"].render(f"RECOVERED FROM ERROR: {str(exc)[:68]}", True, RED)
+                canvas.blit(et, (WIDTH // 2 - et.get_width() // 2, HEIGHT // 2 - 12))
+                viewport.present(screen, canvas)
+                pygame.time.wait(1400)
+            except Exception:
+                pass
+            sfx.play_bgm("menu"); pygame.time.wait(250)
     pygame.quit()
 
 

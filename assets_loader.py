@@ -102,11 +102,22 @@ def draw_screen_bg(canvas, assets, bg_idx=0, dim_alpha=95, use_lobby=False):
     canvas.blit(cached, (0, 0))
 
 
+class _LazyRotDict(dict):
+    def __init__(self, src_surf, scale=0.34):
+        super().__init__()
+        self._src, self._sc = src_surf, scale
+    def __missing__(self, d):
+        v = pygame.transform.rotozoom(self._src, d - 90, self._sc)
+        self[d] = v
+        return v
+
+
 def ensure_ship_rot_cache(pack):
-    hi_pg, fl_pg, _, _, rot_hi, rot_fl = pack
-    if not rot_hi or not rot_fl:
-        rot_hi.update({d: pygame.transform.rotozoom(hi_pg, d - 90, 0.34) for d in range(0, 360, ROT_STEP)})
-        rot_fl.update({d: pygame.transform.rotozoom(fl_pg, d - 90, 0.34) for d in range(0, 360, ROT_STEP)})
+    hi_pg, fl_pg, p112, p40, rot_hi, rot_fl = pack
+    if not isinstance(rot_hi, _LazyRotDict):
+        rot_hi = _LazyRotDict(hi_pg, 0.34)
+        rot_fl = _LazyRotDict(fl_pg, 0.34)
+        return (hi_pg, fl_pg, p112, p40, rot_hi, rot_fl)
     return pack
 
 

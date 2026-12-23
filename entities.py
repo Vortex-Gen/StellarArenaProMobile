@@ -20,8 +20,8 @@ def _boss_rots(hi_img, fl_img):
         return hit[2], hit[3]
     if len(_BOSS_ROT_CACHE) > 8:
         _BOSS_ROT_CACHE.clear()
-    r_hi = {d: pygame.transform.rotozoom(hi_img, d - 90, 0.66) for d in range(0, 360, ROT_STEP)}
-    r_fl = {}
+    from assets_loader import _LazyRotDict
+    r_hi, r_fl = _LazyRotDict(hi_img, 0.66), _LazyRotDict(fl_img, 0.66)
     _BOSS_ROT_CACHE[key] = (hi_img, fl_img, r_hi, r_fl)
     return r_hi, r_fl
 
@@ -172,7 +172,7 @@ class Spaceship:
                     en.take_damage(55, fx, sfx, self, False, True)
             fx.add_text(self.x, self.y - 34, "EMP STORM!", CYAN)
         elif self.ult_type in ("drone_swarm", "meteor_rain"):
-            valid = [e for e in enemies if e.health > 0 and getattr(e, "downed_timer", 0) == 0]
+            valid = [e for e in (enemies or ()) if e.health > 0 and getattr(e, "downed_timer", 0) == 0]
             for off in range(-45, 50, 15):
                 missiles.append(HomingMissile(self.x, self.y, (self.angle + off) % 360, self.side,
                                               random.choice(valid) if valid else None, GOLD, self, 20.0, True, self.proj_assets))

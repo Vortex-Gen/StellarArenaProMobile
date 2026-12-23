@@ -67,6 +67,7 @@ def perk_draft_overlay(screen, canvas, viewport, clock, fonts, sfx, players):
     p1 = players[0] if players else None
     p1_perks = getattr(p1, "perks", {}) if p1 else {}
     cur_syns = set(getattr(p1, "synergies", ())) if p1 else set()
+    pygame.event.clear()
     pulse, tracker = 0.0, UITapTracker()
 
     while True:
