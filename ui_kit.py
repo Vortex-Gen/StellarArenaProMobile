@@ -90,14 +90,31 @@ def _draw_btn_icon(surf, icon, cx, cy, col):
         pygame.draw.line(surf, col, (cx, cy + 2), (cx, cy + 7), 2); pygame.draw.line(surf, col, (cx - 5, cy + 7), (cx + 5, cy + 7), 2)
 
 
-def draw_aaa_btn(surf, rect, text, font, border_col, bg_col=(16, 25, 48), text_col=WHITE, pressed=False, accent_bar=False, icon=None, shimmer_t=0.0):
+def draw_aaa_btn(surf, rect, text, font, border_col, bg_col=(16, 25, 48), text_col=WHITE, pressed=False, accent_bar=False, icon=None, shimmer_t=0.0, bg_alpha=255):
     r = rect.move(0, 2) if pressed else rect
-    if not pressed: pygame.draw.polygon(surf, (3, 6, 14), _chamfer_pts(r.move(0, 4), 10))
     base = (min(255, bg_col[0] + 24), min(255, bg_col[1] + 28), min(255, bg_col[2] + 38)) if pressed else bg_col
     pts = _chamfer_pts(r, 10)
-    pygame.draw.polygon(surf, base, pts)
-    top_pts = [(r.x + 10, r.y + 2), (r.right - 10, r.y + 2), (r.right - 3, r.y + 9), (r.right - 3, r.centery), (r.x + 3, r.centery), (r.x + 3, r.y + 9)]
-    pygame.draw.polygon(surf, (min(255, base[0] + 14), min(255, base[1] + 18), min(255, base[2] + 26)), top_pts)
+    if bg_alpha < 255:
+        gk = ("btn", r.width, r.height, tuple(base[:3]), tuple(border_col[:3]), int(bg_alpha), bool(pressed), bool(accent_bar))
+        gp = _GLASS_CACHE.get(gk)
+        if gp is None:
+            if len(_GLASS_CACHE) > 96: _GLASS_CACHE.clear()
+            gp = pygame.Surface((r.width, r.height + 4), pygame.SRCALPHA)
+            lr = pygame.Rect(0, 0, r.width, r.height)
+            lp = _chamfer_pts(lr, 10)
+            if not pressed: pygame.draw.polygon(gp, (3, 6, 14, min(140, bg_alpha)), _chamfer_pts(lr.move(0, 3), 10))
+            pygame.draw.polygon(gp, (*base[:3], int(bg_alpha)), lp)
+            tp = [(10, 2), (r.width - 10, 2), (r.width - 3, 9), (r.width - 3, r.height // 2), (3, r.height // 2), (3, 9)]
+            pygame.draw.polygon(gp, (min(255, base[0] + 18), min(255, base[1] + 22), min(255, base[2] + 32), min(230, int(bg_alpha) + 22)), tp)
+            pygame.draw.polygon(gp, (255, 255, 255, 235) if pressed else (*border_col[:3], 225), lp, 3 if pressed else 2)
+            if accent_bar: pygame.draw.rect(gp, (*border_col[:3], 240), (6, 10, 4, max(8, r.height - 20)), border_radius=2)
+            _GLASS_CACHE[gk] = gp
+        surf.blit(gp, r.topleft)
+    else:
+        if not pressed: pygame.draw.polygon(surf, (3, 6, 14), _chamfer_pts(r.move(0, 4), 10))
+        pygame.draw.polygon(surf, base, pts)
+        top_pts = [(r.x + 10, r.y + 2), (r.right - 10, r.y + 2), (r.right - 3, r.y + 9), (r.right - 3, r.centery), (r.x + 3, r.centery), (r.x + 3, r.y + 9)]
+        pygame.draw.polygon(surf, (min(255, base[0] + 14), min(255, base[1] + 18), min(255, base[2] + 26)), top_pts)
     if shimmer_t > 0.0:
         prog = (shimmer_t * 0.55) % 2.4
         if prog < 1.0:

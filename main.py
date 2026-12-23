@@ -511,11 +511,22 @@ def main():
         screen = pygame.display.set_mode((info.current_w or WIDTH, info.current_h or HEIGHT), pygame.RESIZABLE)
     pygame.display.set_caption(APP_TITLE)
     apply_immersive_mode()
+    viewport = Viewport(WIDTH, HEIGHT, sdl_scaled=False, fill_screen=False)
+    for _ in range(6):
+        for _ev in pygame.event.get():
+            handle_common_event(_ev, None, viewport)
+        screen = pygame.display.get_surface() or screen
+        screen.fill((6, 10, 22)); pygame.display.flip()
+        pygame.time.wait(28)
+    viewport.handle_resize(*screen.get_size())
     canvas = pygame.Surface((WIDTH, HEIGHT)).convert()
-    viewport = Viewport(WIDTH, HEIGHT, sdl_scaled=False, fill_screen=(settings.get("screen_fit", "FULL") == "FULL"))
     clock, splash_surf, load_font = pygame.time.Clock(), load_splash_surface(WIDTH, HEIGHT), pygame.font.Font(None, 28)
 
     def _on_prog(pct, msg):
+        nonlocal screen
+        for _ev in pygame.event.get():
+            handle_common_event(_ev, None, viewport)
+        screen = pygame.display.get_surface() or screen
         canvas.blit(splash_surf, (0, 0)) if splash_surf else canvas.fill((6, 10, 22))
         bx, by, bw = (WIDTH - 520) // 2, HEIGHT - 84, 520
         pygame.draw.rect(canvas, (16, 24, 44), (bx, by, bw, 18), border_radius=9)
@@ -523,7 +534,6 @@ def main():
         pygame.draw.rect(canvas, WHITE, (bx, by, bw, 18), 1, border_radius=9)
         ts = load_font.render(str(msg), True, WHITE)
         canvas.blit(ts, (WIDTH // 2 - ts.get_width() // 2, by - 32))
-        pygame.event.pump()
         viewport.present(screen, canvas)
 
     assets = load_all_assets(progress_cb=_on_prog)

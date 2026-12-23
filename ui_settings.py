@@ -57,6 +57,7 @@ def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, s
             elif isinstance(val, bool): v_txt = "ENABLED" if val else "OFF"
             elif isinstance(val, float): v_txt = f"{int(round(val * 100))}%"
             elif key == "ad_consent": v_txt = "NON-PERSONALIZED" if val == "non_personalized" else "PERSONALIZED"
+            elif key == "screen_fit": v_txt = "SAFE FIT (AUTO)"
             else: v_txt = str(val).upper()
             vs = fit_surf(f"<  {v_txt}  >", fonts["hud"], CYAN, 300)
             canvas.blit(vs, (rect.right - vs.get_width() - 22, rect.centery - vs.get_height() // 2))
@@ -87,8 +88,8 @@ def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, s
                     elif key in ("auto_fire", "aim_assist", "haptics", "arena_events", "show_fps"): settings[key] = not bool(settings.get(key, True))
                     elif key == "joystick_type": settings[key] = "FIXED" if settings.get(key) == "FLOATING" else "FLOATING"
                     elif key == "screen_fit":
-                        settings[key] = "FIT_16_9" if settings.get(key, "FULL") == "FULL" else "FULL"
-                        viewport.set_fill(settings[key] == "FULL")
+                        settings[key] = "SAFE_FIT"
+                        viewport.set_fill(False)
                     elif key == "gfx_quality":
                         order = ["HIGH", "ULTRA", "BATTERY"]; cur = settings.get(key, "HIGH")
                         settings[key] = order[(order.index(cur) + 1) % len(order)] if cur in order else "HIGH"

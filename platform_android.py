@@ -22,6 +22,21 @@ def _run_on_ui(activity, fn):
     except Exception: _ACTIVE_RUNNABLES.discard(r)
 
 
+def get_display_cutout_insets():
+    if not is_android(): return (0, 0, 0, 0)
+    try:
+        from jnius import autoclass
+        act = autoclass("org.kivy.android.PythonActivity").mActivity
+        if not act or int(autoclass("android.os.Build$VERSION").SDK_INT) < 28: return (0, 0, 0, 0)
+        decor = act.getWindow().getDecorView() if act.getWindow() else None
+        ins = decor.getRootWindowInsets() if decor is not None else None
+        cut = ins.getDisplayCutout() if ins is not None else None
+        if cut is None: return (0, 0, 0, 0)
+        return (int(cut.getSafeInsetLeft()), int(cut.getSafeInsetTop()), int(cut.getSafeInsetRight()), int(cut.getSafeInsetBottom()))
+    except Exception:
+        return (0, 0, 0, 0)
+
+
 def apply_immersive_mode():
     if not is_android(): return
     try:
@@ -33,12 +48,12 @@ def apply_immersive_mode():
             window = activity.getWindow()
             if not window: return
             LP = autoclass("android.view.WindowManager$LayoutParams")
-            window.addFlags(LP.FLAG_FULLSCREEN | LP.FLAG_LAYOUT_NO_LIMITS)
+            window.addFlags(LP.FLAG_FULLSCREEN)
             sdk = int(autoclass("android.os.Build$VERSION").SDK_INT)
             if sdk >= 28:
                 try:
                     lp = window.getAttributes()
-                    lp.layoutInDisplayCutoutMode = 1
+                    lp.layoutInDisplayCutoutMode = 2
                     window.setAttributes(lp)
                 except Exception: pass
             if sdk >= 30:
@@ -47,8 +62,7 @@ def apply_immersive_mode():
                     ctrl = window.getInsetsController()
                     if ctrl is not None:
                         ctrl.hide(autoclass("android.view.WindowInsets$Type").systemBars())
-                        ctrl.setSystemBarsBehavior(2)
-                        return
+                        ctrl.setSystemBarsBehavior(2); return
                 except Exception: pass
             View = autoclass("android.view.View")
             decor = window.getDecorView()

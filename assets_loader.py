@@ -216,7 +216,9 @@ def load_all_assets(progress_cb=None):
     cb = progress_cb if callable(progress_cb) else (lambda *_: None)
     cb(0.05, "LOADING FONTS..."); fonts = load_fonts()
     bgs, lobby_bg = [], None
-    for fn, fp in list_asset_files("backgrounds", (".png", ".jpg", ".jpeg", ".webp")):
+    bg_files = list_asset_files("backgrounds", (".png", ".jpg", ".jpeg", ".webp"))
+    for bi, (fn, fp) in enumerate(bg_files):
+        cb(0.07 + 0.12 * (bi / float(max(1, len(bg_files)))), f"LOADING ARENA {bi + 1}/{len(bg_files)}...")
         try:
             s = _cover_crop_pg(pygame.image.load(fp), ARENA_W, ARENA_H).convert()
             shade = pygame.Surface((ARENA_W, ARENA_H), pygame.SRCALPHA); shade.fill((4, 8, 20, 34)); s.blit(shade, (0, 0))
