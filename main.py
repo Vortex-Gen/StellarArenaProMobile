@@ -475,13 +475,13 @@ def main():
         os.environ["SDL_ANDROID_TRAP_BACK_BUTTON"] = "1"; os.environ["SDL_TOUCH_MOUSE_EVENTS"] = "0"; os.environ["SDL_MOUSE_TOUCH_EVENTS"] = "0"
         os.environ.setdefault("SDL_HINT_RENDER_DRIVER", "opengles2"); os.environ.setdefault("SDL_HINT_RENDER_SCALE_QUALITY", "1")
     pygame.init(); init_android_platform(); settings, db = load_settings(), load_db()
-    screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN | pygame.DOUBLEBUF) if is_android() else pygame.display.set_mode((pygame.display.Info().current_w or WIDTH, pygame.display.Info().current_h or HEIGHT), pygame.RESIZABLE)
+    screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN) if is_android() else pygame.display.set_mode((pygame.display.Info().current_w or WIDTH, pygame.display.Info().current_h or HEIGHT), pygame.RESIZABLE)
     pygame.display.set_caption(APP_TITLE); apply_immersive_mode()
     viewport = Viewport(WIDTH, HEIGHT, sdl_scaled=False, fill_screen=(settings.get("screen_fit", "FULLSCREEN") != "SAFE_FIT"))
     for _ in range(6):
         for _ev in pygame.event.get(): handle_common_event(_ev, None, viewport)
         screen = pygame.display.get_surface() or screen; screen.fill((6, 10, 22)); pygame.display.flip(); pygame.time.wait(28)
-    viewport.handle_resize(*screen.get_size()); canvas = pygame.Surface((WIDTH, HEIGHT)).convert(screen)
+    viewport.handle_resize(*screen.get_size()); canvas = pygame.Surface((WIDTH, HEIGHT)).convert()
     clock, splash_surf, load_font = pygame.time.Clock(), load_splash_surface(WIDTH, HEIGHT), pygame.font.Font(None, 28)
 
     def _on_prog(pct, msg):
