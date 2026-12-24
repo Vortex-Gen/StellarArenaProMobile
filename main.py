@@ -471,6 +471,19 @@ def _log_crash(exc):
     except Exception: pass
 
 def main():
+    try:
+        _run_app()
+    except Exception as exc:
+        _log_crash(exc)
+        try:
+            sc = pygame.display.get_surface()
+            if sc:
+                sc.fill((20, 8, 18)); pygame.font.init()
+                t = pygame.font.Font(None, 32).render(f'BOOT ERR: {str(exc)[:60]}', True, (255, 70, 90))
+                sc.blit(t, (40, 40)); pygame.display.flip(); pygame.time.wait(3000)
+        except Exception: pass
+
+def _run_app():
     if is_android():
         os.environ["SDL_ANDROID_TRAP_BACK_BUTTON"] = "1"; os.environ["SDL_TOUCH_MOUSE_EVENTS"] = "0"; os.environ["SDL_MOUSE_TOUCH_EVENTS"] = "0"
         os.environ.setdefault("SDL_HINT_RENDER_DRIVER", "opengles2"); os.environ.setdefault("SDL_HINT_RENDER_SCALE_QUALITY", "1")

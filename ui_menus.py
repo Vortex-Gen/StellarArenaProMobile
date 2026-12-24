@@ -9,7 +9,7 @@ from shop_ui import store_and_pass_screen
 from storage import save_settings, save_db
 from tutorial_ui import draw_spotlight_overlay
 from ui_armory import loadout_armory_screen
-from ui_hangar import _persist_bg
+from ui_hangar import hangar_select, _persist_bg
 from ui_kit import fit_surf, draw_aaa_btn, draw_aaa_card, draw_glass_panel, draw_rank_badge, ScrollView, UITapTracker, hit_tap, edit_callsign_modal
 
 def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_diff=1, init_arena=0, init_bg=0):
@@ -114,7 +114,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         can_daily, _, _ = get_daily_login_status(db); has_claim = any(t["progress"] >= t["target"] and not t.get("claimed") for t in ensure_daily_missions(db))
         for dr, bid, blbl, bcol, bic in dock_rects:
             has_b = (bid == "STORE" and can_daily) or (bid == "MISSIONS" and has_claim)
-            draw_aaa_btn(canvas, dr, "", fonts["tiny"], bcol, (14, 24, 48), WHITE, pressed=bool(ppos and dr.collidepoint(*ppos)), icon=bic, icon_surf=nav_ics.get(bid), bg_alpha=230, badge=has_b)
+            draw_aaa_btn(canvas, dr, "", fonts["tiny"], bcol, (14, 24, 48), WHITE, pressed=bool(ppos and dr.collidepoint(*ppos)), icon=None, icon_surf=None, bg_alpha=230, badge=has_b)
             ic_s = nav_ics.get(bid)
             if ic_s: canvas.blit(ic_s, ic_s.get_rect(center=(dr.centerx, dr.y + 32)).topleft)
             lt = fit_surf(blbl, fonts["tiny"], bcol, dr.width - 12); canvas.blit(lt, (dr.centerx - lt.get_width() // 2, dr.bottom - 24))
