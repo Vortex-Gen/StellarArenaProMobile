@@ -1,6 +1,4 @@
-import math
-import random
-import pygame
+import math, random, pygame
 from config import WIDTH, ARENA_W, ARENA_H, ROT_STEP, BOSS_KEYS, CYAN, MAGENTA, GREEN, YELLOW, GOLD, ORANGE, RED, PURPLE, WHITE, GRAY
 from storage import unlock_achievement
 from progression import advance_daily_mission
@@ -10,9 +8,8 @@ from entities_world import PowerUp, DefenseDrone, HomingMissile
 from campaign import CAMPAIGN_SECTORS
 
 _ARENA_BG_CACHE, _HUD_TXT_CACHE, _ANN_IC_CACHE = {}, {}, {}
-_ANN_SURF = pygame.Surface((560, 62), pygame.SRCALPHA)
-_TUT_SURF = pygame.Surface((760, 76), pygame.SRCALPHA)
-
+_ANN_SURF = pygame.Surface((540, 48), pygame.SRCALPHA)
+_TUT_SURF = pygame.Surface((740, 66), pygame.SRCALPHA)
 
 def _hud_txt(font, text, color):
     k = (id(font), str(text), tuple(color[:3]))
@@ -21,7 +18,6 @@ def _hud_txt(font, text, color):
         if len(_HUD_TXT_CACHE) > 120: _HUD_TXT_CACHE.clear()
         s = font.render(str(text), True, color); _HUD_TXT_CACHE[k] = s
     return s
-
 
 def get_arena_bg(bg_surf, target_size):
     sw, sh = bg_surf.get_size(); tw, th = target_size
@@ -34,7 +30,6 @@ def get_arena_bg(bg_surf, target_size):
     cropped = scaled.subsurface(((scaled.get_width() - tw) // 2, (scaled.get_height() - th) // 2, tw, th)).copy()
     if pygame.display.get_surface() is not None: cropped = cropped.convert()
     _ARENA_BG_CACHE[key] = (bg_surf, cropped); return cropped
-
 
 def handle_ship_pair_collision(s1, s2, fx, sfx, arena_mode="walls"):
     if not s1 or not s2 or s1.health <= 0 or s2.health <= 0 or getattr(s1, "downed_timer", 0) > 0 or getattr(s2, "downed_timer", 0) > 0: return
@@ -50,7 +45,6 @@ def handle_ship_pair_collision(s1, s2, fx, sfx, arena_mode="walls"):
                 if "thorns" in getattr(s1, "chips", ()): s2.take_damage(7.0, fx, sfx, s1, False)
                 if "thorns" in getattr(s2, "chips", ()): s1.take_damage(7.0, fx, sfx, s2, False)
             fx.add_particles((s1.x + s2.x) * 0.5, (s1.y + s2.y) * 0.5, CYAN, 7, (1, 4), 10); sfx.play("hit", min_gap=0.12)
-
 
 def draw_bullet_fx(surface, b, proj_assets=None):
     bx, by = int(b["x"]), int(b["y"])
@@ -69,7 +63,6 @@ def draw_bullet_fx(surface, b, proj_assets=None):
     elif shape == "flak": pygame.draw.circle(surface, MAGENTA, (bx, by), r + 2); pygame.draw.circle(surface, WHITE, (bx, by), max(2, r - 2))
     else: pygame.draw.circle(surface, col, (bx, by), r + 1); pygame.draw.circle(surface, WHITE, (bx, by), max(1, r // 2))
 
-
 def draw_threat_arrows(canvas, me_ship, missiles, arena_mode):
     if not me_ship or me_ship.health <= 0: return
     for m in missiles:
@@ -81,7 +74,6 @@ def draw_threat_arrows(canvas, me_ship, missiles, arena_mode):
             pygame.draw.polygon(canvas, RED, [(int(cx + math.cos(rad) * 10), int(cy - math.sin(rad) * 10)),
                                               (int(cx + math.cos(rad + 2.3) * 8), int(cy - math.sin(rad + 2.3) * 8)),
                                               (int(cx + math.cos(rad - 2.3) * 8), int(cy - math.sin(rad - 2.3) * 8))])
-
 
 def trigger_killstreak(ship, streak, enemies, missiles, fx, sfx, arena_mode):
     if not ship or ship.health <= 0: return None
@@ -98,7 +90,6 @@ def trigger_killstreak(ship, streak, enemies, missiles, fx, sfx, arena_mode):
             if en.health > 0: en.take_damage(45.0, fx, sfx, ship, False)
         fx.add_text(ship.x, ship.y - 44, "HYPERNOVA: 2X SHARDS!", MAGENTA); return f"{streak}-KILL: 2X SHARDS FEVER!"
     return None
-
 
 def draw_match_hud(canvas, fonts, me_ship, opp_ship, mode, wave_num, score, combo, sector_title, bg_name, kill_feed=None, fps_val=0):
     pygame.draw.rect(canvas, (8, 12, 24), (0, 0, WIDTH, 72)); pygame.draw.line(canvas, CYAN, (0, 72), (WIDTH, 72), 2)
@@ -130,32 +121,32 @@ def draw_match_hud(canvas, fonts, me_ship, opp_ship, mode, wave_num, score, comb
         for i, (msg, col, _) in enumerate(kill_feed[-3:]):
             ks = _hud_txt(fonts["tiny"], msg, col); canvas.blit(ks, (WIDTH - 22 - ks.get_width(), 172 + i * 20))
 
-
 def draw_announcer_banner(canvas, fonts, txt, col, timer, ui_icons=None):
     if timer <= 0 or not txt: return
-    alpha = min(230, timer * 8); _ANN_SURF.fill((0, 0, 0, 0))
-    pygame.draw.rect(_ANN_SURF, (10, 16, 34, alpha), (0, 0, 560, 62), border_radius=14)
-    pygame.draw.rect(_ANN_SURF, (*col[:3], alpha), (0, 0, 560, 62), 2, border_radius=14)
+    bg_a, rim_a = min(72, timer * 5), min(195, timer * 10); _ANN_SURF.fill((0, 0, 0, 0))
+    pygame.draw.rect(_ANN_SURF, (8, 14, 28, bg_a), (0, 0, 540, 48), border_radius=12)
+    pygame.draw.rect(_ANN_SURF, (*col[:3], rim_a), (0, 0, 540, 48), 2, border_radius=12)
     ik = None
     if ui_icons:
         u = txt.upper()
         ik = "boss_skull" if ("BOSS" in u or "WARNING" in u or "OVERLORD" in u) else ("ks_double" if "DOUBLE" in u else ("ks_triple" if "TRIPLE" in u else ("ks_godlike" if "GODLIKE" in u else ("ks_hypernova" if ("HYPERNOVA" in u or "OBLITERATED" in u) else None))))
-    ic = (_ANN_IC_CACHE.get(ik) or _ANN_IC_CACHE.setdefault(ik, pygame.transform.smoothscale(ui_icons[ik], (46, 46)))) if (ik and ui_icons and ui_icons.get(ik)) else None
-    ts = _hud_txt(fonts["h2"], txt, col)
+    ic = (_ANN_IC_CACHE.get(ik) or _ANN_IC_CACHE.setdefault(ik, pygame.transform.smoothscale(ui_icons[ik], (36, 36)))) if (ik and ui_icons and ui_icons.get(ik)) else None
+    ts = _hud_txt(fonts["h2"], txt, col); sh = _hud_txt(fonts["h2"], txt, (6, 10, 20))
+    _ANN_SURF.set_alpha(min(220, timer * 12))
     if ic:
-        sx = 280 - (54 + ts.get_width()) // 2; _ANN_SURF.blit(ic, (sx, 8)); _ANN_SURF.blit(ts, (sx + 54, 31 - ts.get_height() // 2))
-    else: _ANN_SURF.blit(ts, (280 - ts.get_width() // 2, 31 - ts.get_height() // 2))
-    canvas.blit(_ANN_SURF, (WIDTH // 2 - 280, 80))
-
+        sx = 270 - (44 + ts.get_width()) // 2; _ANN_SURF.blit(ic, (sx, 6))
+        _ANN_SURF.blit(sh, (sx + 45, 25 - ts.get_height() // 2)); _ANN_SURF.blit(ts, (sx + 44, 24 - ts.get_height() // 2))
+    else:
+        _ANN_SURF.blit(sh, (271 - ts.get_width() // 2, 25 - ts.get_height() // 2)); _ANN_SURF.blit(ts, (270 - ts.get_width() // 2, 24 - ts.get_height() // 2))
+    canvas.blit(_ANN_SURF, (WIDTH // 2 - 270, 76))
 
 def draw_tutorial_banner(canvas, fonts, timer_frames):
     if timer_frames <= 0: return
-    alpha = min(225, timer_frames * 4); _TUT_SURF.fill((0, 0, 0, 0))
-    pygame.draw.rect(_TUT_SURF, (10, 18, 34, alpha), (0, 0, 760, 76), border_radius=12)
-    pygame.draw.rect(_TUT_SURF, (0, 240, 255, alpha), (0, 0, 760, 76), 2, border_radius=12)
+    bg_a, rim_a = min(84, timer_frames * 3), min(200, timer_frames * 5); _TUT_SURF.fill((0, 0, 0, 0))
+    pygame.draw.rect(_TUT_SURF, (10, 18, 34, bg_a), (0, 0, 740, 66), border_radius=12)
+    pygame.draw.rect(_TUT_SURF, (0, 240, 255, rim_a), (0, 0, 740, 66), 2, border_radius=12)
     t1, t2 = _hud_txt(fonts["small"], "LEFT STICK: STEER & SPRINT  |  DRAG FIRE: 360 AIM STICK", GOLD), _hud_txt(fonts["tiny"], "DODGE CLOSE TO BULLETS FOR GRAZE +ULT! COLLECT SHARD ORBS!", WHITE)
-    _TUT_SURF.blit(t1, (380 - t1.get_width() // 2, 14)); _TUT_SURF.blit(t2, (380 - t2.get_width() // 2, 44)); canvas.blit(_TUT_SURF, (WIDTH // 2 - 380, 84))
-
+    _TUT_SURF.blit(t1, (370 - t1.get_width() // 2, 10)); _TUT_SURF.blit(t2, (370 - t2.get_width() // 2, 38)); canvas.blit(_TUT_SURF, (WIDTH // 2 - 370, 78))
 
 def apply_powerup_pickup(ship, pu, enemies, asteroids, bullets, fx, sfx, db, on_kill_cb, allow_meta=True):
     k = pu.kind
@@ -186,7 +177,6 @@ def apply_powerup_pickup(ship, pu, enemies, asteroids, bullets, fx, sfx, db, on_
                 advance_daily_mission(db, "asteroids", 1)
     sfx.play("powerup")
 
-
 def spawn_wave_enemies(ships_assets, wave_num, campaign_sector=None, boss_raid=False, vfx_assets=None, proj_assets=None):
     pool = [k for k in ships_assets if k not in BOSS_KEYS] or list(ships_assets.keys())
     avail_boss = [k for k in BOSS_KEYS if k in ships_assets] or [pool[0]]
@@ -216,20 +206,15 @@ def spawn_wave_enemies(ships_assets, wave_num, campaign_sector=None, boss_raid=F
         e = Spaceship(ships_assets, ARENA_W - 160 - (i % 2) * 85, 150 + i * 145, random.choice(pool), "right", vfx_assets=vfx_assets, proj_assets=proj_assets)
         e.max_hp *= hp_sc; e.health = e.max_hp; e.personality = pers_pool[(wave_num + i) % 4]; res.append(e)
     if wave_num >= 2 and res:
-        res[0].elite_tag = random.choice(("JUGGERNAUT", "PHANTOM", "OVERCHARGED"))
-        res[0].max_hp *= 1.22; res[0].health = res[0].max_hp; res[0].name = f"ELITE {res[0].name}"
+        res[0].elite_tag = random.choice(("JUGGERNAUT", "PHANTOM", "OVERCHARGED")); res[0].max_hp *= 1.22; res[0].health = res[0].max_hp; res[0].name = f"ELITE {res[0].name}"
     return res
-
 
 def emit_lan_fx(sess, payload):
     if sess and sess.connected: sess.send_event(payload)
 
-
 def apply_lan_fx(ev, fx, sfx):
     t = ev.get("t")
-    if t == "exp":
-        fx.add_explosion_sprite(ev["x"], ev["y"], ev.get("r", 110) + 25)
-        fx.add_shockwave(ev["x"], ev["y"], tuple(ev["c"]), ev.get("r", 95)); fx.add_particles(ev["x"], ev["y"], tuple(ev["c"]), 16, (2, 6)); fx.trigger_shake(ev.get("sh", 7), 2)
+    if t == "exp": fx.add_explosion_sprite(ev["x"], ev["y"], ev.get("r", 110) + 25); fx.add_shockwave(ev["x"], ev["y"], tuple(ev["c"]), ev.get("r", 95)); fx.add_particles(ev["x"], ev["y"], tuple(ev["c"]), 16, (2, 6)); fx.trigger_shake(ev.get("sh", 7), 2)
     elif t == "hit": fx.add_particles(ev["x"], ev["y"], tuple(ev["c"]), 5, (1, 4), 10); fx.add_hitmarker(ev["x"], ev["y"])
     elif t == "txt": fx.add_text(ev["x"], ev["y"], ev["s"], tuple(ev["c"]))
     elif t == "lt": fx.add_lightning(ev["x1"], ev["y1"], ev["x2"], ev["y2"], tuple(ev["c"]), 8)
@@ -238,13 +223,11 @@ def apply_lan_fx(ev, fx, sfx):
     elif t == "vtx": fx.add_vortex_fx(ev["x"], ev["y"], ev.get("r", 200), ev.get("l", 40))
     elif t == "sfx": sfx.play(ev["k"], min_gap=0.05)
 
-
 def sync_lan_ship_visuals(shp, sd, fx):
     ox, oy, nx, ny = shp.x, shp.y, float(sd["x"]), float(sd["y"])
     if abs(nx - ox) > ARENA_W * 0.4 or abs(ny - oy) > ARENA_H * 0.4: shp.trail.clear()
     shp.x, shp.y, shp.angle = nx, ny, float(sd["a"]); shp.vx, shp.vy = float(sd.get("vx", 0.0)), float(sd.get("vy", 0.0))
-    shp.health, shp.shield = float(sd["hp"]), float(sd["sh"])
-    shp.overdrive_timer, shp.overdrive_charge = int(sd.get("od", 0)), float(sd.get("odc", shp.overdrive_charge))
+    shp.health, shp.shield = float(sd["hp"]), float(sd["sh"]); shp.overdrive_timer, shp.overdrive_charge = int(sd.get("od", 0)), float(sd.get("odc", shp.overdrive_charge))
     shp.ult_ready, shp.reflect_timer, shp.missiles, shp.ability_cd = bool(sd.get("ur", False)), int(sd.get("rf", 0)), int(sd.get("msl", shp.missiles)), int(sd.get("acd", 0))
     shp.thrusting, shp.invuln_timer, shp.hit_flash = bool(sd.get("thr", False)), int(sd.get("inv", 0)), int(sd.get("hf", 0))
     shp.downed_timer, shp.revive_prog, shp.damage_dealt = int(sd.get("dn", 0)), int(sd.get("rp", 0)), int(sd.get("dmg", shp.damage_dealt))
@@ -254,7 +237,6 @@ def sync_lan_ship_visuals(shp, sd, fx):
         ang = float(sd.get("da", 0.0)); shp.drone.orbit_ang, shp.drone.x, shp.drone.y = ang, shp.x + math.cos(ang) * 52, shp.y + math.sin(ang) * 52
     else: shp.drone = None
 
-
 def draw_lan_asteroids(arena_surf, assets, lan_ast_snap, arena_mode):
     for a in lan_ast_snap:
         ax, ay, rad = float(a["x"]), float(a["y"]), int(a.get("r", 35)); frames = assets["ast_large"] if a.get("t", 1) else assets["ast_small"]
@@ -263,12 +245,10 @@ def draw_lan_asteroids(arena_surf, assets, lan_ast_snap, arena_mode):
             if frames: fr = frames[int(a.get("f", 0)) % len(frames)]; arena_surf.blit(fr, fr.get_rect(center=(sx, sy)).topleft)
             else: pygame.draw.circle(arena_surf, GRAY, (sx, sy), rad)
 
-
 def draw_lan_powerups(arena_surf, fonts, lan_pu_snap, pu_cache, ui_icons=None):
     for p in lan_pu_snap:
         k = p.get("k", "shield"); pu = pu_cache.setdefault(k, PowerUp(fonts, kind=k, ui_icons=ui_icons))
         pu.x, pu.y, pu.life = float(p["x"]), float(p["y"]), int(p.get("l", 300)); pu.pulse += 0.1; pu.draw(arena_surf, 0.0, 0.0)
-
 
 def draw_lan_missiles(arena_surf, lan_msl_snap, fx, proj_assets=None):
     rots = proj_assets.get("missile_rots") if proj_assets else None
@@ -277,7 +257,6 @@ def draw_lan_missiles(arena_surf, lan_msl_snap, fx, proj_assets=None):
         if rots: im = rots[int(round(ang / float(ROT_STEP)) * ROT_STEP) % 360]; arena_surf.blit(im, im.get_rect(center=(sx, sy)).topleft); continue
         rad = math.radians(ang)
         pygame.draw.polygon(arena_surf, tuple(m.get("c", list(ORANGE))), [(int(sx + math.cos(rad) * 11), int(sy - math.sin(rad) * 11)), (int(sx + math.cos(rad + 2.4) * 7), int(sy - math.sin(rad + 2.4) * 7)), (int(sx + math.cos(rad - 2.4) * 7), int(sy - math.sin(rad - 2.4) * 7))])
-
 
 def draw_lan_orbs(arena_surf, lan_orbs):
     for ox, oy, kind in lan_orbs:
