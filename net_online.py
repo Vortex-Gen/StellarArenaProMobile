@@ -1,0 +1,710 @@
+import base64, hashlib, json, os, select, socket, ssl, struct
+import threading, time, urllib.error, urllib.request
+from collections import deque
+from urllib.parse import urlparse
+
+ONLINE_WORKER_URL = "https://stellararenapromobile.syedmohammedali1412.workers.dev"
+_WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC5B111"
+_UA = "StellarArenaOverdrive/1.0"
+
+
+def _ws_accept(key):
+    return base64.b64encode(hashlib.sha1((key + _WS_GUID).encode("ascii")).digest()).decode("ascii")
+
+
+def _mask_bytes(data, mask):
+    n = len(data)
+    if n == 0:
+        return b""
+    rep = (mask * ((n + 3) // 4))[:n]
+    return (int.from_bytes(data, "big") ^ int.from_bytes(rep, "big")).to_bytes(n, "big")
+
+
+def _encode_frame(payload, opcode=0x1):
+    n = len(payload)
+    hdr = bytearray([0x80 | (opcode & 0x0F)])
+    if n < 126:
+        hdr.append(0x80 | n)
+    elif n < 65536:
+        hdr.extend(struct.pack("!BH", 0x80 | 126, n))
+    else:
+        hdr.extend(struct.pack("!BQ", 0x80 | 127, n))
+    mask = os.urandom(4)
+    hdr.extend(mask)
+    hdr.extend(_mask_bytes(payload, mask))
+    return bytes(hdr)
+
+
+def _try_pop_frame(buf):
+    if len(buf) < 2:
+        return None
+    b0, b1 = buf[0], buf[1]
+    fin, op = bool(b0 & 0x80), b0 & 0x0F
+    masked, ln = bool(b1 & 0x80), b1 & 0x7F
+    idx = 2
+    if ln == 126:
+        if len(buf) < 4:
+            return None
+        ln = struct.unpack_from("!H", buf, 2)[0]
+        idx = 4
+    elif ln == 127:
+        if len(buf) < 10:
+            return None
+        ln = struct.unpack_from("!Q", buf, 2)[0]
+        idx = 10
+    need = idx + (4 if masked else 0) + ln
+    if len(buf) < need:
+        return None
+    if masked:
+        mask = bytes(buf[idx:idx + 4])
+        idx += 4
+        data = _mask_bytes(bytes(buf[idx:idx + ln]), mask)
+    else:
+        data = bytes(buf[idx:idx + ln])
+    del buf[:need]
+    return fin, op, data
+
+
+def _open_tls_sock(host, port, timeout=6.0):
+    raw = socket.create_connection((host, port), timeout=timeout)
+    try:
+        raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    except Exception:
+        pass
+    try:
+        return ssl.create_default_context().wrap_socket(raw, server_hostname=host)
+    except ssl.SSLCertVerificationError:
+        try:
+            raw.close()
+        except Exception:
+            pass
+        raw = socket.create_connection((host, port), timeout=timeout)
+        try:
+            raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except Exception:
+            pass
+        return ssl._create_unverified_context().wrap_socket(raw, server_hostname=host)
+
+
+def _http_post_json(path, payload, timeout=5.5):
+    url = ONLINE_WORKER_URL.rstrip("/") + path
+    body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    req = urllib.request.Request(
+        url, data=body, method="POST",
+        headers={"Content-Type": "application/json", "User-Agent": _UA},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
+    except urllib.error.URLError as exc:
+        if isinstance(getattr(exc, "reason", None), ssl.SSLCertVerificationError):
+            ctx = ssl._create_unverified_context()
+            with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+                return json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
+        raise
+
+
+class _MiniWS:
+    def __init__(self, path):
+        u = urlparse(ONLINE_WORKER_URL)
+        self.host = u.hostname or ""
+        self.port = u.port or (443 if u.scheme == "https" else 80)
+        self.use_tls = (u.scheme == "https")
+        self.path = path
+        self.state = "CONNECTING"
+        self.error = ""
+        self._stop = threading.Event()
+        self._lock = threading.Lock()
+        self._tx_norm = deque(maxlen=64)
+        self._tx_st = None
+        self._tx_in = None
+        self._rx = deque(maxlen=128)
+        self._sock = None
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def send_json(self, obj, droppable_key=None):
+        if self.state in ("CLOSED", "FAILED"):
+            return
+        raw = json.dumps(obj, separators=(",", ":")).encode("utf-8")
+        with self._lock:
+            if droppable_key == "st":
+                self._tx_st = raw
+            elif droppable_key == "in":
+                self._tx_in = raw
+            else:
+                self._tx_norm.append(raw)
+
+    def pop_all(self):
+        out = []
+        with self._lock:
+            while self._rx:
+                out.append(self._rx.popleft())
+        return out
+
+    def close(self):
+        self._stop.set()
+        if self.state != "FAILED":
+            self.state = "CLOSED"
+        sock = self._sock
+        if sock:
+            try:
+                sock.close()
+            except Exception:
+                pass
+
+    def _handshake(self, sock):
+        key = base64.b64encode(os.urandom(16)).decode("ascii")
+        req = (
+            f"GET {self.path} HTTP/1.1\r\n"
+            f"Host: {self.host}\r\n"
+            "Upgrade: websocket\r\n"
+            "Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {key}\r\n"
+            "Sec-WebSocket-Version: 13\r\n"
+            f"User-Agent: {_UA}\r\n\r\n"
+        ).encode("ascii")
+        sock.sendall(req)
+        raw = bytearray()
+        while b"\r\n\r\n" not in raw:
+            chunk = sock.recv(4096)
+            if not chunk:
+                raise RuntimeError("WS handshake closed")
+            raw.extend(chunk)
+            if len(raw) > 16384:
+                raise RuntimeError("WS header too large")
+        end = raw.find(b"\r\n\r\n")
+        lines = raw[:end].decode("latin-1", errors="ignore").split("\r\n")
+        if not lines or " 101 " not in (lines[0] + " "):
+            raise RuntimeError(f"WS reject: {lines[0] if lines else 'empty'}")
+        hdrs = {}
+        for ln in lines[1:]:
+            if ":" in ln:
+                k, v = ln.split(":", 1)
+                hdrs[k.strip().lower()] = v.strip()
+        if hdrs.get("sec-websocket-accept", "") != _ws_accept(key):
+            raise RuntimeError("WS bad accept")
+        return bytearray(raw[end + 4:])
+
+    def _flush_tx(self, sock):
+        batch = []
+        with self._lock:
+            while self._tx_norm:
+                batch.append(self._tx_norm.popleft())
+            if self._tx_in is not None:
+                batch.append(self._tx_in)
+                self._tx_in = None
+            if self._tx_st is not None:
+                batch.append(self._tx_st)
+                self._tx_st = None
+        for payload in batch:
+            sock.sendall(_encode_frame(payload, 0x1))
+
+    def _run(self):
+        sock = None
+        try:
+            if self.use_tls:
+                sock = _open_tls_sock(self.host, self.port, timeout=6.0)
+            else:
+                sock = socket.create_connection((self.host, self.port), timeout=6.0)
+            self._sock = sock
+            rx_buf = self._handshake(sock)
+            sock.settimeout(0.25)
+            self.state = "OPEN"
+            frag_buf = bytearray()
+            frag_op = 0
+            last_ping = time.monotonic()
+
+            while not self._stop.is_set():
+                self._flush_tx(sock)
+                now = time.monotonic()
+                if now - last_ping >= 25.0:
+                    sock.sendall(_encode_frame(b"", 0x9))
+                    last_ping = now
+                with self._lock:
+                    has_tx = bool(self._tx_norm or self._tx_st is not None or self._tx_in is not None)
+                pending = False
+                if self.use_tls:
+                    try:
+                        pending = sock.pending() > 0
+                    except Exception:
+                        pending = False
+                if not pending:
+                    wait = 0.0 if has_tx else 0.015
+                    r, _, _ = select.select([sock], [], [], wait)
+                    if not r:
+                        continue
+                try:
+                    chunk = sock.recv(8192)
+                except (socket.timeout, ssl.SSLWantReadError):
+                    continue
+                if not chunk:
+                    break
+                rx_buf.extend(chunk)
+                while True:
+                    fr = _try_pop_frame(rx_buf)
+                    if fr is None:
+                        break
+                    fin, op, data = fr
+                    if op == 0x8:
+                        self._stop.set()
+                        break
+                    elif op == 0x9:
+                        sock.sendall(_encode_frame(data[:125], 0xA))
+                    elif op in (0x0, 0x1, 0x2):
+                        if op != 0x0:
+                            frag_buf = bytearray(data)
+                            frag_op = op
+                        else:
+                            frag_buf.extend(data)
+                        if fin and frag_op == 0x1:
+                            try:
+                                msg = json.loads(frag_buf.decode("utf-8", errors="ignore"))
+                                if isinstance(msg, dict):
+                                    with self._lock:
+                                        self._rx.append(msg)
+                            except Exception:
+                                pass
+                            frag_buf = bytearray()
+                            frag_op = 0
+        except Exception as exc:
+            if not self._stop.is_set():
+                self.error = str(exc)[:80]
+                self.state = "FAILED"
+        finally:
+            if sock:
+                try:
+                    sock.close()
+                except Exception:
+                    pass
+            if self.state != "FAILED":
+                self.state = "CLOSED"
+
+
+class WorldLobby:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._wake = threading.Event()
+        self._stop = threading.Event()
+        self._started = False
+        self._profile = {"dev": "", "name": "PILOT", "ship": "ship_first.png", "rank": "BRONZE", "rp": 0, "status": "IDLE"}
+        self._fast_poll = False
+        self.players = []
+        self.count = 0
+        self.incoming = None
+        self.pending_out = ""
+        self.online_ok = False
+        self.error = ""
+        self.toast = ""
+        self._toast_until = 0.0
+        self._match_ready = None
+
+    def start(self):
+        if self._started:
+            return
+        self._started = True
+        self._stop.clear()
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def stop(self):
+        self._stop.set()
+        self._wake.set()
+
+    def set_profile(self, dev, name, ship="ship_first.png", rank="BRONZE", rp=0, status="IDLE"):
+        changed = False
+        with self._lock:
+            nxt = {
+                "dev": str(dev or "").strip(),
+                "name": str(name or "PILOT")[:12],
+                "ship": str(ship or "ship_first.png"),
+                "rank": str(rank or "BRONZE")[:14],
+                "rp": int(rp or 0),
+                "status": str(status or "IDLE")[:12],
+            }
+            if nxt["status"] != self._profile["status"] or nxt["dev"] != self._profile["dev"]:
+                changed = True
+            self._profile = nxt
+        if changed:
+            self._wake.set()
+
+    def set_fast_poll(self, active):
+        flag = bool(active)
+        if flag and not self._fast_poll:
+            self._fast_poll = True
+            self._wake.set()
+        else:
+            self._fast_poll = flag
+
+    def _set_toast(self, txt, secs=3.2):
+        with self._lock:
+            self.toast = str(txt or "")[:40]
+            self._toast_until = time.monotonic() + secs
+
+    def get_snapshot(self):
+        now = time.monotonic()
+        with self._lock:
+            my_dev = self._profile["dev"]
+            toast = self.toast if now < self._toast_until else ""
+            if not toast:
+                self.toast = ""
+            return {
+                "players": [p for p in self.players if p.get("dev") != my_dev],
+                "count": self.count,
+                "incoming": dict(self.incoming) if self.incoming else None,
+                "pending_out": self.pending_out,
+                "online_ok": self.online_ok,
+                "error": self.error,
+                "toast": toast,
+            }
+
+    def pop_match_ready(self):
+        with self._lock:
+            m = self._match_ready
+            self._match_ready = None
+            return m
+
+    def send_invite(self, to_dev, mode="ARCADE", arena="walls", meta=None):
+        with self._lock:
+            prof = dict(self._profile)
+            self.pending_out = str(to_dev)
+        def _work():
+            try:
+                res = _http_post_json("/lobby/invite", {
+                    "from_dev": prof["dev"], "from_name": prof["name"],
+                    "from_rank": prof["rank"], "to_dev": str(to_dev),
+                    "mode": str(mode), "arena": str(arena), "meta": meta or {},
+                })
+                if res.get("ok"):
+                    self._set_toast("INVITE SENT", 4.0)
+                    self._wake.set()
+                else:
+                    with self._lock:
+                        self.pending_out = ""
+                    self._set_toast(res.get("err", "INVITE FAILED"), 3.2)
+            except Exception:
+                with self._lock:
+                    self.pending_out = ""
+                self._set_toast("NETWORK ERROR", 3.0)
+        threading.Thread(target=_work, daemon=True).start()
+
+    def respond_invite(self, invite_id, action, meta=None):
+        act = str(action).upper()
+        with self._lock:
+            prof = dict(self._profile)
+            self.incoming = None
+        def _work():
+            try:
+                res = _http_post_json("/lobby/respond", {
+                    "dev": prof["dev"], "invite_id": str(invite_id),
+                    "action": act, "meta": meta or {},
+                })
+                if not res.get("ok"):
+                    self._set_toast(res.get("err", "INVITE EXPIRED"), 3.0)
+                    return
+                if res.get("state") == "ACCEPTED" and res.get("room_id"):
+                    with self._lock:
+                        self._match_ready = {
+                            "room_id": str(res["room_id"]),
+                            "role": "client",
+                            "my_slot": 2,
+                            "mode": str(res.get("mode", "ARCADE")),
+                            "arena": str(res.get("arena", "walls")),
+                            "peer_meta": res.get("host_meta") or {},
+                        }
+                else:
+                    self._set_toast("INVITE DECLINED", 2.0)
+            except Exception:
+                self._set_toast("NETWORK ERROR", 3.0)
+        threading.Thread(target=_work, daemon=True).start()
+
+    def _loop(self):
+        while not self._stop.is_set():
+            with self._lock:
+                prof = dict(self._profile)
+                fast = self._fast_poll or bool(self.pending_out) or bool(self.incoming)
+            if prof["dev"]:
+                try:
+                    res = _http_post_json("/lobby/ping", prof)
+                    if res.get("ok"):
+                        with self._lock:
+                            self.players = list(res.get("players") or [])
+                            self.count = int(res.get("count", len(self.players)))
+                            self.incoming = res.get("incoming")
+                            self.online_ok = True
+                            self.error = ""
+                        out = res.get("outcome")
+                        if isinstance(out, dict):
+                            st = out.get("state")
+                            with self._lock:
+                                self.pending_out = ""
+                            if st == "ACCEPTED" and out.get("room_id"):
+                                with self._lock:
+                                    self._match_ready = {
+                                        "room_id": str(out["room_id"]),
+                                        "role": "host",
+                                        "my_slot": 1,
+                                        "mode": str(out.get("mode", "ARCADE")),
+                                        "arena": str(out.get("arena", "walls")),
+                                        "peer_meta": out.get("peer_meta") or {},
+                                    }
+                            elif st == "DECLINED":
+                                self._set_toast(f"{out.get('peer_name', 'PILOT')} DECLINED", 3.2)
+                except Exception as exc:
+                    with self._lock:
+                        self.online_ok = False
+                        self.error = str(exc)[:60]
+            if prof["status"] == "IN MATCH":
+                delay = 10.0
+            elif fast:
+                delay = 2.8
+            else:
+                delay = 5.5
+            self._wake.wait(delay)
+            self._wake.clear()
+
+
+_LOBBY = None
+
+
+def get_world_lobby():
+    global _LOBBY
+    if _LOBBY is None:
+        _LOBBY = WorldLobby()
+    return _LOBBY
+
+
+class OnlineSession:
+    def __init__(self):
+        self.is_online = True
+        self.role, self.my_slot, self.local_ip = None, 1, "ONLINE"
+        self.ws = None
+        self.clients, self.slots_meta, self.client_inputs = {}, {}, {}
+        self.connected = self.match_started = False
+        self.start_payload = self.peer_meta = self.latest_match_over = None
+        self.lan_mode, self.arena_mode, self.error = "COOP_WAVE", "walls", ""
+        self.latest_input, self.latest_state = {}, {}
+        self.peer_wants_rematch = self.peer_perk_ready = self.host_wave_go = self._host_rematch = False
+        self.rematch_slots = set()
+        self._events, self._pings = [], []
+        self._last_state_ts = self._last_input_ts = 0.0
+        self._my_meta = {}
+        self._meta_sent = False
+        self.room_id = ""
+
+    def open_room(self, room_id, role, my_slot, my_meta=None, lan_mode="COOP_WAVE", arena_mode="walls"):
+        self.close()
+        self.room_id = str(room_id)
+        self.role = role
+        self.my_slot = int(my_slot)
+        self.lan_mode, self.arena_mode = lan_mode, arena_mode
+        self._my_meta = dict(my_meta or {})
+        self.slots_meta = {self.my_slot: dict(self._my_meta)} if self._my_meta else {}
+        self._meta_sent = False
+        self.ws = _MiniWS(f"/room/{self.room_id}?slot={self.my_slot}")
+        return True
+
+    def poll_connect(self):
+        if not self.ws:
+            return "IDLE"
+        if self.ws.state == "OPEN":
+            return "CONNECTED"
+        if self.ws.state == "FAILED":
+            self.error = self.ws.error
+            return "FAILED"
+        if self.ws.state == "CLOSED":
+            self.error = self.ws.error or "DISCONNECTED"
+            return "FAILED"
+        return "CONNECTING"
+
+    def send_json(self, obj, slot=None, droppable=False):
+        if not self.ws:
+            return
+        pkt = dict(obj)
+        pkt["_slot"] = self.my_slot
+        if slot is not None:
+            pkt["_to"] = int(slot)
+        t = pkt.get("type")
+        dkey = t if (droppable and t in ("st", "in")) else None
+        self.ws.send_json(pkt, droppable_key=dkey)
+
+    def _broadcast_lobby(self):
+        if self.role == "host":
+            self.send_json({
+                "type": "lobby", "mode": self.lan_mode, "arena": self.arena_mode,
+                "slots": {str(k): v for k, v in self.slots_meta.items()},
+            })
+
+    def poll(self):
+        if not self.ws:
+            return
+        if self.ws.state in ("FAILED", "CLOSED"):
+            self.error = self.ws.error or "CONNECTION LOST"
+            self.connected = False
+            return
+        for msg in self.ws.pop_all():
+            self._handle_ws_msg(msg)
+
+    def _handle_ws_msg(self, msg):
+        to = msg.get("_to")
+        if to is not None and int(to) != self.my_slot:
+            return
+        t = msg.get("type")
+        if t == "peers":
+            for s in msg.get("slots", []):
+                sl = int(s)
+                if sl != self.my_slot:
+                    self.clients[sl] = True
+            self.connected = bool(self.clients)
+            if self.role == "host" and self.clients:
+                for sl in list(self.clients.keys()):
+                    self.send_json({"type": "assign", "slot": sl, "mode": self.lan_mode, "arena": self.arena_mode}, sl)
+                self._broadcast_lobby()
+            elif self.role == "client" and 1 in self.clients and self._my_meta and not self._meta_sent:
+                self.send_meta(self._my_meta)
+                self._meta_sent = True
+            return
+        if t == "joined":
+            sl = int(msg.get("slot", 0))
+            if sl and sl != self.my_slot:
+                self.clients[sl] = True
+                self.connected = True
+                if self.role == "host":
+                    self.send_json({"type": "assign", "slot": sl, "mode": self.lan_mode, "arena": self.arena_mode}, sl)
+                    self._broadcast_lobby()
+                elif self.role == "client" and sl == 1 and self._my_meta and not self._meta_sent:
+                    self.send_meta(self._my_meta)
+                    self._meta_sent = True
+            return
+        if t == "left":
+            sl = int(msg.get("slot", 0))
+            for d in (self.clients, self.slots_meta, self.client_inputs):
+                d.pop(sl, None)
+            self.rematch_slots.discard(sl)
+            if self.role == "host":
+                if self._host_rematch and self.clients and all(s in self.rematch_slots for s in self.clients):
+                    self.peer_wants_rematch = True
+                    self.send_json({"type": "rematch", "v": True, "all": True})
+                self._broadcast_lobby()
+                if self.match_started and not self.clients:
+                    self.connected = False
+            elif sl == 1:
+                self.connected = False
+            return
+        src = int(msg.get("_slot", msg.get("slot", 2)))
+        if self.role == "host":
+            self._handle_host_msg(src, msg)
+        else:
+            self._handle_client_msg(msg)
+
+    def _handle_host_msg(self, slot, msg):
+        t = msg.get("type")
+        if t == "meta":
+            self.slots_meta[slot] = msg.get("d", {})
+            self.peer_meta = msg.get("d")
+            self._broadcast_lobby()
+        elif t == "in":
+            self.client_inputs[slot] = msg.get("d", {})
+            if slot == 2:
+                self.latest_input = msg.get("d", {})
+        elif t == "ping":
+            pkt = {"slot": slot, "txt": str(msg.get("txt", ""))[:18]}
+            self._pings.append(pkt)
+            self.send_json({"type": "ping", **pkt})
+        elif t == "rematch":
+            if msg.get("v", True):
+                self.rematch_slots.add(slot)
+            else:
+                self.rematch_slots.discard(slot)
+            if self._host_rematch and self.clients and all(s in self.rematch_slots for s in self.clients):
+                self.peer_wants_rematch = True
+                self.send_json({"type": "rematch", "v": True, "all": True})
+
+    def _handle_client_msg(self, msg):
+        t = msg.get("type")
+        if t == "assign":
+            self.my_slot = int(msg.get("slot", 2))
+            self.lan_mode = msg.get("mode", self.lan_mode)
+            self.arena_mode = msg.get("arena", self.arena_mode)
+        elif t == "lobby":
+            self.lan_mode = msg.get("mode", self.lan_mode)
+            self.arena_mode = msg.get("arena", self.arena_mode)
+            self.slots_meta = {int(k): v for k, v in msg.get("slots", {}).items()}
+        elif t == "start":
+            self.match_started, self.start_payload = True, msg
+        elif t == "st":
+            self.latest_state = msg.get("d", {})
+        elif t == "ev":
+            self._events.append(msg.get("d", {}))
+        elif t == "over":
+            self.latest_match_over = msg.get("d", {})
+        elif t == "ping":
+            self._pings.append({"slot": int(msg.get("slot", 1)), "txt": str(msg.get("txt", ""))[:18]})
+        elif t == "rematch":
+            if msg.get("all"):
+                self.peer_wants_rematch = True
+            elif not msg.get("v", True):
+                self.peer_wants_rematch = False
+
+    def send_meta(self, meta):
+        self.send_json({"type": "meta", "d": meta})
+
+    def send_start_match(self, lan_mode, arena_mode):
+        self.lan_mode, self.arena_mode, self.match_started = lan_mode, arena_mode, True
+        self.send_json({
+            "type": "start", "mode": lan_mode, "arena": arena_mode,
+            "slots": {str(k): v for k, v in self.slots_meta.items()},
+        })
+
+    def send_input(self, inp):
+        now = time.monotonic()
+        if now - self._last_input_ts >= 0.04:
+            self._last_input_ts = now
+            self.send_json({"type": "in", "d": inp}, droppable=True)
+
+    def send_state(self, state):
+        now = time.monotonic()
+        if now - self._last_state_ts >= 0.048:
+            self._last_state_ts = now
+            self.send_json({"type": "st", "d": state}, droppable=True)
+
+    def send_event(self, ev):
+        self.send_json({"type": "ev", "d": ev})
+
+    def pop_events(self):
+        evs = list(self._events)
+        self._events.clear()
+        return evs
+
+    def close(self):
+        if self.ws:
+            try:
+                self.ws.close()
+            except Exception:
+                pass
+            self.ws = None
+        self.clients.clear()
+        self.connected = False
+        self.match_started = False
+
+    def send_ping(self, txt):
+        pkt = {"slot": self.my_slot, "txt": str(txt)[:18]}
+        if self.role == "host":
+            self._pings.append(pkt)
+        self.send_json({"type": "ping", "txt": pkt["txt"]})
+    def pop_pings(self):
+        out = list(self._pings); self._pings.clear(); return out
+    def send_match_over(self, payload): self.send_json({"type": "over", "d": payload})
+    def flush_tx_wait(self, sec=0.4):
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < min(0.4, float(sec)): self.poll(); time.sleep(0.02)
+    def send_rematch(self, val=True):
+        if self.role == "host":
+            self._host_rematch = bool(val)
+            if not val: self.send_json({"type": "rematch", "v": False, "all": False})
+            elif self.clients and all(s in self.rematch_slots for s in self.clients):
+                self.peer_wants_rematch = True; self.send_json({"type": "rematch", "v": True, "all": True})
+        else:
+            self.send_json({"type": "rematch", "v": bool(val)})
+    def reset_match_flags(self):
+        self.latest_match_over, self.latest_state = None, {}
+        self.peer_wants_rematch = self.peer_perk_ready = self.host_wave_go = self._host_rematch = False
+        self.rematch_slots.clear(); self._events.clear()

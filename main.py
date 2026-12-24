@@ -498,6 +498,32 @@ def _run_app():
             menu_diff = ai_diffs.index(ai_diff) if ai_diff in ai_diffs else (ai_diff if isinstance(ai_diff, int) else 1)
             menu_arena = arenas.index(arena_mode) if arena_mode in arenas else (arena_mode if isinstance(arena_mode, int) else 0)
             if mode in ("QUIT", QUIT_TOKEN): break
+            if mode == "ONLINE_INVITE":
+                from network_guard import get_ad_guard as _gag
+                from ui_world_online import sync_lobby_profile as _slp, world_invite_connect_screen as _wics
+                _dev = _gag().get_device_id()
+                _sh = db.get('last_ship') if db.get('last_ship') in assets['ships'] else next(iter(assets['ships']), 'ship_first.png')
+                oi = _wics(screen, canvas, viewport, clock, assets, db, sfx, ai_diff, _sh, bg_idx, _dev)
+                if oi == QUIT_TOKEN: _slp(db, _sh, 'IDLE', _dev); break
+                if oi:
+                    o_sess, o_ar, o_sec = oi[0], oi[3], 0
+                    try:
+                        while True:
+                            o_sess.reset_match_flags()
+                            act, o_sec = run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_ctrl, 'LAN', _sh, oi[2], 'NORMAL', o_ar, bg_idx, oi, o_sec)
+                            bg_idx = int(settings.get('bg_idx', bg_idx))
+                            if act == QUIT_TOKEN: o_sess.close(); _slp(db, _sh, 'IDLE', _dev); pygame.quit(); return
+                            if act in ('AGAIN', 'RESTART', 'NEXT_SECTOR'):
+                                rm = lan_rematch_wait(screen, canvas, viewport, clock, assets['fonts'], sfx, o_sess, assets, settings, bg_idx)
+                                if rm == QUIT_TOKEN: o_sess.close(); _slp(db, _sh, 'IDLE', _dev); pygame.quit(); return
+                                if not rm: break
+                                continue
+                            break
+                    finally:
+                        o_sess.close(); _slp(db, _sh, 'IDLE', _dev); sfx.play_bgm('menu')
+                else:
+                    _slp(db, _sh, 'IDLE', _dev)
+                continue
             if mode == "SETTINGS":
                 if settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, sfx, touch_ctrl, db=db) == QUIT_TOKEN: break
                 bg_idx = int(settings.get("bg_idx", bg_idx)); continue
