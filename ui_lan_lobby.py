@@ -22,11 +22,20 @@ def _build_local_meta(db, p1_ship, arena_mode, lan_mode):
         "chips": db.get("equipped_chips", []), "upgrades": get_ship_upgrades(db, p1_ship),
     }
 
+def _make_beam(col):
+    s = pygame.Surface((164, 175), pygame.SRCALPHA)
+    for y in range(175):
+        a = int(68 * (y / 174.0))
+        pygame.draw.line(s, (*col[:3], a), (int(26 * (1 - y / 174.0)), y), (164 - int(26 * (1 - y / 174.0)), y))
+    return s
+
 def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, arena_mode, settings=None, bg_idx=None):
     fonts, ships, bgs = assets["fonts"], assets["ships"], (assets.get("bgs") or [])
     use_bg = _resolve_bg_idx(settings, bg_idx)
     lan_ic = get_ui_icon(assets, "nav_lan", 28)
-    pad_ic = get_ui_icon(assets, "pad_squad", (240, 140)) or get_ui_icon(assets, "pedestal_holo", (240, 140))
+    pad_ic = get_ui_icon(assets, "pad_squad", (250, 146)) or get_ui_icon(assets, "pedestal_holo", (240, 140))
+    beams = {c: _make_beam(c) for c in (CYAN, GREEN, GOLD, MAGENTA)}
+    dim_veil = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA); dim_veil.fill((4, 8, 18, 130))
     sess = LanSession(); sess.start_discovery()
     lip = sess.local_ip or ""
     default_ip = (lip.rsplit(".", 1)[0] + ".1") if (lip.count(".") == 3 and not lip.startswith("127.") and not lip.endswith(".1")) else "192.168.43.1"
@@ -34,11 +43,10 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
     lan_modes = [("COOP_WAVE", "4P CO-OP WAVES"), ("BOSS_RAID", "4P BOSS RAID"), ("TDM_2V2", "2V2 SQUAD BRAWL"), ("DUEL", "4P FFA / 1V1"), ("COOP_CAMP", "4P CAMPAIGN")]
     arenas = ["walls", "warp"]
     ar_idx, lm_idx = (arenas.index(arena_mode) if arena_mode in arenas else 0), 0
-    drawer_open, d_anim, pulse, tracker = True, 1.0, 0.0, UITapTracker()
-    lobby_pings = {}
+    drawer_open, d_anim, pulse, tracker, lobby_pings = True, 1.0, 0.0, UITapTracker(), {}
 
-    mode_btn, map_btn, bg_btn = pygame.Rect(44, 100, 326, 48), pygame.Rect(382, 100, 178, 48), pygame.Rect(572, 100, 210, 48)
-    name_btn, net_tog_btn = pygame.Rect(794, 100, 206, 48), pygame.Rect(1012, 100, 224, 48)
+    mode_btn, map_btn, bg_btn = pygame.Rect(44, 98, 326, 48), pygame.Rect(382, 98, 178, 48), pygame.Rect(572, 98, 210, 48)
+    name_btn, net_tog_btn = pygame.Rect(794, 98, 206, 48), pygame.Rect(1012, 98, 224, 48)
     launch_r = pygame.Rect(790, 628, 446, 62)
     ping_btns = [(pygame.Rect(44 + i * 178, 636, 166, 48), pt) for i, pt in enumerate(("READY!", "GO BOSS!", "NICE SHIP!", "WAIT!"))]
     host_r, join_r = pygame.Rect(58, 174, 440, 52), pygame.Rect(58, 294, 440, 46)
@@ -46,7 +54,9 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
     key_rects = [pygame.Rect(58 + (i % 3) * 150, 352 + (i // 3) * 50, 140, 42) for i in range(len(keys))]
 
     while True:
-        pulse += 0.06; d_anim += ((1.0 if drawer_open else 0.0) - d_anim) * 0.24
+        pulse += 0.06
+        d_anim += ((1.0 if drawer_open else 0.0) - d_anim) * 0.28
+        if abs((1.0 if drawer_open else 0.0) - d_anim) < 0.01: d_anim = 1.0 if drawer_open else 0.0
         sess.poll_discovery()
         if connecting:
             cst = sess.poll_connect()
@@ -68,7 +78,7 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
             lobby_pings[k_p][1] -= 1
             if lobby_pings[k_p][1] <= 0: del lobby_pings[k_p]
 
-        draw_screen_bg(canvas, assets, use_bg, dim_alpha=92, use_lobby=True); ppos = tracker.pressed_pos()
+        draw_screen_bg(canvas, assets, use_bg, dim_alpha=88, use_lobby=True); ppos = tracker.pressed_pos()
         back_r = draw_safe_header(canvas, fonts, "4P SQUAD LOBBY", "< BACK", f"IP: {sess.local_ip}", CYAN, ppos)
         bg_name = bgs[use_bg % len(bgs)][0] if bgs else "SPACE"
         cur_m_lbl = lan_modes[lm_idx][1] if role != "client" else sess.lan_mode
@@ -80,29 +90,33 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
         draw_aaa_btn(canvas, net_tog_btn, "CLOSE DRAWER" if drawer_open else "HOST / JOIN IP", fonts["small"], ORANGE if drawer_open else CYAN, icon_surf=lan_ic)
 
         for sl in range(1, 5):
-            sr = pygame.Rect(44 + (sl - 1) * 304, 166, 286, 444)
+            sr = pygame.Rect(44 + (sl - 1) * 304, 162, 286, 450)
             smeta = sess.slots_meta.get(sl) if (role is not None) else (_build_local_meta(db, p1_ship, arenas[ar_idx], lan_modes[lm_idx][0]) if sl == 1 else None)
             scol = (CYAN, GREEN, GOLD, MAGENTA)[sl - 1]
-            draw_aaa_card(canvas, sr, scol if smeta else GRAY, bool(smeta), 16, 205 if smeta else 135)
+            draw_aaa_card(canvas, sr, scol if smeta else GRAY, bool(smeta), 16, 210 if smeta else 135)
             tag = "HOST" if sl == 1 else ("YOU" if (role == "client" and sl == sess.my_slot) else ("READY" if smeta else "OPEN SLOT"))
-            draw_aaa_btn(canvas, pygame.Rect(sr.x + 14, sr.y + 14, sr.width - 28, 34), f"P{sl} • {tag}", fonts["small"], scol if smeta else GRAY, (18, 28, 52))
-            if pad_ic: canvas.blit(pad_ic, pad_ic.get_rect(center=(sr.centerx, sr.y + 242)).topleft)
+            draw_aaa_btn(canvas, pygame.Rect(sr.x + 14, sr.y + 12, sr.width - 28, 34), f"P{sl} • {tag}", fonts["small"], scol if smeta else GRAY, (18, 28, 52))
+            if smeta: canvas.blit(beams[scol], (sr.centerx - 82, sr.y + 62))
+            if pad_ic: canvas.blit(pad_ic, pad_ic.get_rect(center=(sr.centerx, sr.y + 244)).topleft)
             if smeta:
                 sk = smeta.get("ship", "ship_first.png")
                 if sk not in ships: sk = next(iter(ships))
                 pack = get_tinted_ship_pack(ships, sk, smeta.get("skin", "default"))
-                rot_s = get_hero_rot(pack[0], math.sin(pulse + sl) * 14.0, 0.84)
+                rot_s = get_hero_rot(pack[0], math.sin(pulse + sl) * 14.0, 0.88)
                 canvas.blit(rot_s, rot_s.get_rect(center=(sr.centerx, int(sr.y + 168 + math.sin(pulse * 1.6 + sl) * 5))).topleft)
+                pet_p = (assets.get("pets") or {}).get(smeta.get("pet", "none"))
+                if pet_p: canvas.blit(pet_p["hud"], (sr.right - 66, int(sr.y + 114 + math.sin(pulse * 2 + sl) * 6)))
+                nc_r = pygame.Rect(sr.x + 12, sr.bottom - 134, sr.width - 24, 120); draw_glass_panel(canvas, nc_r, scol, 225, 10)
                 p_im = (assets.get("pilots") or {}).get(smeta.get("pilot", "pilot_nova"), {}).get("sm")
-                if p_im: canvas.blit(p_im, (sr.x + 18, sr.bottom - 116))
+                if p_im: canvas.blit(p_im, (nc_r.x + 10, nc_r.y + 14))
                 snm = SHIP_CONFIG.get(sk, {}).get("name", "FIGHTER").upper()
-                canvas.blit(fit_surf(str(smeta.get("name", "PILOT")).upper(), fonts["h2"], scol, 190), (sr.x + 82, sr.bottom - 118))
-                canvas.blit(fit_surf(snm, fonts["small"], WHITE, 190), (sr.x + 82, sr.bottom - 86))
-                canvas.blit(fit_surf(f"WEAPON: {SHIP_CONFIG.get(sk, {}).get('weapon', '').upper()}", fonts["tiny"], GOLD, sr.width - 36), (sr.x + 18, sr.bottom - 44))
+                canvas.blit(fit_surf(str(smeta.get("name", "PILOT")).upper(), fonts["h2"], scol, 178), (nc_r.x + 70, nc_r.y + 14))
+                canvas.blit(fit_surf(snm, fonts["small"], WHITE, 178), (nc_r.x + 70, nc_r.y + 46))
+                canvas.blit(fit_surf(f"{SHIP_CONFIG.get(sk, {}).get('weapon', '').upper()} • {SHIP_CONFIG.get(sk, {}).get('ability', '')}", fonts["tiny"], GOLD, nc_r.width - 20), (nc_r.x + 10, nc_r.bottom - 30))
             else:
-                wt = fit_surf("WAITING FOR PLAYER...", fonts["small"], GRAY, sr.width - 28); canvas.blit(wt, (sr.centerx - wt.get_width() // 2, sr.bottom - 76))
+                wt = fit_surf("WAITING FOR SQUADMATE...", fonts["small"], GRAY, sr.width - 28); canvas.blit(wt, (sr.centerx - wt.get_width() // 2, sr.bottom - 76))
             if sl in lobby_pings:
-                pb_r = pygame.Rect(sr.x + 28, sr.y + 56, sr.width - 56, 36); draw_glass_panel(canvas, pb_r, GOLD, 235, 8)
+                pb_r = pygame.Rect(sr.x + 28, sr.y + 54, sr.width - 56, 36); draw_glass_panel(canvas, pb_r, GOLD, 235, 8)
                 pt = fit_surf(lobby_pings[sl][0], fonts["small"], GOLD, pb_r.width - 12); canvas.blit(pt, (pb_r.centerx - pt.get_width() // 2, pb_r.centery - pt.get_height() // 2))
 
         for pr, pt in ping_btns: draw_aaa_btn(canvas, pr, pt, fonts["small"], GOLD)
@@ -114,8 +128,8 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
 
         room_btns, cls_d = [], None
         if d_anim > 0.04:
-            dx_n = int((1.0 - d_anim) * -510); dbox = pygame.Rect(38 + dx_n, 160, 480, 536)
-            draw_aaa_card(canvas, dbox, CYAN, True, 16, 242)
+            canvas.blit(dim_veil, (0, 0)); dx_n = int((1.0 - d_anim) * -510); dbox = pygame.Rect(38 + dx_n, 160, 480, 536)
+            draw_aaa_card(canvas, dbox, CYAN, True, 16, 244)
             cls_d = pygame.Rect(dbox.right - 98, dbox.y + 12, 82, 36); draw_aaa_btn(canvas, cls_d, "HIDE", fonts["tiny"], GRAY)
             if role != "host":
                 draw_aaa_btn(canvas, host_r.move(dx_n, 0), "CREATE 4P SQUAD ROOM", fonts["ui_bold"], GREEN, (16, 54, 42), icon="wifi", icon_surf=lan_ic)

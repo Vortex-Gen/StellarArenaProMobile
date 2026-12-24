@@ -36,18 +36,20 @@ def _chamfer_pts(r, cut=10):
             (r.right - c, r.bottom), (r.x + c, r.bottom), (r.x, r.bottom - c), (r.x, r.y + c)]
 
 def draw_glass_panel(surf, rect, border_col=CYAN, alpha=145, cut=12):
-    key = ("gp", rect.width, rect.height, tuple(border_col[:3]), int(alpha), int(cut))
+    key = ("gp5", rect.width, rect.height, tuple(border_col[:3]), int(alpha), int(cut))
     panel = _GLASS_CACHE.get(key)
     if panel is None:
-        if len(_GLASS_CACHE) > 72: _GLASS_CACHE.clear()
-        panel = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
-        lr = pygame.Rect(0, 0, rect.width, rect.height); pts = _chamfer_pts(lr, cut)
-        pygame.draw.polygon(panel, (8, 14, 28, alpha), pts)
-        pygame.draw.polygon(panel, (20, 34, 62, min(140, alpha)), [(cut, 2), (rect.width - cut, 2), (rect.width - 4, 16), (4, 16)])
-        pygame.draw.polygon(panel, (*border_col[:3], 150), pts, 1)
-        c = max(4, min(cut, rect.width // 4, rect.height // 3))
-        pygame.draw.line(panel, (*border_col[:3], 240), (c, 1), (c + 34, 1), 2)
-        pygame.draw.line(panel, (*border_col[:3], 240), (rect.width - c - 34, rect.height - 2), (rect.width - c, rect.height - 2), 2)
+        if len(_GLASS_CACHE) > 96: _GLASS_CACHE.clear()
+        rw, rh = max(12, rect.width), max(12, rect.height)
+        panel = pygame.Surface((rw, rh + 4), pygame.SRCALPHA)
+        lr = pygame.Rect(0, 0, rw, rh); pts = _chamfer_pts(lr, cut)
+        pygame.draw.polygon(panel, (2, 4, 10, min(140, alpha)), _chamfer_pts(lr.move(0, 3), cut))
+        pygame.draw.polygon(panel, (7, 13, 27, alpha), pts)
+        pygame.draw.polygon(panel, (24, 42, 74, min(145, alpha)), [(cut, 2), (rw - cut, 2), (rw - 4, min(20, rh // 3)), (4, min(20, rh // 3))])
+        pygame.draw.polygon(panel, (*border_col[:3], 155), pts, 1)
+        c = max(4, min(cut, rw // 4, rh // 3))
+        pygame.draw.line(panel, (*border_col[:3], 245), (c, 1), (min(rw - c, c + 36), 1), 2)
+        pygame.draw.line(panel, (*border_col[:3], 245), (max(c, rw - c - 36), rh - 2), (rw - c, rh - 2), 2)
         _GLASS_CACHE[key] = panel
     surf.blit(panel, rect.topleft)
 
@@ -56,8 +58,7 @@ def draw_aaa_card(surf, rect, accent_col=CYAN, active=False, cut=14, alpha=210):
     if active: pygame.draw.polygon(surf, accent_col, _chamfer_pts(rect, cut), 2)
 
 def _get_sheen(w, h, col):
-    k = (w, h, tuple(col[:3]))
-    s = _SHEEN_CACHE.get(k)
+    k = (w, h, tuple(col[:3])); s = _SHEEN_CACHE.get(k)
     if s is None:
         if len(_SHEEN_CACHE) > 32: _SHEEN_CACHE.clear()
         s = pygame.Surface((56, h), pygame.SRCALPHA)
@@ -85,20 +86,25 @@ def draw_aaa_btn(surf, rect, text, font, border_col, bg_col=(16, 26, 50), text_c
     bk = (rw, rh, tuple(base[:3]), tuple(border_col[:3]), int(bg_alpha), bool(pressed), bool(accent_bar))
     gp = _BTN_CACHE.get(bk)
     if gp is None:
-        if len(_BTN_CACHE) > 140: _BTN_CACHE.clear()
-        gp = pygame.Surface((rw, rh + 5), pygame.SRCALPHA)
-        lr = pygame.Rect(0, 0, rw, rh); lp = _chamfer_pts(lr, 10)
-        if not pressed: pygame.draw.polygon(gp, (2, 5, 12, min(175, bg_alpha)), _chamfer_pts(lr.move(0, 4), 10))
-        pygame.draw.polygon(gp, (*base[:3], int(bg_alpha)), lp)
-        c = max(2, min(10, rw // 4, rh // 3))
-        top_p = [(c, 2), (rw - c, 2), (rw - 3, min(rh // 2, 2 + c)), (rw - 3, rh // 2), (3, rh // 2), (3, min(rh // 2, 2 + c))]
-        pygame.draw.polygon(gp, (min(255, base[0] + 24), min(255, base[1] + 28), min(255, base[2] + 38), min(240, int(bg_alpha))), top_p)
-        pygame.draw.polygon(gp, (max(0, border_col[0] // 3), max(0, border_col[1] // 3), max(0, border_col[2] // 3), min(230, int(bg_alpha))), [(3, rh - 5), (rw - 3, rh - 5), (rw - c, rh - 1), (c, rh - 1)])
-        pygame.draw.polygon(gp, (255, 255, 255, 240) if pressed else (*border_col[:3], 230), lp, 3 if pressed else 2)
-        if accent_bar: pygame.draw.rect(gp, (*border_col[:3], 245), (6, 9, 4, max(8, rh - 18)), border_radius=2)
-        pygame.draw.line(gp, (255, 255, 255, 175), (c + 3, 2), (min(rw - c - 3, c + 28), 2), 2)
+        if len(_BTN_CACHE) > 220: _BTN_CACHE.clear()
+        gp = pygame.Surface((rw + 4, rh + 8), pygame.SRCALPHA)
+        lr = pygame.Rect(2, 2, rw, rh); lp = _chamfer_pts(lr, 10)
+        if not pressed:
+            pygame.draw.polygon(gp, (2, 4, 12, min(195, bg_alpha)), _chamfer_pts(lr.move(0, 4), 10))
+            pygame.draw.polygon(gp, (*border_col[:3], 42), _chamfer_pts(lr.inflate(3, 3), 11), 2)
+        pygame.draw.polygon(gp, (10, 16, 30, int(bg_alpha)), lp)
+        in_p = _chamfer_pts(lr.inflate(-4, -4), 8)
+        pygame.draw.polygon(gp, (*base[:3], int(bg_alpha)), in_p)
+        c = max(2, min(8, rw // 4, rh // 3))
+        top_p = [(4 + c, 4), (rw - 2 - c, 4), (rw - 2, 4 + c), (rw - 2, rh // 2 + 2), (4, rh // 2 + 2), (4, 4 + c)]
+        pygame.draw.polygon(gp, (min(255, base[0] + 28), min(255, base[1] + 34), min(255, base[2] + 46), min(230, int(bg_alpha))), top_p)
+        pygame.draw.polygon(gp, (max(0, border_col[0] // 3), max(0, border_col[1] // 3), max(0, border_col[2] // 3), min(230, int(bg_alpha))), [(4, rh - 5), (rw - 2, rh - 5), (rw - 2 - c, rh), (4 + c, rh)])
+        pygame.draw.polygon(gp, (255, 255, 255, 245) if pressed else (*border_col[:3], 235), lp, 2)
+        pygame.draw.line(gp, (255, 255, 255, 195), (c + 5, 4), (min(rw - c - 3, c + 30), 4), 2)
+        pygame.draw.line(gp, (*border_col[:3], 255), (max(c + 5, rw - c - 30), rh), (rw - c - 2, rh), 2)
+        if accent_bar: pygame.draw.rect(gp, (*border_col[:3], 250), (7, 10, 4, max(8, rh - 16)), border_radius=2)
         _BTN_CACHE[bk] = gp
-    surf.blit(gp, r.topleft)
+    surf.blit(gp, (r.x - 2, r.y - 2))
     if shimmer_t > 0.0:
         prog = (shimmer_t * 0.55) % 2.4
         if prog < 1.0:
@@ -135,8 +141,7 @@ def draw_star_row(surf, cx, cy, stars, max_stars=3, size=48, ui_icons=None):
     on_ic = pygame.transform.smoothscale(ui_icons["ui_star_on"], (size, size)) if (ui_icons and ui_icons.get("ui_star_on")) else None
     off_ic = pygame.transform.smoothscale(ui_icons["ui_star_off"], (size, size)) if (ui_icons and ui_icons.get("ui_star_off")) else None
     for i in range(max_stars):
-        sc = x0 + i * gap; sy = cy - (6 if (max_stars == 3 and i == 1) else 0)
-        ic = on_ic if i < stars else off_ic
+        sc = x0 + i * gap; sy = cy - (6 if (max_stars == 3 and i == 1) else 0); ic = on_ic if i < stars else off_ic
         if ic: surf.blit(ic, ic.get_rect(center=(sc, sy)).topleft)
         else:
             r = size // 2 - 2
@@ -152,8 +157,7 @@ def draw_ribbon_banner(surf, cx, cy, w, h, text, font, col, crown_surf=None):
 
 def draw_tactile_slider(surf, x, y, w, ratio, col):
     r = max(0.0, min(1.0, float(ratio)))
-    pygame.draw.rect(surf, (10, 16, 32), (x, y, w, 16), border_radius=8)
-    pygame.draw.rect(surf, (38, 56, 92), (x, y, w, 16), 1, border_radius=8)
+    pygame.draw.rect(surf, (10, 16, 32), (x, y, w, 16), border_radius=8); pygame.draw.rect(surf, (38, 56, 92), (x, y, w, 16), 1, border_radius=8)
     if r > 0.02: pygame.draw.rect(surf, col, (x + 2, y + 2, max(10, int((w - 4) * r)), 12), border_radius=6)
     kx, ky = int(x + 8 + r * max(1, w - 16)), y + 8
     pygame.draw.circle(surf, (8, 12, 24), (kx, ky + 2), 13); pygame.draw.circle(surf, col, (kx, ky), 13); pygame.draw.circle(surf, WHITE, (kx, ky), 13, 2)
@@ -168,13 +172,13 @@ def draw_stat_bar(surf, x, y, w, h, ratio, col, label, val_txt, font):
     pygame.draw.rect(surf, DARK_GRAY, (x, by, w, h), 1, border_radius=5)
 
 def draw_safe_header(canvas, fonts, title, back_txt="< BACK", right_txt=None, right_col=GOLD, pressed_pos=None):
-    draw_glass_panel(canvas, pygame.Rect(0, 0, WIDTH, 88), CYAN, 185, cut=0); pygame.draw.line(canvas, CYAN, (0, 88), (WIDTH, 88), 2)
+    draw_glass_panel(canvas, pygame.Rect(0, 0, WIDTH, 88), CYAN, 195, cut=0); pygame.draw.line(canvas, CYAN, (0, 88), (WIDTH, 88), 2)
     back_r = pygame.Rect(44, 18, 178, 52)
     draw_aaa_btn(canvas, back_r, back_txt, fonts["ui_bold"], GRAY, (22, 34, 60), WHITE, pressed=bool(pressed_pos and back_r.inflate(14, 14).collidepoint(*pressed_pos)))
     rx_limit = WIDTH - 44
     if right_txt:
         rs = fit_surf(right_txt, fonts["hud"], right_col, 380); pill = pygame.Rect(WIDTH - 44 - rs.get_width() - 28, 20, rs.get_width() + 28, 48)
-        draw_glass_panel(canvas, pill, right_col, 205, cut=8); canvas.blit(rs, (pill.centerx - rs.get_width() // 2, pill.centery - rs.get_height() // 2)); rx_limit = pill.x - 16
+        draw_glass_panel(canvas, pill, right_col, 210, cut=8); canvas.blit(rs, (pill.centerx - rs.get_width() // 2, pill.centery - rs.get_height() // 2)); rx_limit = pill.x - 16
     if title:
         ts = fit_surf(title, fonts["h1"], GOLD, max(180, rx_limit - (back_r.right + 16)), fonts["h2"])
         canvas.blit(ts, (max(back_r.right + 16, min(rx_limit - ts.get_width(), WIDTH // 2 - ts.get_width() // 2)), 44 - ts.get_height() // 2))
