@@ -55,7 +55,7 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
 
     while True:
         pulse += 0.06
-        d_anim += ((1.0 if drawer_open else 0.0) - d_anim) * 0.28
+        d_anim += ((1.0 if drawer_open else 0.0) - d_anim) * 0.45
         if abs((1.0 if drawer_open else 0.0) - d_anim) < 0.01: d_anim = 1.0 if drawer_open else 0.0
         sess.poll_discovery()
         if connecting:
@@ -122,13 +122,13 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
         for pr, pt in ping_btns: draw_aaa_btn(canvas, pr, pt, fonts["small"], GOLD)
         if role == "host":
             can_go = len(sess.clients) >= 1
-            draw_aaa_btn(canvas, launch_r, f"START {1 + len(sess.clients)}P SQUAD MATCH >" if can_go else "WAITING FOR 1+ SQUADMATE...", fonts["h2"], GREEN if can_go else GRAY, (16, 56, 42) if can_go else PANEL_BG, shimmer_t=pulse if can_go else 0.0)
+            draw_aaa_btn(canvas, launch_r, f"START {1 + len(sess.clients)}P SQUAD MATCH >" if can_go else "WAITING FOR 1+ SQUADMATE...", fonts["h2"], GREEN if can_go else GRAY, (20, 128, 74) if can_go else PANEL_BG, shimmer_t=pulse if can_go else 0.0)
         elif role == "client": draw_aaa_btn(canvas, launch_r, "WAITING FOR HOST TO START...", fonts["ui_bold"], CYAN)
         else: draw_aaa_btn(canvas, launch_r, status, fonts["small"], GOLD)
 
         room_btns, cls_d = [], None
         if d_anim > 0.04:
-            canvas.blit(dim_veil, (0, 0)); dx_n = int((1.0 - d_anim) * -510); dbox = pygame.Rect(38 + dx_n, 160, 480, 536)
+            dx_n = int((1.0 - d_anim) * -510); dbox = pygame.Rect(38 + dx_n, 160, 480, 536)
             draw_aaa_card(canvas, dbox, CYAN, True, 16, 244)
             cls_d = pygame.Rect(dbox.right - 98, dbox.y + 12, 82, 36); draw_aaa_btn(canvas, cls_d, "HIDE", fonts["tiny"], GRAY)
             if role != "host":

@@ -33,27 +33,23 @@ def _get_glow(color, rad):
 
 class ParallaxStarfield:
     def __init__(self, w=WIDTH, h=HEIGHT):
-        self.w, self.h = int(w), int(h)
-        self.layers = []
-        for spd, cnt, sz, br in ((0.12, 34, 1, 130), (0.28, 18, 2, 210)):
-            surf = pygame.Surface((self.w, self.h), pygame.SRCALPHA)
-            for _ in range(cnt):
-                sx, sy, c = random.randint(2, self.w - 3), random.randint(2, self.h - 3), random.randint(br - 40, 255)
-                col = (c, c, min(255, c + 22), 200 if sz == 1 else 235)
-                if sz <= 1: pygame.draw.rect(surf, col, (sx, sy, 2, 2))
-                else:
-                    pygame.draw.line(surf, col, (sx - 2, sy), (sx + 2, sy), 1)
-                    pygame.draw.line(surf, col, (sx, sy - 2), (sx, sy + 2), 1)
-            self.layers.append([spd, 0.0, 0.0, surf])
+        self.w, self.h = float(w), float(h)
+        self.dot_sm = pygame.Surface((2, 2)); self.dot_sm.fill((175, 195, 235))
+        self.dot_md = pygame.Surface((4, 4), pygame.SRCALPHA)
+        pygame.draw.circle(self.dot_md, (215, 230, 255, 210), (2, 2), 2)
+        pygame.draw.circle(self.dot_md, (255, 255, 255, 255), (2, 2), 1)
+        self.layers = [
+            (0.12, self.dot_sm, [[random.uniform(0, w), random.uniform(0, h)] for _ in range(28)]),
+            (0.28, self.dot_md, [[random.uniform(0, w), random.uniform(0, h)] for _ in range(14)]),
+        ]
 
     def update_and_draw(self, surface, vx_ref, vy_ref):
-        for ly in self.layers:
-            spd = ly[0]
-            ly[1] = (ly[1] - vx_ref * spd - spd * 0.55) % self.w
-            ly[2] = (ly[2] - vy_ref * spd) % self.h
-            ox, oy, s = int(ly[1]), int(ly[2]), ly[3]
-            surface.blit(s, (ox - self.w, oy - self.h)); surface.blit(s, (ox, oy - self.h))
-            surface.blit(s, (ox - self.w, oy)); surface.blit(s, (ox, oy))
+        w, h = self.w, self.h
+        for spd, spr, stars in self.layers:
+            dx, dy = -vx_ref * spd - spd * 0.55, -vy_ref * spd
+            for s in stars:
+                s[0] = (s[0] + dx) % w; s[1] = (s[1] + dy) % h
+                surface.blit(spr, (int(s[0]), int(s[1])))
 
 class FXManager:
     def __init__(self, fonts, vfx_assets=None, ui_icons=None):
@@ -82,15 +78,15 @@ class FXManager:
         return s
 
     def add_particles(self, x, y, color, count=10, speed_range=(1.5, 5.5), life=22, radius=2.5):
-        cap = 16 if self.quality == "BATTERY" else (28 if self.quality == "HIGH" else 54)
+        cap = 14 if self.quality == "BATTERY" else (24 if self.quality == "HIGH" else 48)
         if len(self.particles) >= cap: return
-        n = max(1, count // 3) if self.quality == "BATTERY" else (count if self.quality == "ULTRA" else max(2, int(count * 0.6)))
+        n = max(1, count // 3) if self.quality == "BATTERY" else (count if self.quality == "ULTRA" else max(2, int(count * 0.55)))
         for _ in range(n):
             a, sp = random.uniform(0, math.pi * 2), random.uniform(*speed_range)
             self.particles.append([x, y, math.cos(a) * sp, math.sin(a) * sp, life + random.randint(-3, 3), life, color, radius])
 
     def add_sprite_fx(self, kind, x, y, max_px=130, life=18, spin=0.0):
-        if len(self.sprite_fx) < 14 and self.vfx.get(kind):
+        if len(self.sprite_fx) < 12 and self.vfx.get(kind):
             self.sprite_fx.append([kind, float(x), float(y), int(max_px), int(life), int(life), float(spin), 0.0])
 
     def add_explosion_sprite(self, x, y, max_px=130): self.add_sprite_fx("explosion", x, y, max_px, 16, 4.0)
@@ -101,17 +97,17 @@ class FXManager:
         self.add_sprite_fx("vortex", x, y, max_px, life, 10.0)
         if self._lan_hook: self._lan_hook({"t": "vtx", "x": round(x, 1), "y": round(y, 1), "r": int(max_px), "l": int(life)})
     def add_shockwave(self, x, y, color, max_radius=120):
-        if len(self.shockwaves) < 14: self.shockwaves.append([x, y, 10.0, float(max_radius), color])
+        if len(self.shockwaves) < 12: self.shockwaves.append([x, y, 10.0, float(max_radius), color])
     def add_text(self, x, y, text, color=WHITE):
-        if len(self.texts) > 16: self.texts.pop(0)
+        if len(self.texts) > 14: self.texts.pop(0)
         self.texts.append([x + random.uniform(-8, 8), y - 14, -1.25, self._get_txt_surf(text, color), 34])
     def add_crit_text(self, x, y, dmg): self.add_text(x, y - 8, f"CRIT -{int(round(dmg))}!", GOLD)
     def add_muzzle(self, x, y, color, radius=9):
-        if len(self.muzzle_flashes) < 14: self.muzzle_flashes.append([x, y, color, radius, 4])
+        if len(self.muzzle_flashes) < 12: self.muzzle_flashes.append([x, y, color, radius, 4])
     def add_hitmarker(self, x, y, crit=False):
-        if len(self.hitmarkers) < 12: self.hitmarkers.append([x, y, GOLD if crit else WHITE, 8 if crit else 5, 7])
+        if len(self.hitmarkers) < 10: self.hitmarkers.append([x, y, GOLD if crit else WHITE, 8 if crit else 5, 7])
     def add_lightning(self, x1, y1, x2, y2, color=CYAN, life=8):
-        if len(self.lightnings) > 12: return
+        if len(self.lightnings) > 10: return
         pts = [(x1, y1)] + [(x1 + (x2 - x1) * (i / 5.0) + random.uniform(-14, 14), y1 + (y2 - y1) * (i / 5.0) + random.uniform(-14, 14)) for i in range(1, 5)] + [(x2, y2)]
         self.lightnings.append([pts, color, life])
         if self._lan_hook: self._lan_hook({"t": "lt", "x1": round(x1, 1), "y1": round(y1, 1), "x2": round(x2, 1), "y2": round(y2, 1), "c": list(color[:3])})
@@ -124,11 +120,11 @@ class FXManager:
             self.add_emp_ring(x, y, 160)
             for _ in range(4):
                 ang = random.uniform(0, math.pi * 2); self.add_lightning(x, y, x + math.cos(ang) * 90, y + math.sin(ang) * 90, CYAN, 12)
-        elif fx_id == "void": self.add_vortex_fx(x, y, 175, 24); self.add_particles(x, y, PURPLE, 20, (1.5, 6.5), 24, 3.0)
-        elif fx_id == "gold": self.add_shockwave(x, y, GOLD, 150); self.add_particles(x, y, GOLD, 24, (2.5, 8.0), 26, 3.2)
-        else: self.add_shockwave(x, y, ORANGE, 110); self.add_particles(x, y, ORANGE, 18, (2.0, 6.5), 22, 2.8)
+        elif fx_id == "void": self.add_vortex_fx(x, y, 175, 24); self.add_particles(x, y, PURPLE, 18, (1.5, 6.5), 24, 3.0)
+        elif fx_id == "gold": self.add_shockwave(x, y, GOLD, 150); self.add_particles(x, y, GOLD, 22, (2.5, 8.0), 26, 3.2)
+        else: self.add_shockwave(x, y, ORANGE, 110); self.add_particles(x, y, ORANGE, 16, (2.0, 6.5), 22, 2.8)
     def spawn_orbs(self, x, y, shard_count=3, energy_count=1):
-        if len(self.orbs) > 36: return
+        if len(self.orbs) > 32: return
         for kind, cnt in (("shard", shard_count), ("energy", energy_count)):
             for _ in range(cnt):
                 a, sp = random.uniform(0, math.pi * 2), random.uniform(1.6, 4.0)

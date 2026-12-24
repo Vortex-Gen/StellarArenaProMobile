@@ -192,7 +192,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
 
     while True:
         dt = min(0.034, clock.tick(FPS) / 1000.0)
-        if 0.011 <= dt <= 0.022 and accum < step_dt: accum = step_dt
+        if 0.010 <= dt <= 0.026 and accum < step_dt: accum = step_dt
         else: accum += dt
         for ev in pygame.event.get():
             if handle_common_event(ev, sfx, viewport): return QUIT_TOKEN, sector_idx
@@ -212,7 +212,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
             if act != "RESUME": return act, sector_idx
         if touch_ctrl.consume_autofire(): sfx.play("click")
 
-        for _sim_step in range(2):
+        for _sim_step in range(1 if clock.get_fps() and clock.get_fps() < 36 else 2):
             if accum < step_dt: break
             accum -= step_dt; lock_pulse += 0.12
             if getattr(me_ship, "fever_timer", 0) > 0: me_ship.fever_timer -= 1
@@ -419,7 +419,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
         if accum >= step_dt: accum = 0.0
         cur_fps = clock.get_fps()
         if settings.get("gfx_quality") != "BATTERY" and cur_fps > 0:
-            if cur_fps < 26: low_fps_t += 1; hi_fps_t = 0
+            if cur_fps < 36: low_fps_t += 1; hi_fps_t = 0
             elif cur_fps >= 45: hi_fps_t += 1; low_fps_t = 0
             if low_fps_t >= 45: fx.quality = "BATTERY"
             elif hi_fps_t >= 90: fx.quality = settings.get("gfx_quality", "HIGH")

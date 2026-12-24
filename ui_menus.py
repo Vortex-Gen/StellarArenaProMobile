@@ -56,9 +56,9 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
 
     while True:
         pulse += 0.06
-        l_anim += ((1.0 if cmd_open else 0.0) - l_anim) * 0.28
+        l_anim += ((1.0 if cmd_open else 0.0) - l_anim) * 0.45
         if abs((1.0 if cmd_open else 0.0) - l_anim) < 0.01: l_anim = 1.0 if cmd_open else 0.0
-        r_anim += ((1.0 if mode_open else 0.0) - r_anim) * 0.28
+        r_anim += ((1.0 if mode_open else 0.0) - r_anim) * 0.45
         if abs((1.0 if mode_open else 0.0) - r_anim) < 0.01: r_anim = 1.0 if mode_open else 0.0
         if int(pulse * 10) % 30 == 0: ad_mgr.poll_preload()
         unlocked_keys = [k for k in ship_keys if is_ship_unlocked(db, k)] or [ship_keys[0]]
@@ -114,7 +114,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         can_daily, _, _ = get_daily_login_status(db); has_claim = any(t["progress"] >= t["target"] and not t.get("claimed") for t in ensure_daily_missions(db))
         for dr, bid, blbl, bcol, bic in dock_rects:
             has_b = (bid == "STORE" and can_daily) or (bid == "MISSIONS" and has_claim)
-            draw_aaa_btn(canvas, dr, "", fonts["tiny"], bcol, (14, 24, 48), WHITE, pressed=bool(ppos and dr.collidepoint(*ppos)), icon=None, icon_surf=None, bg_alpha=230, badge=has_b)
+            draw_aaa_btn(canvas, dr, "", fonts["tiny"], bcol, (22, 42, 78), WHITE, pressed=bool(ppos and dr.collidepoint(*ppos)), icon=None, icon_surf=None, bg_alpha=230, badge=has_b)
             ic_s = nav_ics.get(bid)
             if ic_s: canvas.blit(ic_s, ic_s.get_rect(center=(dr.centerx, dr.y + 32)).topleft)
             lt = fit_surf(blbl, fonts["tiny"], bcol, dr.width - 12); canvas.blit(lt, (dr.centerx - lt.get_width() // 2, dr.bottom - 24))
@@ -128,10 +128,10 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         draw_aaa_btn(canvas, diff_r, f"AI:{ai_diffs[diff_idx][:4]}", fonts["small"], ORANGE, pressed=bool(ppos and diff_r.collidepoint(*ppos)))
         draw_aaa_btn(canvas, arena_r, f"MAP:{arenas[arena_idx].upper()}", fonts["small"], PURPLE, pressed=bool(ppos and arena_r.collidepoint(*ppos)))
         draw_aaa_btn(canvas, bg_r, f"BG:{bg_name[:7]}", fonts["small"], CYAN, pressed=bool(ppos and bg_r.collidepoint(*ppos)))
-        draw_aaa_btn(canvas, play_r, "DEPLOY  >", fonts["h1"], GOLD, (20, 74, 48), WHITE, pressed=bool(ppos and play_r.collidepoint(*ppos)), icon="play", shimmer_t=pulse, bg_alpha=248)
+        draw_aaa_btn(canvas, play_r, "DEPLOY  >", fonts["h1"], GOLD, (20, 128, 74), WHITE, pressed=bool(ppos and play_r.collidepoint(*ppos)), icon="play", shimmer_t=pulse, bg_alpha=248)
         if not is_android(): draw_aaa_btn(canvas, quit_r, "QUIT", fonts["tiny"], RED)
 
-        if l_anim > 0.04 or r_anim > 0.04: canvas.blit(dim_veil, (0, 0))
+        
         draw_aaa_btn(canvas, cmd_tab_r.move(int(l_anim * 316), 0), "<" if cmd_open else ">", fonts["h2"], CYAN, (18, 34, 64))
         cmd_arm_r = cmd_store_r = None
         if l_anim > 0.04:

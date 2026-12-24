@@ -1,4 +1,9 @@
 import math, pygame
+try:
+    from PIL import Image, ImageDraw, ImageFilter
+    _HAS_PIL = True
+except Exception:
+    _HAS_PIL = False
 from config import WIDTH, HEIGHT, CYAN, MAGENTA, GREEN, YELLOW, GOLD, ORANGE, RED, WHITE, GRAY
 from storage import save_settings
 
@@ -12,59 +17,77 @@ def _poly_pts(cx, cy, r, sides=8, rot=math.pi / 8.0):
 
 def _draw_hud_icon(surf, role, cx, cy, r, col):
     if role == "fire":
-        ir = max(12, int(r * 0.40))
+        ir = max(12, int(r * 0.38))
         pygame.draw.circle(surf, col, (cx, cy), ir, 2); pygame.draw.circle(surf, WHITE, (cx, cy), max(3, ir // 4))
         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)): pygame.draw.line(surf, WHITE, (cx + dx * (ir - 4), cy + dy * (ir - 4)), (cx + dx * (ir + 6), cy + dy * (ir + 6)), 2)
     elif role == "missile":
-        s = max(11, int(r * 0.44))
+        s = max(11, int(r * 0.42))
         pygame.draw.polygon(surf, WHITE, [(cx + s, cy - s), (cx - s // 3, cy - s // 4), (cx + s // 4, cy + s // 3)])
         pygame.draw.polygon(surf, col, [(cx - s // 3, cy - s // 4), (cx - s, cy + s), (cx + s // 4, cy + s // 3)])
     elif role == "ability":
-        s = max(11, int(r * 0.45))
+        s = max(11, int(r * 0.44))
         pygame.draw.polygon(surf, WHITE, [(cx + 2, cy - s), (cx - s // 2 - 2, cy + 2), (cx + 1, cy + 2), (cx - 2, cy + s), (cx + s // 2 + 2, cy - 2), (cx - 1, cy - 2)])
     elif role == "ult":
-        s = max(12, int(r * 0.46))
+        s = max(12, int(r * 0.45))
         pts = [(int(cx + math.cos(i * math.pi / 4) * (s if i % 2 == 0 else s * 0.44)), int(cy + math.sin(i * math.pi / 4) * (s if i % 2 == 0 else s * 0.44))) for i in range(8)]
-        pygame.draw.polygon(surf, col, pts); pygame.draw.circle(surf, WHITE, (cx, cy), max(3, s // 4))
+        pygame.draw.polygon(surf, WHITE, pts); pygame.draw.circle(surf, col, (cx, cy), max(3, s // 4))
     elif role == "dash":
-        s = max(9, int(r * 0.40))
+        s = max(9, int(r * 0.38))
         pygame.draw.lines(surf, WHITE, False, [(cx - s, cy - s // 2), (cx + s // 2, cy), (cx - s, cy + s // 2)], 3)
         pygame.draw.lines(surf, col, False, [(cx - 1, cy - s // 2), (cx + s, cy), (cx - 1, cy + s // 2)], 3)
     elif role == "brake":
-        s = max(9, int(r * 0.36))
+        s = max(9, int(r * 0.34))
         for off in (-4, 5): pygame.draw.lines(surf, WHITE, False, [(cx + off + s // 2, cy - s), (cx + off - s // 2, cy), (cx + off + s // 2, cy + s)], 3)
     elif role == "pause":
-        w, h = max(4, r // 6), max(10, int(r * 0.40))
+        w, h = max(4, r // 6), max(10, int(r * 0.38))
         pygame.draw.rect(surf, WHITE, (cx - w - 3, cy - h, w, h * 2), border_radius=2); pygame.draw.rect(surf, WHITE, (cx + 3, cy - h, w, h * 2), border_radius=2)
 
 def _bake_layered_ctrl(role, r, col, alpha, pressed, has_lbl):
-    surf = pygame.Surface((r * 2 + 24, r * 2 + 24), pygame.SRCALPHA); c = (r + 12, r + 12)
-    cx, cy = c
-    if role in ("joy", "fire"):
-        pygame.draw.circle(surf, (2, 4, 10, min(195, alpha)), (cx, cy + 4), r + 4)
-        pygame.draw.circle(surf, (*col[:3], 64 if pressed else 30), c, r + 8, 4)
-        pygame.draw.circle(surf, (18, 28, 48, min(240, alpha + 30)), c, r)
-        pygame.draw.circle(surf, (6, 11, 22, min(235, alpha + 20)), c, max(10, r - 7))
-        pygame.draw.circle(surf, (14, 24, 46, min(195, alpha)), c, max(8, int(r * 0.68)))
-        pygame.draw.circle(surf, (*col[:3], 88), c, max(8, int(r * 0.56)), 1)
-        pygame.draw.arc(surf, (255, 255, 255, min(180, alpha)), (cx - r + 4, cy - r + 4, (r - 4) * 2, (r - 4) * 2), 0.35, 2.75, 2)
-        pygame.draw.circle(surf, (255, 255, 255, 245) if pressed else (*col[:3], min(255, alpha + 45)), c, r, 3 if pressed else 2)
-        for a in range(0, 360, 45):
-            ar = math.radians(a)
-            pygame.draw.line(surf, (*col[:3], min(255, alpha)), (int(cx + math.cos(ar) * (r - 12)), int(cy + math.sin(ar) * (r - 12))), (int(cx + math.cos(ar) * (r - 2)), int(cy + math.sin(ar) * (r - 2))), 2)
-        if role == "fire": _draw_hud_icon(surf, role, cx, cy - 6, r, col)
+    sz = r * 2 + 24; cx = cy = r + 12
+    if _HAS_PIL:
+        im = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+        glow = Image.new("RGBA", (sz, sz), (0, 0, 0, 0)); gd = ImageDraw.Draw(glow)
+        if not pressed: gd.ellipse((cx - r, cy - r + 4, cx + r, cy + r + 4), fill=(2, 4, 10, min(210, alpha)))
+        gd.ellipse((cx - r - 2, cy - r - 2, cx + r + 2, cy + r + 2), outline=(*col[:3], 180 if pressed else 120), width=5)
+        im = Image.alpha_composite(im, glow.filter(ImageFilter.GaussianBlur(4)))
+        d = ImageDraw.Draw(im)
+        if role in ("joy", "fire"):
+            d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(22, 34, 58, min(242, alpha + 30)))
+            d.ellipse((cx - r + 6, cy - r + 6, cx + r - 6, cy + r - 6), fill=(7, 13, 28, min(238, alpha + 22)))
+            d.ellipse((cx - int(r * 0.65), cy - int(r * 0.65), cx + int(r * 0.65), cy + int(r * 0.65)), fill=(*col[:3], 55 if pressed else 26), outline=(*col[:3], 95), width=1)
+            d.arc((cx - r + 5, cy - r + 5, cx + r - 5, cy + r - 5), 210, 330, fill=(255, 255, 255, 130), width=2)
+            d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(255, 255, 255, 240) if pressed else (*col[:3], min(255, alpha + 45)), width=3 if pressed else 2)
+            for a in range(0, 360, 45):
+                ar = math.radians(a)
+                d.line([(int(cx + math.cos(ar) * (r - 12)), int(cy + math.sin(ar) * (r - 12))), (int(cx + math.cos(ar) * (r - 2)), int(cy + math.sin(ar) * (r - 2)))], fill=(*col[:3], min(255, alpha)), width=2)
+        else:
+            if not pressed: d.ellipse((cx - r, cy - r + 4, cx + r, cy + r + 4), fill=(max(0, col[0] // 4), max(0, col[1] // 4), max(0, col[2] // 4), min(250, alpha + 20)))
+            d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(22, 34, 60, min(246, alpha + 32)))
+            ir = max(8, r - 5)
+            d.ellipse((cx - ir, cy - ir, cx + ir, cy + ir), fill=(min(255, 14 + col[0] // 3), min(255, 22 + col[1] // 3), min(255, 42 + col[2] // 3), min(242, alpha + 25)))
+            d.pieslice((cx - ir + 2, cy - ir + 2, cx + ir - 2, cy + ir - 2), 185, 355, fill=(255, 255, 255, 36 if not pressed else 62))
+            d.arc((cx - ir + 2, cy - ir + 2, cx + ir - 2, cy + ir - 2), 210, 330, fill=(255, 255, 255, 175), width=2)
+            d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(255, 255, 255, 245) if pressed else (*col[:3], min(255, alpha + 45)), width=2)
+        surf = pygame.image.fromstring(im.tobytes(), im.size, "RGBA").convert_alpha()
     else:
-        pts_o, pts_m, pts_i = _poly_pts(cx, cy, r), _poly_pts(cx, cy, max(8, r - 5)), _poly_pts(cx, cy, max(6, r - 10))
-        if not pressed:
-            pygame.draw.polygon(surf, (2, 4, 10, min(200, alpha)), _poly_pts(cx, cy + 4, r))
-            pygame.draw.polygon(surf, (*col[:3], 42), _poly_pts(cx, cy, r + 5), 2)
-        pygame.draw.polygon(surf, (22, 34, 58, min(245, alpha + 35)), pts_o)
-        pygame.draw.polygon(surf, (8, 14, 28, min(240, alpha + 25)), pts_m)
-        pygame.draw.polygon(surf, (*col[:3], min(215, alpha // 2 + (85 if pressed else 36))), pts_i)
-        pygame.draw.arc(surf, (255, 255, 255, min(160, alpha)), (cx - r + 6, cy - r + 6, (r - 6) * 2, (r - 6) * 2), 0.5, 2.6, 2)
-        pygame.draw.polygon(surf, (255, 255, 255, 245) if pressed else (*col[:3], min(255, alpha + 45)), pts_o, 2)
-        _draw_hud_icon(surf, role, cx, cy - (6 if has_lbl else 0), r, col)
+        surf = pygame.Surface((sz, sz), pygame.SRCALPHA)
+        pygame.draw.circle(surf, (12, 20, 38, alpha), (cx, cy), r); pygame.draw.circle(surf, col, (cx, cy), r, 2)
+    _draw_hud_icon(surf, role, cx, cy - (6 if has_lbl and role != "fire" else (6 if role == "fire" else 0)), r, col)
     return surf
+
+def _bake_knob(kr, kcol, alpha):
+    sz = kr * 2 + 16; cx = cy = kr + 8
+    if _HAS_PIL:
+        im = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+        gl = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+        ImageDraw.Draw(gl).ellipse((cx - kr - 1, cy - kr - 1, cx + kr + 1, cy + kr + 1), fill=(*kcol[:3], 150))
+        im = Image.alpha_composite(im, gl.filter(ImageFilter.GaussianBlur(4)))
+        d = ImageDraw.Draw(im)
+        d.ellipse((cx - kr, cy - kr, cx + kr, cy + kr), fill=(*kcol[:3], min(255, alpha + 40)))
+        d.ellipse((cx - kr + 4, cy - kr + 4, cx + kr - 4, cy + kr - 4), fill=(18, 30, 56, 242), outline=(*kcol[:3], 220), width=2)
+        d.ellipse((cx - kr // 2, cy - kr // 2, cx + kr // 3, cy + kr // 3), fill=(255, 255, 255, 195))
+        return pygame.image.fromstring(im.tobytes(), im.size, "RGBA").convert_alpha()
+    ks = pygame.Surface((sz, sz), pygame.SRCALPHA); pygame.draw.circle(ks, kcol, (cx, cy), kr); return ks
 
 class TouchControls:
     def __init__(self, viewport, settings):
@@ -204,20 +227,10 @@ class TouchControls:
             ox, oy = int(cx - r - 12), int(cy - r - 12); canvas.blit(surf, (ox, oy)); mx, my = ox + r + 12, oy + r + 12
             if role == "joy":
                 if "joy" in active_roles and self.joy_mag > 0.10:
-                    ar = math.radians(self.joy_angle)
-                    pygame.draw.arc(canvas, GOLD if sprint else CYAN, (mx - r - 4, my - r - 4, (r + 4) * 2, (r + 4) * 2), ar - 0.58, ar + 0.58, 5 if sprint else 3)
-                kr = max(17, int(r * 0.37)); ks = self._knob_cache.get((kr, alpha, sprint))
-                if ks is None:
-                    ks = pygame.Surface((kr * 2 + 12, kr * 2 + 12), pygame.SRCALPHA); kc, kcol = (kr + 6, kr + 6), (GOLD if sprint else CYAN)
-                    pygame.draw.circle(ks, (2, 4, 10, 175), (kc[0], kc[1] + 3), kr + 2)
-                    pygame.draw.circle(ks, (*kcol[:3], 78), kc, kr + 4)
-                    pygame.draw.circle(ks, (*kcol[:3], min(255, alpha + 45)), kc, kr)
-                    pygame.draw.circle(ks, (16, 28, 52, 235), kc, max(5, kr - 5))
-                    pygame.draw.circle(ks, (*kcol[:3], 180), kc, max(4, kr - 8), 2)
-                    pygame.draw.circle(ks, (255, 255, 255, 240), (kc[0] - kr // 5, kc[1] - kr // 5), max(3, kr // 3))
-                    self._knob_cache[(kr, alpha, sprint)] = ks
-                canvas.blit(ks, (int(mx + self.joy_vec[0] * (r * 0.62) - kr - 6), int(my + self.joy_vec[1] * (r * 0.62) - kr - 6)))
-                continue
+                    ar = math.radians(self.joy_angle); pygame.draw.arc(canvas, GOLD if sprint else CYAN, (mx - r - 4, my - r - 4, (r + 4) * 2, (r + 4) * 2), ar - 0.58, ar + 0.58, 5 if sprint else 3)
+                kr = max(17, int(r * 0.37)); kcol = GOLD if sprint else CYAN
+                ks = self._knob_cache.get((kr, alpha, kcol)) or self._knob_cache.setdefault((kr, alpha, kcol), _bake_knob(kr, kcol, alpha))
+                canvas.blit(ks, (int(mx + self.joy_vec[0] * (r * 0.62) - kr - 8), int(my + self.joy_vec[1] * (r * 0.62) - kr - 8))); continue
             if role == "fire" and self.fire_aim_angle is not None:
                 ax, ay = int(mx + self.fire_aim_vec[0] * (r * 0.60)), int(my + self.fire_aim_vec[1] * (r * 0.60))
                 pygame.draw.line(canvas, GOLD, (mx, my), (ax, ay), 3); pygame.draw.circle(canvas, WHITE, (ax, ay), 9, 2)

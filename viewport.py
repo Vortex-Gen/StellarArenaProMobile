@@ -61,7 +61,9 @@ class Viewport:
                 if not self.fill_screen and self._bars_dirty > 0:
                     screen.fill((4, 7, 16)); pygame.draw.rect(screen, (0, 120, 175), self.dst_rect.inflate(2, 2), 1); self._bars_dirty -= 1
                 if self._cached_size != self.dst_rect.size or self._scaled_cache is None:
-                    self._scaled_cache = pygame.Surface(self.dst_rect.size).convert(); self._cached_size = self.dst_rect.size
+                    try: self._scaled_cache = pygame.Surface(self.dst_rect.size).convert(screen)
+                    except Exception: self._scaled_cache = pygame.Surface(self.dst_rect.size).convert()
+                    self._cached_size = self.dst_rect.size
                 if self._fast_scale: pygame.transform.scale(canvas, self.dst_rect.size, self._scaled_cache)
                 else: pygame.transform.smoothscale(canvas, self.dst_rect.size, self._scaled_cache)
                 screen.blit(self._scaled_cache, self.dst_rect.topleft)

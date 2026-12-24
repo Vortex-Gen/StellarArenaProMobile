@@ -1,4 +1,9 @@
 import math, pygame
+try:
+    from PIL import Image, ImageDraw, ImageFilter
+    _HAS_PIL = True
+except Exception:
+    _HAS_PIL = False
 from config import WIDTH, HEIGHT, PANEL_BG, CYAN, GOLD, GREEN, WHITE, GRAY, DARK_GRAY, RED, ORANGE
 from lifecycle import handle_common_event, is_back_event, QUIT_TOKEN
 from storage import save_db
@@ -36,20 +41,20 @@ def _chamfer_pts(r, cut=10):
             (r.right - c, r.bottom), (r.x + c, r.bottom), (r.x, r.bottom - c), (r.x, r.y + c)]
 
 def draw_glass_panel(surf, rect, border_col=CYAN, alpha=145, cut=12):
-    key = ("gp5", rect.width, rect.height, tuple(border_col[:3]), int(alpha), int(cut))
+    key = ("gp6", rect.width, rect.height, tuple(border_col[:3]), int(alpha), int(cut))
     panel = _GLASS_CACHE.get(key)
     if panel is None:
         if len(_GLASS_CACHE) > 96: _GLASS_CACHE.clear()
         rw, rh = max(12, rect.width), max(12, rect.height)
-        panel = pygame.Surface((rw, rh + 4), pygame.SRCALPHA)
+        panel = pygame.Surface((rw, rh + 5), pygame.SRCALPHA)
         lr = pygame.Rect(0, 0, rw, rh); pts = _chamfer_pts(lr, cut)
-        pygame.draw.polygon(panel, (2, 4, 10, min(140, alpha)), _chamfer_pts(lr.move(0, 3), cut))
-        pygame.draw.polygon(panel, (7, 13, 27, alpha), pts)
-        pygame.draw.polygon(panel, (24, 42, 74, min(145, alpha)), [(cut, 2), (rw - cut, 2), (rw - 4, min(20, rh // 3)), (4, min(20, rh // 3))])
-        pygame.draw.polygon(panel, (*border_col[:3], 155), pts, 1)
+        pygame.draw.polygon(panel, (2, 4, 10, min(155, alpha)), _chamfer_pts(lr.move(0, 4), cut))
+        pygame.draw.polygon(panel, (8, 15, 32, alpha), pts)
+        pygame.draw.polygon(panel, (28, 50, 88, min(145, alpha)), [(cut, 2), (rw - cut, 2), (rw - 4, min(22, rh // 3)), (4, min(22, rh // 3))])
+        pygame.draw.polygon(panel, (*border_col[:3], 175), pts, 1)
         c = max(4, min(cut, rw // 4, rh // 3))
-        pygame.draw.line(panel, (*border_col[:3], 245), (c, 1), (min(rw - c, c + 36), 1), 2)
-        pygame.draw.line(panel, (*border_col[:3], 245), (max(c, rw - c - 36), rh - 2), (rw - c, rh - 2), 2)
+        pygame.draw.line(panel, (*border_col[:3], 250), (c, 1), (min(rw - c, c + 40), 1), 2)
+        pygame.draw.line(panel, (*border_col[:3], 250), (max(c, rw - c - 40), rh - 2), (rw - c, rh - 2), 2)
         _GLASS_CACHE[key] = panel
     surf.blit(panel, rect.topleft)
 
@@ -79,6 +84,44 @@ def _draw_btn_icon(surf, icon, cx, cy, col):
     elif icon == "gear": pygame.draw.circle(surf, col, (cx, cy), 7, 2); pygame.draw.circle(surf, col, (cx, cy), 3)
     elif icon == "trophy": pygame.draw.polygon(surf, col, [(cx - 7, cy - 7), (cx + 7, cy - 7), (cx + 4, cy + 2), (cx - 4, cy + 2)]); pygame.draw.line(surf, col, (cx, cy + 2), (cx, cy + 7), 2)
 
+def _bake_btn_surf(rw, rh, base, bcol, alpha, pressed, accent_bar):
+    if _HAS_PIL and rw >= 20 and rh >= 20:
+        w, h = rw + 10, rh + 12; r = pygame.Rect(5, 3, rw, rh); c = max(4, min(11, rw // 4, rh // 3))
+        pts = _chamfer_pts(r, c); im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        if not pressed:
+            glow = Image.new("RGBA", (w, h), (0, 0, 0, 0)); gd = ImageDraw.Draw(glow)
+            gd.polygon(_chamfer_pts(r.move(0, 4), c), fill=(2, 4, 12, min(215, alpha)))
+            gd.polygon(pts, outline=(*bcol[:3], min(190, alpha)), width=3)
+            im = Image.alpha_composite(im, glow.filter(ImageFilter.GaussianBlur(3)))
+            lip_c = (max(0, base[0] // 2), max(0, base[1] // 2), max(0, base[2] // 2), min(255, alpha))
+            ImageDraw.Draw(im).polygon(_chamfer_pts(r.move(0, 3), c), fill=lip_c)
+        top_c = (min(255, base[0] + 42 + bcol[0] // 8), min(255, base[1] + 48 + bcol[1] // 8), min(255, base[2] + 62 + bcol[2] // 8), alpha)
+        mid_c = (min(255, base[0] + 10), min(255, base[1] + 12), min(255, base[2] + 18), alpha)
+        bot_c = (max(4, base[0] - 12), max(6, base[1] - 12), max(12, base[2] - 10), alpha)
+        strip = Image.new("RGBA", (1, rh)); cols = []
+        for y in range(rh):
+            t = y / float(max(1, rh - 1))
+            src, dst, u = (top_c, mid_c, t * 2.0) if t < 0.5 else (mid_c, bot_c, (t - 0.5) * 2.0)
+            cols.append((int(src[0] + (dst[0] - src[0]) * u), int(src[1] + (dst[1] - src[1]) * u), int(src[2] + (dst[2] - src[2]) * u), alpha))
+        strip.putdata(cols); grad = strip.resize((rw, rh), Image.BILINEAR)
+        mask = Image.new("L", (rw, rh), 0); lpts = _chamfer_pts(pygame.Rect(0, 0, rw, rh), c)
+        ImageDraw.Draw(mask).polygon(lpts, fill=255)
+        body = Image.new("RGBA", (rw, rh), (0, 0, 0, 0)); body.paste(grad, (0, 0), mask)
+        im.alpha_composite(body, (5, 3))
+        d = ImageDraw.Draw(im)
+        gloss = [(r.x + c, r.y + 2), (r.right - c, r.y + 2), (r.right - 2, r.y + c), (r.right - 2, r.y + rh // 2), (r.x + 2, r.y + rh // 2), (r.x + 2, r.y + c)]
+        d.polygon(gloss, fill=(255, 255, 255, 26))
+        d.polygon(pts, outline=(255, 255, 255, 245) if pressed else (*bcol[:3], 240), width=2)
+        d.line([(r.x + c + 4, r.y + 2), (r.right - c - 4, r.y + 2)], fill=(255, 255, 255, 190), width=2)
+        d.line([(r.x + c + 6, r.bottom - 2), (r.right - c - 6, r.bottom - 2)], fill=(*bcol[:3], 255), width=2)
+        if accent_bar: d.rounded_rectangle((r.x + 7, r.y + 9, r.x + 12, r.bottom - 9), radius=2, fill=(*bcol[:3], 255))
+        return pygame.image.fromstring(im.tobytes(), im.size, "RGBA").convert_alpha()
+    gp = pygame.Surface((rw + 10, rh + 12), pygame.SRCALPHA)
+    lr = pygame.Rect(5, 3, rw, rh); lp = _chamfer_pts(lr, 10)
+    if not pressed: pygame.draw.polygon(gp, (2, 4, 12, min(200, alpha)), _chamfer_pts(lr.move(0, 4), 10))
+    pygame.draw.polygon(gp, (*base[:3], alpha), lp); pygame.draw.polygon(gp, (*bcol[:3], 235), lp, 2)
+    return gp
+
 def draw_aaa_btn(surf, rect, text, font, border_col, bg_col=(16, 26, 50), text_col=WHITE, pressed=False, accent_bar=False, icon=None, shimmer_t=0.0, bg_alpha=240, icon_surf=None, badge=False):
     r = rect.move(0, 2) if pressed else rect
     base = (min(255, bg_col[0] + 24), min(255, bg_col[1] + 28), min(255, bg_col[2] + 40)) if pressed else bg_col
@@ -87,24 +130,8 @@ def draw_aaa_btn(surf, rect, text, font, border_col, bg_col=(16, 26, 50), text_c
     gp = _BTN_CACHE.get(bk)
     if gp is None:
         if len(_BTN_CACHE) > 220: _BTN_CACHE.clear()
-        gp = pygame.Surface((rw + 4, rh + 8), pygame.SRCALPHA)
-        lr = pygame.Rect(2, 2, rw, rh); lp = _chamfer_pts(lr, 10)
-        if not pressed:
-            pygame.draw.polygon(gp, (2, 4, 12, min(195, bg_alpha)), _chamfer_pts(lr.move(0, 4), 10))
-            pygame.draw.polygon(gp, (*border_col[:3], 42), _chamfer_pts(lr.inflate(3, 3), 11), 2)
-        pygame.draw.polygon(gp, (10, 16, 30, int(bg_alpha)), lp)
-        in_p = _chamfer_pts(lr.inflate(-4, -4), 8)
-        pygame.draw.polygon(gp, (*base[:3], int(bg_alpha)), in_p)
-        c = max(2, min(8, rw // 4, rh // 3))
-        top_p = [(4 + c, 4), (rw - 2 - c, 4), (rw - 2, 4 + c), (rw - 2, rh // 2 + 2), (4, rh // 2 + 2), (4, 4 + c)]
-        pygame.draw.polygon(gp, (min(255, base[0] + 28), min(255, base[1] + 34), min(255, base[2] + 46), min(230, int(bg_alpha))), top_p)
-        pygame.draw.polygon(gp, (max(0, border_col[0] // 3), max(0, border_col[1] // 3), max(0, border_col[2] // 3), min(230, int(bg_alpha))), [(4, rh - 5), (rw - 2, rh - 5), (rw - 2 - c, rh), (4 + c, rh)])
-        pygame.draw.polygon(gp, (255, 255, 255, 245) if pressed else (*border_col[:3], 235), lp, 2)
-        pygame.draw.line(gp, (255, 255, 255, 195), (c + 5, 4), (min(rw - c - 3, c + 30), 4), 2)
-        pygame.draw.line(gp, (*border_col[:3], 255), (max(c + 5, rw - c - 30), rh), (rw - c - 2, rh), 2)
-        if accent_bar: pygame.draw.rect(gp, (*border_col[:3], 250), (7, 10, 4, max(8, rh - 16)), border_radius=2)
-        _BTN_CACHE[bk] = gp
-    surf.blit(gp, (r.x - 2, r.y - 2))
+        gp = _BTN_CACHE[bk] = _bake_btn_surf(rw, rh, base, border_col, int(bg_alpha), pressed, accent_bar)
+    surf.blit(gp, (r.x - 5, r.y - 3))
     if shimmer_t > 0.0:
         prog = (shimmer_t * 0.55) % 2.4
         if prog < 1.0:
