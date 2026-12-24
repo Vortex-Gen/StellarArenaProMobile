@@ -1,48 +1,44 @@
-import math
-import pygame
+import math, pygame
 from config import WIDTH, HEIGHT, CYAN, MAGENTA, GREEN, YELLOW, GOLD, ORANGE, RED, WHITE, GRAY
 from storage import save_settings
 
 DEFAULT_HUD_LAYOUT = {
-    "joy": [165, 545, 84], "brake": [315, 616, 40], "dash": [288, 496, 36], "fire": [1135, 560, 64], "ability": [986, 610, 48],
-    "missile": [1152, 412, 46], "ult": [1004, 466, 46], "autofire": [1032, 118, 36], "pause": [1192, 118, 38],
+    "joy": [168, 542, 86], "brake": [318, 616, 40], "dash": [292, 492, 38], "fire": [1132, 558, 66], "ability": [982, 608, 48],
+    "missile": [1148, 408, 46], "ult": [1000, 462, 48], "autofire": [1032, 118, 36], "pause": [1192, 118, 38],
 }
-
 
 def _poly_pts(cx, cy, r, sides=8, rot=math.pi / 8.0):
     return [(int(cx + math.cos(rot + i * 2 * math.pi / sides) * r), int(cy + math.sin(rot + i * 2 * math.pi / sides) * r)) for i in range(sides)]
 
-
 def _draw_hud_icon(surf, role, cx, cy, r, col):
     if role == "fire":
-        ir = max(10, int(r * 0.38))
-        pygame.draw.polygon(surf, col, _poly_pts(cx, cy, ir, 4, 0.0), 2)
-        pygame.draw.circle(surf, WHITE, (cx, cy), max(2, ir // 4))
+        ir = max(12, int(r * 0.40))
+        pygame.draw.circle(surf, col, (cx, cy), ir, 2)
+        pygame.draw.circle(surf, WHITE, (cx, cy), max(3, ir // 4))
         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            pygame.draw.line(surf, WHITE, (cx + dx * (ir - 3), cy + dy * (ir - 3)), (cx + dx * (ir + 5), cy + dy * (ir + 5)), 2)
+            pygame.draw.line(surf, WHITE, (cx + dx * (ir - 4), cy + dy * (ir - 4)), (cx + dx * (ir + 6), cy + dy * (ir + 6)), 2)
     elif role == "missile":
-        s = max(10, int(r * 0.42))
+        s = max(11, int(r * 0.44))
         pygame.draw.polygon(surf, WHITE, [(cx + s, cy - s), (cx - s // 3, cy - s // 4), (cx + s // 4, cy + s // 3)])
         pygame.draw.polygon(surf, col, [(cx - s // 3, cy - s // 4), (cx - s, cy + s), (cx + s // 4, cy + s // 3)])
     elif role == "ability":
-        s = max(10, int(r * 0.44))
+        s = max(11, int(r * 0.45))
         pygame.draw.polygon(surf, WHITE, [(cx + 2, cy - s), (cx - s // 2 - 2, cy + 2), (cx + 1, cy + 2), (cx - 2, cy + s), (cx + s // 2 + 2, cy - 2), (cx - 1, cy - 2)])
     elif role == "ult":
-        s = max(11, int(r * 0.46))
-        pts = [(int(cx + math.cos(i * math.pi / 4) * (s if i % 2 == 0 else s * 0.45)), int(cy + math.sin(i * math.pi / 4) * (s if i % 2 == 0 else s * 0.45))) for i in range(8)]
+        s = max(12, int(r * 0.46))
+        pts = [(int(cx + math.cos(i * math.pi / 4) * (s if i % 2 == 0 else s * 0.44)), int(cy + math.sin(i * math.pi / 4) * (s if i % 2 == 0 else s * 0.44))) for i in range(8)]
         pygame.draw.polygon(surf, col, pts); pygame.draw.circle(surf, WHITE, (cx, cy), max(3, s // 4))
     elif role == "dash":
-        s = max(9, int(r * 0.38))
+        s = max(9, int(r * 0.40))
         pygame.draw.lines(surf, WHITE, False, [(cx - s, cy - s // 2), (cx + s // 2, cy), (cx - s, cy + s // 2)], 3)
-        pygame.draw.lines(surf, col, False, [(cx - 2, cy - s // 2), (cx + s, cy), (cx - 2, cy + s // 2)], 3)
+        pygame.draw.lines(surf, col, False, [(cx - 1, cy - s // 2), (cx + s, cy), (cx - 1, cy + s // 2)], 3)
     elif role == "brake":
-        s = max(8, int(r * 0.36))
+        s = max(9, int(r * 0.36))
         for off in (-4, 5): pygame.draw.lines(surf, WHITE, False, [(cx + off + s // 2, cy - s), (cx + off - s // 2, cy), (cx + off + s // 2, cy + s)], 3)
     elif role == "pause":
         w, h = max(4, r // 6), max(10, int(r * 0.40))
         pygame.draw.rect(surf, WHITE, (cx - w - 3, cy - h, w, h * 2), border_radius=2)
         pygame.draw.rect(surf, WHITE, (cx + 3, cy - h, w, h * 2), border_radius=2)
-
 
 class TouchControls:
     def __init__(self, viewport, settings):
@@ -175,7 +171,7 @@ class TouchControls:
         lay, sc = self.get_layout(), float(self.settings.get("hud_scale", 1.0))
         alpha = int(225 * max(0.30, min(1.0, float(self.settings.get("hud_opacity", 0.80)))))
         active_roles, auto_on = {info[2] for info in self.fingers.values()}, bool(self.settings.get("auto_fire", True))
-        if len(self._btn_cache) > 64: self._btn_cache.clear()
+        if len(self._btn_cache) > 72: self._btn_cache.clear()
         if len(self._lbl_cache) > 96: self._lbl_cache.clear()
         fnt = fonts.get("tiny") or fonts.get("small")
         ult_ready = bool(ship and (getattr(ship, "ult_ready", False) or getattr(ship, "overdrive_charge", 0.0) >= 100.0))
@@ -190,35 +186,45 @@ class TouchControls:
             bkey = (role, r, col, alpha, pressed)
             surf = self._btn_cache.get(bkey)
             if surf is None:
-                surf = pygame.Surface((r * 2 + 16, r * 2 + 16), pygame.SRCALPHA); c = (r + 8, r + 8)
-                pts_o, pts_i = _poly_pts(c[0], c[1], r), _poly_pts(c[0], c[1], max(6, r - 6))
-                pygame.draw.polygon(surf, (*col[:3], 42 if pressed else 20), _poly_pts(c[0], c[1], r + 4))
-                pygame.draw.polygon(surf, (10, 16, 32, min(235, alpha + 25)), pts_o)
-                pygame.draw.polygon(surf, (*col[:3], min(185, alpha // 2 + (70 if pressed else 26))), pts_i)
-                pygame.draw.polygon(surf, (255, 255, 255, 235) if pressed else (*col[:3], min(255, alpha + 40)), pts_o, 3 if pressed else 2)
-                if role == "joy":
+                surf = pygame.Surface((r * 2 + 20, r * 2 + 20), pygame.SRCALPHA); c = (r + 10, r + 10)
+                if role in ("joy", "fire"):
+                    pygame.draw.circle(surf, (*col[:3], 48 if pressed else 22), c, r + 6)
+                    pygame.draw.circle(surf, (10, 16, 30, min(230, alpha + 20)), c, r)
+                    pygame.draw.circle(surf, (24, 38, 66, min(210, alpha)), c, max(8, r - 6), 4)
+                    pygame.draw.circle(surf, (*col[:3], min(255, alpha + 45)), c, r, 3 if pressed else 2)
+                    pygame.draw.circle(surf, (*col[:3], 75), c, max(8, int(r * 0.56)), 1)
                     for a in range(0, 360, 45):
                         ar = math.radians(a)
                         pygame.draw.line(surf, (*col[:3], min(255, alpha)), (int(c[0] + math.cos(ar) * (r - 12)), int(c[1] + math.sin(ar) * (r - 12))),
-                                         (int(c[0] + math.cos(ar) * (r - 3)), int(c[1] + math.sin(ar) * (r - 3))), 2)
-                else: _draw_hud_icon(surf, role, c[0], c[1] - (5 if lbl else 0), r, col)
+                                         (int(c[0] + math.cos(ar) * (r - 2)), int(c[1] + math.sin(ar) * (r - 2))), 2)
+                    if role == "fire": _draw_hud_icon(surf, role, c[0], c[1] - 6, r, col)
+                else:
+                    pts_o, pts_i = _poly_pts(c[0], c[1], r), _poly_pts(c[0], c[1], max(6, r - 6))
+                    pygame.draw.polygon(surf, (*col[:3], 55 if pressed else 24), _poly_pts(c[0], c[1], r + 5))
+                    pygame.draw.polygon(surf, (12, 18, 34, min(240, alpha + 30)), pts_o)
+                    pygame.draw.polygon(surf, (*col[:3], min(200, alpha // 2 + (80 if pressed else 32))), pts_i)
+                    pygame.draw.polygon(surf, (255, 255, 255, 240) if pressed else (*col[:3], min(255, alpha + 45)), pts_o, 3 if pressed else 2)
+                    _draw_hud_icon(surf, role, c[0], c[1] - (6 if lbl else 0), r, col)
                 self._btn_cache[bkey] = surf
-            ox, oy = int(cx - r - 8), int(cy - r - 8); canvas.blit(surf, (ox, oy)); mx, my = ox + r + 8, oy + r + 8
+            ox, oy = int(cx - r - 10), int(cy - r - 10); canvas.blit(surf, (ox, oy)); mx, my = ox + r + 10, oy + r + 10
             if role == "joy":
                 if "joy" in active_roles and self.joy_mag > 0.10:
                     ar = math.radians(self.joy_angle)
-                    pygame.draw.arc(canvas, GOLD if sprint else CYAN, (mx - r - 3, my - r - 3, (r + 3) * 2, (r + 3) * 2), ar - 0.55, ar + 0.55, 4)
-                kr = max(14, int(r * 0.34)); ks = self._knob_cache.get((kr, alpha))
+                    pygame.draw.arc(canvas, GOLD if sprint else CYAN, (mx - r - 4, my - r - 4, (r + 4) * 2, (r + 4) * 2), ar - 0.58, ar + 0.58, 5 if sprint else 3)
+                kr = max(16, int(r * 0.36)); ks = self._knob_cache.get((kr, alpha, sprint))
                 if ks is None:
-                    ks = pygame.Surface((kr * 2 + 4, kr * 2 + 4), pygame.SRCALPHA)
-                    pygame.draw.polygon(ks, (0, 240, 255, min(255, alpha + 45)), _poly_pts(kr + 2, kr + 2, kr))
-                    pygame.draw.polygon(ks, (255, 255, 255, min(255, alpha + 60)), _poly_pts(kr + 2, kr + 2, max(4, kr // 2)), 2)
-                    self._knob_cache[(kr, alpha)] = ks
-                canvas.blit(ks, (int(mx + self.joy_vec[0] * (r * 0.62) - kr - 2), int(my + self.joy_vec[1] * (r * 0.62) - kr - 2)))
+                    ks = pygame.Surface((kr * 2 + 8, kr * 2 + 8), pygame.SRCALPHA); kc = (kr + 4, kr + 4)
+                    kcol = GOLD if sprint else CYAN
+                    pygame.draw.circle(ks, (*kcol[:3], 65), kc, kr + 3)
+                    pygame.draw.circle(ks, (*kcol[:3], min(255, alpha + 45)), kc, kr)
+                    pygame.draw.circle(ks, (16, 26, 48, 220), kc, max(4, kr - 5))
+                    pygame.draw.circle(ks, (255, 255, 255, 235), kc, max(3, kr // 3))
+                    self._knob_cache[(kr, alpha, sprint)] = ks
+                canvas.blit(ks, (int(mx + self.joy_vec[0] * (r * 0.62) - kr - 4), int(my + self.joy_vec[1] * (r * 0.62) - kr - 4)))
                 continue
             if role == "fire" and self.fire_aim_angle is not None:
-                ax, ay = int(mx + self.fire_aim_vec[0] * (r * 0.55)), int(my + self.fire_aim_vec[1] * (r * 0.55))
-                pygame.draw.line(canvas, GOLD, (mx, my), (ax, ay), 3); pygame.draw.polygon(canvas, WHITE, _poly_pts(ax, ay, 8, 4, 0.0), 2)
+                ax, ay = int(mx + self.fire_aim_vec[0] * (r * 0.60)), int(my + self.fire_aim_vec[1] * (r * 0.60))
+                pygame.draw.line(canvas, GOLD, (mx, my), (ax, ay), 3); pygame.draw.circle(canvas, WHITE, (ax, ay), 9, 2)
             pct, sub = 1.0, lbl
             if ship is not None and not edit_mode:
                 if role == "ability" and getattr(ship, "ability_cd", 0) > 0: pct, sub = 1.0 - ship.ability_cd / float(max(1, ship.ability_max_cd)), f"{int(math.ceil(ship.ability_cd / 60.0))}S"

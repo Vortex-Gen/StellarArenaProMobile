@@ -1,15 +1,11 @@
-import math
-import os
-import random
-import traceback
-import pygame
+import math, os, random, traceback, pygame
 from config import (
     WIDTH, HEIGHT, ARENA_W, ARENA_H, FPS, APP_TITLE,
-    CYAN, MAGENTA, GREEN, GOLD, ORANGE, RED, WHITE, GRAY, PURPLE, SHARD_REWARDS, SHIP_CONFIG, BOSS_KEYS, DAILY_MODIFIERS,
+    CYAN, MAGENTA, GREEN, GOLD, ORANGE, RED, WHITE, PURPLE, SHARD_REWARDS, SHIP_CONFIG, BOSS_KEYS, DAILY_MODIFIERS,
 )
 from storage import load_db, save_db, load_settings, save_settings, unlock_achievement
 from progression import get_ship_upgrades, advance_daily_mission, add_pilot_xp, apply_ranked_result, get_ship_evo_level
-from assets_loader import load_all_assets, load_splash_surface
+from assets_loader import load_all_assets, load_splash_surface, prewarm_ship_rot, get_ui_icon
 from audio import SoundBank
 from fx import ParallaxStarfield, FXManager, wrapped_delta, wrapped_dist
 from entities import Spaceship, BossShip
@@ -22,6 +18,7 @@ from ai import update_ai_ship
 from camera import Camera2D, draw_tactical_minimap
 from lifecycle import handle_common_event, first_run_consent_modal, is_back_event, is_backgrounded, QUIT_TOKEN
 from paths import is_android, get_user_data_dir
+from tutorial_ui import run_combat_onboarding
 from ui import main_menu, hangar_select, settings_and_hud_screen, missions_modal, records_and_manual_screen, campaign_select_screen, pause_modal, CAMPAIGN_SECTORS
 from ui_overlays import lan_lobby_screen, lan_rematch_wait, second_wind_revive_modal, round_or_match_overlay
 from viewport import Viewport
@@ -36,13 +33,11 @@ from match_helpers import (
 from match_combat import step_bullets_and_missiles, step_coop_revive_and_orbs, pack_lan_state, draw_lan_enemies
 from match_deep import spawn_test_targets, maybe_spawn_wave_event, step_deep_combat, draw_deep_hud
 
-
 class _HudEnemyProxy:
     def __init__(self, e):
         self.name = "OVERLORD BOSS" if e.get("b") else "ENEMY ACE"
         self.health, self.max_hp = float(e.get("hp", 1)), float(e.get("mhp", 1))
         self.shield, self.max_shield, self.is_boss = float(e.get("sh", 0)), max(50.0, float(e.get("sh", 0))), bool(e.get("b"))
-
 
 def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_ctrl, mode, p1_ship, p2_ship, ai_diff, arena_mode, bg_idx, lan_info=None, sector_idx=0):
     fonts, ships_assets, bgs = assets["fonts"], assets["ships"], assets["bgs"]
@@ -57,56 +52,35 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
     lan_sess = lan_info[0] if lan_info else None
     pm = lan_info[4] if lan_info else {}
     lan_sub = pm.get("eff_lan_mode", "COOP_WAVE") if mode == "LAN" else "DUEL"
-    is_coop = bool(mode == "LAN" and lan_sub in ("COOP_WAVE", "BOSS_RAID", "COOP_CAMP"))
-    is_tdm = bool(mode == "LAN" and lan_sub == "TDM_2V2")
-    is_ffa = bool(mode == "LAN" and lan_sub == "DUEL")
-    eff_mode = lan_sub if mode == "LAN" else mode
-    allow_meta = (mode not in ("LOCAL2P", "TEST_FLIGHT"))
-
-    eq_sk, eq_tr = db.get("equipped_skin", "default"), db.get("equipped_trail", "default")
-    eq_pil, eq_pet, eq_ch = db.get("equipped_pilot", "pilot_nova"), db.get("equipped_pet", "wingman"), db.get("equipped_chips", [])
-    evo_p1 = get_ship_evo_level(db, p1_ship)[0]
-    players_map = {}
+    is_coop, is_tdm, is_ffa = bool(mode == "LAN" and lan_sub in ("COOP_WAVE", "BOSS_RAID", "COOP_CAMP")), bool(mode == "LAN" and lan_sub == "TDM_2V2"), bool(mode == "LAN" and lan_sub == "DUEL")
+    eff_mode, allow_meta = (lan_sub if mode == "LAN" else mode), (mode not in ("LOCAL2P", "TEST_FLIGHT"))
+    eq_sk, eq_tr, eq_pil, eq_pet, eq_ch = db.get("equipped_skin", "default"), db.get("equipped_trail", "default"), db.get("equipped_pilot", "pilot_nova"), db.get("equipped_pet", "wingman"), db.get("equipped_chips", [])
+    evo_p1, players_map = get_ship_evo_level(db, p1_ship)[0], {}
 
     if mode == "LAN":
-        slots = {int(k): v for k, v in (pm.get("slots") or {}).items()}
-        my_slot = int(pm.get("my_slot", 1 if is_lan_host else 2))
-        if not slots:
-            slots = {1: pm, 2: pm}
-        n_sl = len(slots)
-        coop_pos = {1: (180, 175), 2: (180, 315), 3: (180, 455), 4: (180, 595)}
+        slots = {int(k): v for k, v in (pm.get("slots") or {}).items()} or {1: pm, 2: pm}
+        my_slot, n_sl = int(pm.get("my_slot", 1 if is_lan_host else 2)), 0
+        n_sl = len(slots); coop_pos = {1: (180, 175), 2: (180, 315), 3: (180, 455), 4: (180, 595)}
         pvp_pos = {1: (180, 220), 2: (ARENA_W - 180, 220), 3: (180, ARENA_H - 160), 4: (ARENA_W - 180, ARENA_H - 160)}
         for sl in sorted(slots.keys()):
-            sm = slots[sl]
-            sd = "left" if is_coop else (("left" if sl in (1, 3) else "right") if (is_tdm or n_sl <= 2) else f"p{sl}")
+            sm = slots[sl]; sd = "left" if is_coop else (("left" if sl in (1, 3) else "right") if (is_tdm or n_sl <= 2) else f"p{sl}")
             sx, sy = (coop_pos if is_coop else pvp_pos).get(sl, (220, 360))
-            if sl == my_slot:
-                shp = Spaceship(ships_assets, sx, sy, p1_ship, sd, get_ship_upgrades(db, p1_ship), eq_sk, eq_tr, eq_pil, eq_pet, pets_assets, eq_ch, evo_p1, vfx_assets, proj_assets)
-            else:
-                sk_sl = sm.get("ship", p2_ship)
-                shp = Spaceship(ships_assets, sx, sy, sk_sl, sd, sm.get("upgrades", {}), sm.get("skin", "default"), sm.get("trail", "default"), sm.get("pilot", "pilot_nova"), sm.get("pet", "none"), pets_assets, sm.get("chips", []), 0, vfx_assets, proj_assets)
+            if sl == my_slot: shp = Spaceship(ships_assets, sx, sy, p1_ship, sd, get_ship_upgrades(db, p1_ship), eq_sk, eq_tr, eq_pil, eq_pet, pets_assets, eq_ch, evo_p1, vfx_assets, proj_assets)
+            else: shp = Spaceship(ships_assets, sx, sy, sm.get("ship", p2_ship), sd, sm.get("upgrades", {}), sm.get("skin", "default"), sm.get("trail", "default"), sm.get("pilot", "pilot_nova"), sm.get("pet", "none"), pets_assets, sm.get("chips", []), 0, vfx_assets, proj_assets)
             players_map[sl] = shp
-        p1 = players_map.get(1) or next(iter(players_map.values()))
-        p2 = players_map.get(2)
-        me_ship = players_map.get(my_slot, p1)
+        p1, p2 = players_map.get(1) or next(iter(players_map.values())), players_map.get(2); me_ship = players_map.get(my_slot, p1)
         opp_ship = next((s for s in players_map.values() if s.side != me_ship.side), None) if not is_coop else None
     else:
-        my_slot = 1
-        p1 = Spaceship(ships_assets, 180, ARENA_H // 2, p1_ship, "left", get_ship_upgrades(db, p1_ship), eq_sk, eq_tr, eq_pil, eq_pet, pets_assets, eq_ch, evo_p1, vfx_assets, proj_assets)
-        p2 = None
+        my_slot = 1; p1 = Spaceship(ships_assets, 180, ARENA_H // 2, p1_ship, "left", get_ship_upgrades(db, p1_ship), eq_sk, eq_tr, eq_pil, eq_pet, pets_assets, eq_ch, evo_p1, vfx_assets, proj_assets); p2 = None
         if eff_mode in ("ARCADE", "RANKED", "LOCAL2P"):
-            p2_u = get_ship_upgrades(db, p2_ship) if mode == "LOCAL2P" else {}
-            use_diff = ai_diff
+            p2_u, use_diff = (get_ship_upgrades(db, p2_ship) if mode == "LOCAL2P" else {}), ai_diff
             if mode in ("ARCADE", "RANKED"):
                 pool_p2 = [k for k in SHIP_CONFIG if k in ships_assets and k not in BOSS_KEYS] or list(ships_assets.keys())
                 if mode == "RANKED":
-                    rp_v = int(db.get("rank_rp", 0))
-                    use_diff = "EASY" if rp_v < 300 else ("NORMAL" if rp_v < 1000 else ("HARD" if rp_v < 2200 else "INSANE"))
+                    rp_v = int(db.get("rank_rp", 0)); use_diff = "EASY" if rp_v < 300 else ("NORMAL" if rp_v < 1000 else ("HARD" if rp_v < 2200 else "INSANE"))
                     wt = ("STARTER", "PRO", "SPECIAL") if rp_v < 400 else (("PRO", "ELITE") if rp_v < 1500 else ("ELITE", "MYTHIC", "CELESTIAL"))
-                    tp = [k for k in pool_p2 if SHIP_CONFIG.get(k, {}).get("tier") in wt]
-                    p2_ship = random.choice(tp or pool_p2)
-                else:
-                    p2_ship = random.choice([k for k in pool_p2 if k != p1_ship] or pool_p2)
+                    p2_ship = random.choice([k for k in pool_p2 if SHIP_CONFIG.get(k, {}).get("tier") in wt] or pool_p2)
+                else: p2_ship = random.choice([k for k in pool_p2 if k != p1_ship] or pool_p2)
             p2 = Spaceship(ships_assets, ARENA_W - 180, ARENA_H // 2, p2_ship, "right", p2_u, "default", "default", "pilot_nova", "none", pets_assets, [], 0, vfx_assets, proj_assets)
             if mode in ("ARCADE", "RANKED"):
                 p2.personality = random.choice(("BALANCED", "RUSHER", "SNIPER", "TANK"))
@@ -115,7 +89,8 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
         players_map = {1: p1}
         if p2: players_map[2] = p2
         me_ship, opp_ship = p1, p2
-    me_ship.fever_timer = 0; daily_timer = 3600 if eff_mode == "DAILY" else 0; beacons = []; lan_pings = {}
+
+    me_ship.fever_timer, daily_timer, beacons, lan_pings = 0, (3600 if eff_mode == "DAILY" else 0), [], {}
     daily_mod = DAILY_MODIFIERS[int(__import__("datetime").date.today().toordinal()) % len(DAILY_MODIFIERS)] if eff_mode == "DAILY" else None
     if daily_mod:
         me_ship.dmg_mult = daily_mod.get("dmg", 1.0); me_ship.max_hp *= daily_mod.get("hp", 1.0); me_ship.health = me_ship.max_hp
@@ -124,25 +99,20 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
 
     wave_num, score, combo, combo_timer, shards_run, revive_used, lan_bonus = 1, 0, 0, 0, 0, False, 0
     kill_streak, ann_txt, ann_col, ann_timer, kill_feed, pending_end, end_delay_t = 0, "", GOLD, 0, [], None, 0
-    sec_cfg = CAMPAIGN_SECTORS[sector_idx % len(CAMPAIGN_SECTORS)]
-    sec_title = f"S{sector_idx + 1}: {sec_cfg.get('name', 'SECTOR')}"
+    sec_cfg = CAMPAIGN_SECTORS[sector_idx % len(CAMPAIGN_SECTORS)]; sec_title = f"S{sector_idx + 1}: {sec_cfg.get('name', 'SECTOR')}"
     eff_ai_diff = sec_cfg.get("ai_diff", ai_diff) if eff_mode in ("CAMPAIGN", "COOP_CAMP") else ai_diff
-    if eff_mode == "RANKED":
-        rp_v = int(db.get("rank_rp", 0))
-        eff_ai_diff = "EASY" if rp_v < 300 else ("NORMAL" if rp_v < 1000 else ("HARD" if rp_v < 2200 else "INSANE"))
-    if eff_mode in ("CAMPAIGN", "COOP_CAMP"):
-        arena_mode = "walls" if sec_cfg.get("arena_mode", arena_mode) == "cage" else sec_cfg.get("arena_mode", arena_mode)
+    if eff_mode == "RANKED": rp_v = int(db.get("rank_rp", 0)); eff_ai_diff = "EASY" if rp_v < 300 else ("NORMAL" if rp_v < 1000 else ("HARD" if rp_v < 2200 else "INSANE"))
+    if eff_mode in ("CAMPAIGN", "COOP_CAMP"): arena_mode = "walls" if sec_cfg.get("arena_mode", arena_mode) == "cage" else sec_cfg.get("arena_mode", arena_mode)
 
-    if eff_mode == "TEST_FLIGHT":
-        enemies = spawn_test_targets(ships_assets, 3); opp_ship = enemies[0]
-    elif eff_mode in ("ARCADE", "RANKED", "LOCAL2P"):
-        enemies = [p2] if p2 else []
-    elif mode == "LAN" and (is_tdm or is_ffa):
-        enemies = [s for s in players_map.values() if s.side != me_ship.side]
+    if eff_mode == "TEST_FLIGHT": enemies = spawn_test_targets(ships_assets, 3); opp_ship = enemies[0]
+    elif eff_mode in ("ARCADE", "RANKED", "LOCAL2P"): enemies = [p2] if p2 else []
+    elif mode == "LAN" and (is_tdm or is_ffa): enemies = [s for s in players_map.values() if s.side != me_ship.side]
     else:
         enemies = [] if is_lan_client else spawn_wave_enemies(ships_assets, 1, sector_idx if eff_mode in ("CAMPAIGN", "COOP_CAMP") else None, boss_raid=(eff_mode in ("BOSS_RAID", "BOSS_RUSH") or (daily_mod and daily_mod.get("boss"))), vfx_assets=vfx_assets, proj_assets=proj_assets)
         if enemies: opp_ship = enemies[0]
 
+    for _ws in list(players_map.values()) + list(enemies):
+        if _ws: prewarm_ship_rot((_ws.high_img, _ws.flash_img, _ws.prev_img, _ws.hud_img, _ws.rot_hi, _ws.rot_fl))
     allies = [s for s in players_map.values() if s.side == me_ship.side] if (is_coop or is_tdm) else [me_ship]
     has_boss = any(isinstance(e, BossShip) for e in enemies) or (eff_mode in ("BOSS_RAID", "BOSS_RUSH"))
     sfx.play_bgm("boss" if has_boss else "battle")
@@ -151,8 +121,16 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
     bullets, missiles, powerups, lan_ast, lan_msl, lan_pu, lan_en, lan_orbs, lan_pu_c = [], [], [], [], [], [], [], [], {}
     asteroids = [AnimatedAsteroid(assets["ast_large"], assets["ast_small"]) for _ in range(3)]
     pu_timer, accum, step_dt, slow_div, lock_pulse, low_fps_t, hi_fps_t, last_lan_st = 300, 0.0, 1.0 / 60.0, 0, 0.0, 0, 0, None
-    tut_timer = 320 if not settings.get("tutorial_done", False) else 0
-    if tut_timer > 0: settings["tutorial_done"] = True; save_settings(settings)
+    tut_timer = 0
+    if mode not in ("LOCAL2P", "LAN") and not settings.get("tutorial_done", False):
+        def _bg_onb():
+            canvas.blit(get_arena_bg(bgs[bg_idx % len(bgs)][1], (WIDTH, HEIGHT)), (0, 0)) if bgs else canvas.fill((6, 10, 22))
+            for _s in list(players_map.values()) + list(enemies):
+                if _s and _s.health > 0: _s.draw(canvas, arena_mode, 0, 0)
+            draw_match_hud(canvas, fonts, me_ship, opp_ship, eff_mode, wave_num, score, combo, sec_title, bgs[bg_idx % len(bgs)][0] if bgs else "SPACE", [], 0)
+        if run_combat_onboarding(screen, canvas, viewport, clock, fonts, sfx, touch_ctrl, get_ui_icon(assets, "ui_tap_hand", 76), _bg_onb) == QUIT_TOKEN:
+            return QUIT_TOKEN, sector_idx
+        settings["tutorial_done"] = True; save_settings(settings); tut_timer = 220; accum = 0.0
     touch_ctrl.reset()
 
     def _add_sh(amt):
@@ -162,39 +140,26 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
     def _on_enemy_kill(en):
         nonlocal score, combo, combo_timer, shards_run, kill_streak, ann_txt, ann_col, ann_timer
         for ps in players_map.values():
-            if ps.side != en.side and ps.health > 0:
-                ps.on_enemy_destroyed(fx)
+            if ps.side != en.side and ps.health > 0: ps.on_enemy_destroyed(fx)
         combo += 1; combo_timer = 210; kill_streak += 1; is_b = isinstance(en, BossShip)
-        fx.add_kill_fx(en.x, en.y, db.get("equipped_kill_fx", "default"))
-        fx.spawn_orbs(en.x, en.y, 7 if is_b else 3, 2 if is_b else 1)
-        fx.trigger_shake(15 if is_b else 8, 6 if is_b else 2)
-        sfx.play("explosion")
+        fx.add_kill_fx(en.x, en.y, db.get("equipped_kill_fx", "default")); fx.spawn_orbs(en.x, en.y, 7 if is_b else 3, 2 if is_b else 1)
+        fx.trigger_shake(15 if is_b else 8, 6 if is_b else 2); sfx.play("explosion")
         kill_feed.append([f"DESTROYED {en.name.upper()}", GOLD if is_b else CYAN, 200])
         ks_msg = trigger_killstreak(me_ship, kill_streak, enemies, missiles, fx, sfx, arena_mode)
         if ks_msg: kill_feed.append([ks_msg, GOLD, 210])
         ann_txt, ann_col = ("BOSS OBLITERATED!", GOLD) if is_b else {1: ("FIRST BLOOD!", CYAN), 2: ("DOUBLE KILL!", GREEN), 3: ("TRIPLE KILL!", GOLD)}.get(kill_streak, ("GODLIKE!", MAGENTA))
         ann_timer = 105
-        if is_lan_host:
-            emit_lan_fx(lan_sess, {"t": "exp", "x": round(en.x, 1), "y": round(en.y, 1), "c": list(ORANGE), "r": 120, "sh": 10})
-            emit_lan_fx(lan_sess, {"t": "sfx", "k": "explosion"})
+        if is_lan_host: emit_lan_fx(lan_sess, {"t": "exp", "x": round(en.x, 1), "y": round(en.y, 1), "c": list(ORANGE), "r": 120, "sh": 10}); emit_lan_fx(lan_sess, {"t": "sfx", "k": "explosion"})
         trigger_haptic(haptics_on, 45 if is_b else 24)
         if allow_meta:
-            db["best_combo"] = max(db.get("best_combo", 0), combo)
-            mult = 2 if getattr(me_ship, "fever_timer", 0) > 0 else 1
-            shards_run += (SHARD_REWARDS["boss_kill"] if is_b else (22 + combo * 3)) * mult
-            score += (1000 if is_b else 150) * max(1, combo)
-            advance_daily_mission(db, "kills", 1)
-            if getattr(en, "elite_tag", None):
-                db["gems"] = db.get("gems", 0) + 2; fx.add_text(en.x, en.y - 36, "+2 CORES (ELITE!)", CYAN)
-            if is_b:
-                db["gems"] = db.get("gems", 0) + SHARD_REWARDS["boss_gems"]
-                advance_daily_mission(db, "boss", 1)
-                unlock_achievement(db, "wave_5", fx.add_achievement_toast)
+            db["best_combo"] = max(db.get("best_combo", 0), combo); mult = 2 if getattr(me_ship, "fever_timer", 0) > 0 else 1
+            shards_run += (SHARD_REWARDS["boss_kill"] if is_b else (22 + combo * 3)) * mult; score += (1000 if is_b else 150) * max(1, combo); advance_daily_mission(db, "kills", 1)
+            if getattr(en, "elite_tag", None): db["gems"] = db.get("gems", 0) + 2; fx.add_text(en.x, en.y - 36, "+2 CORES (ELITE!)", CYAN)
+            if is_b: db["gems"] = db.get("gems", 0) + SHARD_REWARDS["boss_gems"]; advance_daily_mission(db, "boss", 1); unlock_achievement(db, "wave_5", fx.add_achievement_toast)
 
     def _finish_match(won):
         if mode == "LOCAL2P":
-            sfx.play("win")
-            return round_or_match_overlay(screen, canvas, viewport, clock, assets, sfx, db, "PLAYER 1 WINS!" if won else "PLAYER 2 WINS!", "LOCAL DUEL COMPLETE", GREEN if won else MAGENTA, [f"P1 DMG: {p1.damage_dealt} | P2 DMG: {p2.damage_dealt if p2 else 0}"])
+            sfx.play("win"); return round_or_match_overlay(screen, canvas, viewport, clock, assets, sfx, db, "PLAYER 1 WINS!" if won else "PLAYER 2 WINS!", "LOCAL DUEL COMPLETE", GREEN if won else MAGENTA, [f"P1 DMG: {p1.damage_dealt} | P2 DMG: {p2.damage_dealt if p2 else 0}"])
         if is_lan_client or is_lan_host:
             earned = ((SHARD_REWARDS["match_win"] if won else SHARD_REWARDS["match_loss"]) + lan_bonus) * (2 if db.get("vip_pass") else 1)
             db["matches"] = db.get("matches", 0) + 1; db["total_damage"] = db.get("total_damage", 0) + int(me_ship.damage_dealt)
@@ -206,15 +171,12 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
         db["matches"] = db.get("matches", 0) + 1; db["total_damage"] = db.get("total_damage", 0) + me_ship.damage_dealt
         if won:
             db["p1_wins"] = db.get("p1_wins", 0) + 1; db["p1_streak"] = db.get("p1_streak", 0) + 1; db["best_streak"] = max(db.get("best_streak", 0), db["p1_streak"])
-            db.setdefault("ship_wins", {})[p1_ship] = db.get("ship_wins", {}).get(p1_ship, 0) + 1
-            advance_daily_mission(db, "wins", 1); unlock_achievement(db, "first_blood", fx.add_achievement_toast)
+            db.setdefault("ship_wins", {})[p1_ship] = db.get("ship_wins", {}).get(p1_ship, 0) + 1; advance_daily_mission(db, "wins", 1); unlock_achievement(db, "first_blood", fx.add_achievement_toast)
             if me_ship.health >= me_ship.max_hp * 0.99: unlock_achievement(db, "untouchable", fx.add_achievement_toast)
             if db["p1_streak"] >= 3: unlock_achievement(db, "streak_3", fx.add_achievement_toast)
-        else:
-            db["p1_streak"] = 0; db["ai_wins"] = db.get("ai_wins", 0) + 1
+        else: db["p1_streak"] = 0; db["ai_wins"] = db.get("ai_wins", 0) + 1
         stars_e = (3 if me_ship.health > me_ship.max_hp * 0.7 else (2 if me_ship.health > me_ship.max_hp * 0.35 else 1)) if won else 0
-        is_final = (mode == "CAMPAIGN" and sector_idx == len(CAMPAIGN_SECTORS) - 1)
-        sec_b = int(sec_cfg.get("reward", 150)) if (mode == "CAMPAIGN" and won) else 0
+        is_final = (mode == "CAMPAIGN" and sector_idx == len(CAMPAIGN_SECTORS) - 1); sec_b = int(sec_cfg.get("reward", 150)) if (mode == "CAMPAIGN" and won) else 0
         if mode == "CAMPAIGN" and won:
             db.setdefault("campaign_stars", {})[str(sector_idx)] = max(int(db.get("campaign_stars", {}).get(str(sector_idx), 0)), stars_e)
             db["campaign_unlocked"] = max(int(db.get("campaign_unlocked", 0)), min(len(CAMPAIGN_SECTORS) - 1, sector_idx + 1))
@@ -231,8 +193,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
         for ev in pygame.event.get():
             if handle_common_event(ev, sfx, viewport): return QUIT_TOKEN, sector_idx
             if is_back_event(ev) or (ev.type == pygame.KEYDOWN and ev.key == pygame.K_p):
-                touch_ctrl.reset()
-                act = pause_modal(screen, canvas, viewport, clock, fonts, sfx, settings, touch_ctrl, assets, hide_restart=(mode == "LAN"))
+                touch_ctrl.reset(); act = pause_modal(screen, canvas, viewport, clock, fonts, sfx, settings, touch_ctrl, assets, hide_restart=(mode == "LAN"))
                 bg_idx = int(settings.get("bg_idx", bg_idx)); touch_ctrl.reset()
                 if act != "RESUME": return act, sector_idx
             if mode == "LAN" and ev.type in (pygame.FINGERDOWN, pygame.MOUSEBUTTONDOWN) and lan_sess:
@@ -240,11 +201,9 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                 for pi, pt in enumerate(("HELP!", "BOSS!", "ULT!", "NICE!")):
                     if pygame.Rect(420 + pi * 112, HEIGHT - 48, 102, 34).collidepoint(*lp): lan_sess.send_ping(pt)
             touch_ctrl.handle_event(ev)
-        if is_backgrounded():
-            accum = 0.0; continue
+        if is_backgrounded(): accum = 0.0; continue
         if touch_ctrl.consume_pause():
-            touch_ctrl.reset()
-            act = pause_modal(screen, canvas, viewport, clock, fonts, sfx, settings, touch_ctrl, assets, hide_restart=(mode == "LAN"))
+            touch_ctrl.reset(); act = pause_modal(screen, canvas, viewport, clock, fonts, sfx, settings, touch_ctrl, assets, hide_restart=(mode == "LAN"))
             bg_idx = int(settings.get("bg_idx", bg_idx)); touch_ctrl.reset()
             if act != "RESUME": return act, sector_idx
         if touch_ctrl.consume_autofire(): sfx.play("click")
@@ -286,9 +245,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                 for ev_fx in lan_sess.pop_events(): apply_lan_fx(ev_fx, fx, sfx)
                 if lan_sess.latest_match_over:
                     ov = lan_sess.latest_match_over; lan_bonus = int(ov.get("sh", 0)); wave_num = int(ov.get("w", wave_num))
-                    if is_coop: won = (ov.get("winner") == "coop")
-                    elif is_tdm: won = (ov.get("winner_side") == me_ship.side)
-                    else: won = (ov.get("winner_slot") == my_slot or (ov.get("winner") == "p2" and my_slot == 2))
+                    won = (ov.get("winner") == "coop") if is_coop else ((ov.get("winner_side") == me_ship.side) if is_tdm else (ov.get("winner_slot") == my_slot or (ov.get("winner") == "p2" and my_slot == 2)))
                     return _finish_match(won), int(ov.get("next_sec", sector_idx))
                 if not lan_sess.connected: return "MENU", sector_idx
                 t_act["thrust"] = max(1.0 if keys[c1["thrust"]] else 0.0, t_act["thrust"]); t_act["turn"] = trn_val
@@ -301,10 +258,8 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                         if pl_snap and str(sl) not in pl_snap: shp.health = 0.0; continue
                         sd = pl_snap.get(str(sl)) or (st.get("p1") if sl == 1 else st.get("p2"))
                         if sd: sync_lan_ship_visuals(shp, sd, fx)
-                    bullets = [dict(b) for b in st.get("b", [])]
-                    lan_ast, lan_msl, lan_pu, lan_en, lan_orbs = st.get("ast", []), st.get("msl", []), st.get("pu", []), st.get("en", []), st.get("orbs", [])
-                    wave_num, score = int(st.get("w", wave_num)), int(st.get("sc", score))
-                    hz = st.get("hz"); hazards.pulse += 0.08
+                    bullets = [dict(b) for b in st.get("b", [])]; lan_ast, lan_msl, lan_pu, lan_en, lan_orbs = st.get("ast", []), st.get("msl", []), st.get("pu", []), st.get("en", []), st.get("orbs", [])
+                    wave_num, score = int(st.get("w", wave_num)), int(st.get("sc", score)); hz = st.get("hz"); hazards.pulse += 0.08
                     if hz: hazards.active_kind, hazards.timer, hazards.pos1, hazards.pos2, hazards.flare_y, hazards.mines = hz.get("k"), hz.get("t", 0), tuple(hz.get("p1", (ARENA_W // 2, ARENA_H // 2))), tuple(hz.get("p2", (ARENA_W // 2, ARENA_H // 2))), hz.get("fy", ARENA_H // 2), hz.get("m", [])
                     else: hazards.active_kind = None
                 elif st:
@@ -370,8 +325,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
             if is_coop or is_tdm:
                 for ps in players_map.values():
                     if ps.health <= 0 and ps.downed_timer == 0 and any(o.health > 0 and o.downed_timer == 0 for o in players_map.values() if o is not ps and o.side == ps.side):
-                        ps.health, ps.downed_timer, ps.revive_prog = 1.0, 720, 0
-                        fx.add_text(ps.x, ps.y - 28, "DOWNED! FLY NEAR TO REVIVE", RED)
+                        ps.health, ps.downed_timer, ps.revive_prog = 1.0, 720, 0; fx.add_text(ps.x, ps.y - 28, "DOWNED! FLY NEAR TO REVIVE", RED)
 
             all_ships = list(dict.fromkeys([s for s in (list(players_map.values()) + enemies) if s and s.health > 0]))
             for i in range(len(all_ships)):
@@ -402,47 +356,35 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                 if is_tdm:
                     la = any(s.health > 0 and s.downed_timer == 0 for s in players_map.values() if s.side == "left")
                     ra = any(s.health > 0 and s.downed_timer == 0 for s in players_map.values() if s.side == "right")
-                    if not la or not ra:
-                        ws = "left" if la else "right"
-                        lan_sess.send_match_over({"winner_side": ws}); lan_sess.flush_tx_wait(0.4); return _finish_match(ws == me_ship.side), sector_idx
+                    if not la or not ra: ws = "left" if la else "right"; lan_sess.send_match_over({"winner_side": ws}); lan_sess.flush_tx_wait(0.4); return _finish_match(ws == me_ship.side), sector_idx
                 else:
                     alive_s = [sl for sl, s in players_map.items() if s.health > 0]
-                    if len(alive_s) <= 1:
-                        ws = alive_s[0] if alive_s else 1
-                        lan_sess.send_match_over({"winner_slot": ws, "winner": "p1" if ws == 1 else "p2"}); lan_sess.flush_tx_wait(0.4); return _finish_match(ws == my_slot), sector_idx
+                    if len(alive_s) <= 1: ws = alive_s[0] if alive_s else 1; lan_sess.send_match_over({"winner_slot": ws, "winner": "p1" if ws == 1 else "p2"}); lan_sess.flush_tx_wait(0.4); return _finish_match(ws == my_slot), sector_idx
                 continue
 
             team_dead = all(a.health <= 0 or a.downed_timer > 0 for a in allies) if is_coop else (me_ship.health <= 0)
             if team_dead:
-                if eff_mode == "TEST_FLIGHT":
-                    me_ship.health, me_ship.shield, me_ship.invuln_timer = me_ship.max_hp, me_ship.max_shield, 90; fx.add_text(me_ship.x, me_ship.y - 30, "SANDBOX REPAIR!", GREEN); continue
+                if eff_mode == "TEST_FLIGHT": me_ship.health, me_ship.shield, me_ship.invuln_timer = me_ship.max_hp, me_ship.max_shield, 90; fx.add_text(me_ship.x, me_ship.y - 30, "SANDBOX REPAIR!", GREEN); continue
                 if is_lan_host:
                     lan_bonus = shards_run + (max(0, wave_num - 1) * 35 if is_coop else 0)
                     lan_sess.send_match_over({"winner": "lose" if is_coop else "p2", "next_sec": sector_idx, "sh": lan_bonus, "w": wave_num}); lan_sess.flush_tx_wait(0.4); return _finish_match(False), sector_idx
                 if eff_mode in ("WAVE", "CAMPAIGN", "BOSS_RUSH") and not revive_used:
-                    revive_used = True; touch_ctrl.reset()
-                    rev_res = second_wind_revive_modal(screen, canvas, viewport, clock, assets, sfx, db)
+                    revive_used = True; touch_ctrl.reset(); rev_res = second_wind_revive_modal(screen, canvas, viewport, clock, assets, sfx, db)
                     if rev_res == QUIT_TOKEN: return QUIT_TOKEN, sector_idx
                     if rev_res: me_ship.health, me_ship.shield, me_ship.invuln_timer = me_ship.max_hp * 0.75, me_ship.max_shield, 150; touch_ctrl.reset(); continue
                 return _finish_match(False), sector_idx
 
             if daily_timer > 0:
                 daily_timer -= 1
-                if daily_timer <= 0:
-                    shards_run += 200; db["gems"] = db.get("gems", 0) + (5 if daily_mod.get("boss") else 3); pending_end, end_delay_t = True, 12; continue
+                if daily_timer <= 0: shards_run += 200; db["gems"] = db.get("gems", 0) + (5 if daily_mod.get("boss") else 3); pending_end, end_delay_t = True, 12; continue
             if all(e.health <= 0 for e in enemies):
-                if eff_mode == "TEST_FLIGHT":
-                    enemies = spawn_test_targets(ships_assets, 3); opp_ship = enemies[0]; me_ship.ult_ready = True; continue
+                if eff_mode == "TEST_FLIGHT": enemies = spawn_test_targets(ships_assets, 3); opp_ship = enemies[0]; me_ship.ult_ready = True; continue
                 if eff_mode in ("WAVE", "COOP_WAVE", "BOSS_RUSH", "DAILY"):
                     shards_run += (140 if eff_mode == "BOSS_RUSH" else SHARD_REWARDS["wave_clear"])
-                    if eff_mode == "DAILY":
-                        shards_run += 90
+                    if eff_mode == "DAILY": shards_run += 90
                     elif eff_mode == "BOSS_RUSH":
                         db["gems"] = db.get("gems", 0) + 4
-                        if wave_num >= 3:
-                            shards_run += 300; db["gems"] = db.get("gems", 0) + 4; save_db(db)
-                            ann_txt, ann_col, ann_timer = "ALL 3 OVERLORDS OBLITERATED!", GOLD, 120
-                            pending_end, end_delay_t, fx.slowmo_timer = True, 18, 54; continue
+                        if wave_num >= 3: shards_run += 300; db["gems"] = db.get("gems", 0) + 4; save_db(db); ann_txt, ann_col, ann_timer = "ALL 3 OVERLORDS OBLITERATED!", GOLD, 120; pending_end, end_delay_t, fx.slowmo_timer = True, 18, 54; continue
                     else: db["best_wave"] = max(db.get("best_wave", 0), wave_num)
                     save_db(db); wave_num += 1
                     if is_coop:
@@ -455,9 +397,8 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                     else:
                         touch_ctrl.reset()
                         if perk_draft_overlay(screen, canvas, viewport, clock, fonts, sfx, [me_ship]) == QUIT_TOKEN: return QUIT_TOKEN, sector_idx
-                        touch_ctrl.reset()
-                        pygame.event.clear()
-                    fx.hitstop = 0; fx.slowmo_timer = 0; accum = 0.0; clock.tick(FPS)
+                        touch_ctrl.reset(); pygame.event.clear()
+                    fx.hitstop = fx.slowmo_timer = 0; accum = 0.0; clock.tick(FPS)
                     bullets.clear(); missiles.clear(); powerups.clear(); hazards.reset()
                     enemies = spawn_wave_enemies(ships_assets, wave_num, boss_raid=(eff_mode == "BOSS_RUSH"), vfx_assets=vfx_assets, proj_assets=proj_assets); opp_ship = enemies[0]
                     has_b = any(isinstance(e, BossShip) for e in enemies); sfx.play_bgm("boss" if has_b else "battle")
@@ -482,17 +423,14 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
         canvas.blit(get_arena_bg(bgs[bg_idx % len(bgs)][1], (WIDTH, HEIGHT)), (0, 0)) if bgs else canvas.fill((6, 10, 22))
         stars.update_and_draw(canvas, me_ship.vx * 0.12, me_ship.vy * 0.12); hazards.draw(canvas, cx, cy)
         if is_lan_client:
-            draw_lan_asteroids(canvas, assets, lan_ast, arena_mode)
-            draw_lan_powerups(canvas, fonts, lan_pu, lan_pu_c, ui_icons=ui_icons)
-            draw_lan_orbs(canvas, lan_orbs)
-            draw_lan_enemies(canvas, ships_assets, lan_en, arena_mode)
+            draw_lan_asteroids(canvas, assets, lan_ast, arena_mode); draw_lan_powerups(canvas, fonts, lan_pu, lan_pu_c, ui_icons=ui_icons)
+            draw_lan_orbs(canvas, lan_orbs); draw_lan_enemies(canvas, ships_assets, lan_en, arena_mode)
         else:
             for ast in asteroids: ast.draw(canvas, arena_mode, cx, cy)
             for bc in beacons: bc.draw(canvas, cx, cy)
             for pu in powerups: pu.draw(canvas, cx, cy)
         for b in bullets: draw_bullet_fx(canvas, b, proj_assets)
-        if is_lan_client:
-            draw_lan_missiles(canvas, lan_msl, fx, proj_assets=proj_assets)
+        if is_lan_client: draw_lan_missiles(canvas, lan_msl, fx, proj_assets=proj_assets)
         else:
             for m in missiles: m.draw(canvas, cx, cy)
             for en in enemies:
@@ -504,94 +442,57 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
         for sl_k, ps in players_map.items():
             if ps and ps.health > 0:
                 ps.draw(canvas, arena_mode, cx, cy)
-                if sl_k in lan_pings:
-                    pt = fonts["tiny"].render(lan_pings[sl_k][0], True, GOLD)
-                    canvas.blit(pt, (int(ps.x - cx - pt.get_width() // 2), int(ps.y - cy - 52)))
+                if sl_k in lan_pings: pt = fonts["tiny"].render(lan_pings[sl_k][0], True, GOLD); canvas.blit(pt, (int(ps.x - cx - pt.get_width() // 2), int(ps.y - cy - 52)))
         if (not opp_ship or opp_ship.health <= 0) and enemies: opp_ship = next((e for e in enemies if e.health > 0), None)
         hud_opp = _HudEnemyProxy(lan_en[0]) if (is_lan_client and is_coop and lan_en) else opp_ship
         if hud_opp and getattr(hud_opp, "health", 0) > 0 and not is_lan_client and settings.get("aim_assist", True) and mode != "LOCAL2P":
             lr = int(34 + math.sin(lock_pulse) * 4); lx_t, ly_t = int(hud_opp.x - cx), int(hud_opp.y - cy)
             pygame.draw.polygon(canvas, GOLD, [(lx_t, ly_t - lr), (lx_t + lr, ly_t), (lx_t, ly_t + lr), (lx_t - lr, ly_t)], 2)
-        fx.draw(canvas, cx, cy); fx.draw_low_hp_edge(canvas, me_ship.health / max(1.0, me_ship.max_hp))
-        draw_threat_arrows(canvas, me_ship, missiles, arena_mode)
+        fx.draw(canvas, cx, cy); fx.draw_low_hp_edge(canvas, me_ship.health / max(1.0, me_ship.max_hp)); draw_threat_arrows(canvas, me_ship, missiles, arena_mode)
         draw_match_hud(canvas, fonts, me_ship, hud_opp, eff_mode, wave_num, score, combo, sec_title, bgs[bg_idx % len(bgs)][0] if bgs else "SPACE", kill_feed, clock.get_fps() if settings.get("show_fps") else 0)
         draw_deep_hud(canvas, fonts, me_ship, enemies, eff_mode)
-        if daily_timer > 0:
-            dt = fonts["ui_bold"].render(f"DAILY: {daily_timer // 60 + 1}S | {daily_mod['name']}", True, PURPLE)
-            canvas.blit(dt, (WIDTH // 2 - dt.get_width() // 2, 76))
+        if daily_timer > 0: dt = fonts["ui_bold"].render(f"DAILY: {daily_timer // 60 + 1}S | {daily_mod['name']}", True, PURPLE); canvas.blit(dt, (WIDTH // 2 - dt.get_width() // 2, 76))
         draw_tactical_minimap(canvas, me_ship, allies, (lan_en if is_coop else enemies) if is_lan_client else enemies, lan_pu if is_lan_client else powerups, hazards)
-        draw_announcer_banner(canvas, fonts, ann_txt, ann_col, ann_timer, ui_icons=ui_icons)
-        draw_tutorial_banner(canvas, fonts, tut_timer)
+        draw_announcer_banner(canvas, fonts, ann_txt, ann_col, ann_timer, ui_icons=ui_icons); draw_tutorial_banner(canvas, fonts, tut_timer)
         if mode != "LOCAL2P": touch_ctrl.draw(canvas, fonts, me_ship, edit_mode=False)
         if mode == "LAN":
             for pi, pt in enumerate(("HELP!", "BOSS!", "ULT!", "NICE!")):
-                pr = pygame.Rect(420 + pi * 112, HEIGHT - 48, 102, 34)
-                pygame.draw.rect(canvas, (14, 22, 42), pr, border_radius=8); pygame.draw.rect(canvas, GOLD, pr, 1, border_radius=8)
+                pr = pygame.Rect(420 + pi * 112, HEIGHT - 48, 102, 34); pygame.draw.rect(canvas, (14, 22, 42), pr, border_radius=8); pygame.draw.rect(canvas, GOLD, pr, 1, border_radius=8)
                 ps_t = fonts["tiny"].render(pt, True, WHITE); canvas.blit(ps_t, (pr.centerx - ps_t.get_width() // 2, pr.centery - ps_t.get_height() // 2))
         fx.draw_toast(canvas); viewport.present(screen, canvas)
 
-
 def _log_crash(exc):
     try:
-        p = os.path.join(get_user_data_dir(), "crash.log")
-        with open(p, "a", encoding="utf-8") as f:
-            f.write("\n--- CRASH ---\n" + traceback.format_exc())
-    except Exception:
-        pass
-
+        with open(os.path.join(get_user_data_dir(), "crash.log"), "a", encoding="utf-8") as f: f.write("\n--- CRASH ---\n" + traceback.format_exc())
+    except Exception: pass
 
 def main():
     if is_android():
-        os.environ["SDL_ANDROID_TRAP_BACK_BUTTON"] = "1"
-        os.environ["SDL_TOUCH_MOUSE_EVENTS"] = "0"
-        os.environ["SDL_MOUSE_TOUCH_EVENTS"] = "0"
-        os.environ.setdefault("SDL_HINT_RENDER_DRIVER", "opengles2")
-        os.environ.setdefault("SDL_HINT_RENDER_SCALE_QUALITY", "1")
-    pygame.init()
-    init_android_platform()
-    settings, db = load_settings(), load_db()
-    if is_android():
-        screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
-    else:
-        info = pygame.display.Info()
-        screen = pygame.display.set_mode((info.current_w or WIDTH, info.current_h or HEIGHT), pygame.RESIZABLE)
-    pygame.display.set_caption(APP_TITLE)
-    apply_immersive_mode()
+        os.environ["SDL_ANDROID_TRAP_BACK_BUTTON"] = "1"; os.environ["SDL_TOUCH_MOUSE_EVENTS"] = "0"; os.environ["SDL_MOUSE_TOUCH_EVENTS"] = "0"
+        os.environ.setdefault("SDL_HINT_RENDER_DRIVER", "opengles2"); os.environ.setdefault("SDL_HINT_RENDER_SCALE_QUALITY", "1")
+    pygame.init(); init_android_platform(); settings, db = load_settings(), load_db()
+    screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN) if is_android() else pygame.display.set_mode((pygame.display.Info().current_w or WIDTH, pygame.display.Info().current_h or HEIGHT), pygame.RESIZABLE)
+    pygame.display.set_caption(APP_TITLE); apply_immersive_mode()
     viewport = Viewport(WIDTH, HEIGHT, sdl_scaled=False, fill_screen=(settings.get("screen_fit", "FULLSCREEN") != "SAFE_FIT"))
     for _ in range(6):
-        for _ev in pygame.event.get():
-            handle_common_event(_ev, None, viewport)
-        screen = pygame.display.get_surface() or screen
-        screen.fill((6, 10, 22)); pygame.display.flip()
-        pygame.time.wait(28)
-    viewport.handle_resize(*screen.get_size())
-    canvas = pygame.Surface((WIDTH, HEIGHT)).convert()
+        for _ev in pygame.event.get(): handle_common_event(_ev, None, viewport)
+        screen = pygame.display.get_surface() or screen; screen.fill((6, 10, 22)); pygame.display.flip(); pygame.time.wait(28)
+    viewport.handle_resize(*screen.get_size()); canvas = pygame.Surface((WIDTH, HEIGHT)).convert()
     clock, splash_surf, load_font = pygame.time.Clock(), load_splash_surface(WIDTH, HEIGHT), pygame.font.Font(None, 28)
 
     def _on_prog(pct, msg):
         nonlocal screen
-        for _ev in pygame.event.get():
-            handle_common_event(_ev, None, viewport)
-        screen = pygame.display.get_surface() or screen
-        canvas.blit(splash_surf, (0, 0)) if splash_surf else canvas.fill((6, 10, 22))
+        for _ev in pygame.event.get(): handle_common_event(_ev, None, viewport)
+        screen = pygame.display.get_surface() or screen; canvas.blit(splash_surf, (0, 0)) if splash_surf else canvas.fill((6, 10, 22))
         bx, by, bw = (WIDTH - 520) // 2, HEIGHT - 84, 520
-        pygame.draw.rect(canvas, (16, 24, 44), (bx, by, bw, 18), border_radius=9)
-        pygame.draw.rect(canvas, CYAN, (bx, by, max(12, int(bw * max(0.0, min(1.0, pct)))), 18), border_radius=9)
-        pygame.draw.rect(canvas, WHITE, (bx, by, bw, 18), 1, border_radius=9)
-        ts = load_font.render(str(msg), True, WHITE)
-        canvas.blit(ts, (WIDTH // 2 - ts.get_width() // 2, by - 32))
-        viewport.present(screen, canvas)
+        pygame.draw.rect(canvas, (16, 24, 44), (bx, by, bw, 18), border_radius=9); pygame.draw.rect(canvas, CYAN, (bx, by, max(12, int(bw * max(0.0, min(1.0, pct)))), 18), border_radius=9)
+        pygame.draw.rect(canvas, WHITE, (bx, by, bw, 18), 1, border_radius=9); ts = load_font.render(str(msg), True, WHITE); canvas.blit(ts, (WIDTH // 2 - ts.get_width() // 2, by - 32)); viewport.present(screen, canvas)
 
     assets = load_all_assets(progress_cb=_on_prog)
-    if assets.get("icon"):
-        pygame.display.set_icon(assets["icon"])
+    if assets.get("icon"): pygame.display.set_icon(assets["icon"])
     sfx = SoundBank(settings.get("sfx_volume", 0.75), settings.get("bgm_volume", 0.45), settings.get("muted", False))
-    if not first_run_consent_modal(screen, canvas, viewport, clock, assets["fonts"], sfx, settings, assets=assets, bg_idx=settings.get("bg_idx", 0)):
-        pygame.quit()
-        return
-    touch_ctrl, ad_mgr = TouchControls(viewport, settings), get_ad_manager()
-    ad_mgr.init(settings)
-    check_for_update_async()
+    if not first_run_consent_modal(screen, canvas, viewport, clock, assets["fonts"], sfx, settings, assets=assets, bg_idx=settings.get("bg_idx", 0)): pygame.quit(); return
+    touch_ctrl, ad_mgr = TouchControls(viewport, settings), get_ad_manager(); ad_mgr.init(settings); check_for_update_async()
     ai_diffs, arenas, menu_diff, menu_arena = ["EASY", "NORMAL", "HARD", "INSANE"], ["walls", "warp"], 1, 0
     bg_idx = int(settings.get("bg_idx", 0)) % len(assets["bgs"]) if assets.get("bgs") else 0
 
@@ -603,7 +504,7 @@ def main():
             menu_arena = arenas.index(arena_mode) if arena_mode in arenas else (arena_mode if isinstance(arena_mode, int) else 0)
             if mode in ("QUIT", QUIT_TOKEN): break
             if mode == "SETTINGS":
-                if settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, sfx, touch_ctrl) == QUIT_TOKEN: break
+                if settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, sfx, touch_ctrl, db=db) == QUIT_TOKEN: break
                 bg_idx = int(settings.get("bg_idx", bg_idx)); continue
             if mode == "MISSIONS":
                 if missions_modal(screen, canvas, viewport, clock, assets, db, sfx, settings, bg_idx) == QUIT_TOKEN: break
@@ -648,24 +549,17 @@ def main():
                         if rm_res == QUIT_TOKEN: pygame.quit(); return
                         if not rm_res: break
                     continue
-                if mode not in ("LOCAL2P", "LAN") and ad_mgr.maybe_show_interstitial(screen, canvas, viewport, clock, assets["fonts"], sfx, db) == "QUIT":
-                    pygame.quit(); return
+                if mode not in ("LOCAL2P", "LAN") and ad_mgr.maybe_show_interstitial(screen, canvas, viewport, clock, assets["fonts"], sfx, db) == "QUIT": pygame.quit(); return
                 sfx.play_bgm("menu"); break
             if lan_info: lan_info[0].close(); sfx.play_bgm("menu")
         except Exception as exc:
             if locals().get("lan_info"): lan_info[0].close()
             _log_crash(exc)
             try:
-                canvas.fill((12, 10, 22))
-                et = assets["fonts"]["small"].render(f"RECOVERED FROM ERROR: {str(exc)[:68]}", True, RED)
-                canvas.blit(et, (WIDTH // 2 - et.get_width() // 2, HEIGHT // 2 - 12))
-                viewport.present(screen, canvas)
-                pygame.time.wait(1400)
-            except Exception:
-                pass
+                canvas.fill((12, 10, 22)); et = assets["fonts"]["small"].render(f"RECOVERED FROM ERROR: {str(exc)[:68]}", True, RED)
+                canvas.blit(et, (WIDTH // 2 - et.get_width() // 2, HEIGHT // 2 - 12)); viewport.present(screen, canvas); pygame.time.wait(1400)
+            except Exception: pass
             sfx.play_bgm("menu"); pygame.time.wait(250)
     pygame.quit()
 
-
-if __name__ == "__main__":
-    main()
+if __name__ == "__main__": main()

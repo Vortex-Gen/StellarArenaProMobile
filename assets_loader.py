@@ -10,7 +10,7 @@ except Exception:
 from paths import resolve_asset, list_asset_files
 from config import WIDTH, HEIGHT, ARENA_W, ARENA_H, CYAN, ORANGE, SHIP_CONFIG, SKINS_CONFIG, PILOTS_CONFIG, PETS_CONFIG, BOSS_KEYS, ROT_STEP, BG_LABELS
 
-_SKIN_PACK_CACHE, _SCREEN_BG_CACHE, _UI_ICON_CACHE = {}, {}, {}
+_SKIN_PACK_CACHE, _SCREEN_BG_CACHE, _UI_ICON_CACHE, _HERO_ROT_CACHE = {}, {}, {}, {}
 
 def _load_font(font_file, size, fallback_file="Orbitron-Bold.ttf", allow_sys=False):
     p = resolve_asset("fonts", font_file) if font_file else None
@@ -67,9 +67,20 @@ def get_ui_icon(assets, key, size):
     ck = (key, sz)
     hit = _UI_ICON_CACHE.get(ck)
     if hit is None:
-        if len(_UI_ICON_CACHE) > 128: _UI_ICON_CACHE.clear()
+        if len(_UI_ICON_CACHE) > 140: _UI_ICON_CACHE.clear()
         hit = pygame.transform.smoothscale(raw, sz)
         _UI_ICON_CACHE[ck] = hit
+    return hit
+
+def get_hero_rot(hi_img, angle_deg, scale=1.0):
+    aq = int(round(float(angle_deg) / 3.0) * 3) % 360
+    sq = round(float(scale), 2)
+    ck = (id(hi_img), aq, sq)
+    hit = _HERO_ROT_CACHE.get(ck)
+    if hit is None:
+        if len(_HERO_ROT_CACHE) > 360: _HERO_ROT_CACHE.clear()
+        hit = pygame.transform.rotozoom(hi_img, aq, sq)
+        _HERO_ROT_CACHE[ck] = hit
     return hit
 
 def draw_screen_bg(canvas, assets, bg_idx=0, dim_alpha=95, use_lobby=False):
@@ -99,6 +110,13 @@ def ensure_ship_rot_cache(pack):
     hi_pg, fl_pg, p112, p40, rot_hi, rot_fl = pack
     if not isinstance(rot_hi, _LazyRotDict):
         return (hi_pg, fl_pg, p112, p40, _LazyRotDict(hi_pg, 0.34), _LazyRotDict(fl_pg, 0.34))
+    return pack
+
+def prewarm_ship_rot(pack):
+    pack = ensure_ship_rot_cache(pack)
+    rhi = pack[4]
+    for d in range(0, 360, ROT_STEP):
+        if d not in rhi: _ = rhi[d]
     return pack
 
 def get_tinted_ship_pack(ship_assets, ship_key, skin_id="default"):
@@ -178,7 +196,7 @@ def _load_asteroid_frames():
     return lg, sm
 
 def load_all_assets(progress_cb=None):
-    _SKIN_PACK_CACHE.clear(); _SCREEN_BG_CACHE.clear(); _UI_ICON_CACHE.clear()
+    _SKIN_PACK_CACHE.clear(); _SCREEN_BG_CACHE.clear(); _UI_ICON_CACHE.clear(); _HERO_ROT_CACHE.clear()
     cb = progress_cb if callable(progress_cb) else (lambda *_: None); cb(0.05, "LOADING FONTS..."); fonts = load_fonts()
     bgs, lobby_bg = [], None; bg_files = list_asset_files("backgrounds", (".png", ".jpg", ".jpeg", ".webp"))
     for bi, (fn, fp) in enumerate(bg_files):
@@ -207,7 +225,7 @@ def load_all_assets(progress_cb=None):
     for pk in ("missile", "katana"):
         if projectiles.get(pk): projectiles[pk + "_rots"] = {d: pygame.transform.rotozoom(projectiles[pk], d - 90, 1.0) for d in range(0, 360, ROT_STEP)}
     cb(0.84, "LOADING UI & COMPANIONS...")
-    ui_icons = {os.path.splitext(fn)[0].lower(): _load_rgba_scaled("ui", fn, (320, 220) if "pedestal" in fn.lower() else None)
+    ui_icons = {os.path.splitext(fn)[0].lower(): _load_rgba_scaled("ui", fn, (320, 220) if ("pedestal" in fn.lower() or "pad_squad" in fn.lower()) else None)
                 for fn, _ in list_asset_files("ui", (".png",))}
     for rk_i, rk_nm in enumerate(("bronze", "silver", "gold", "platinum", "diamond", "ace", "conqueror"), 1):
         img = _load_rgba_scaled("ui", f"rank_{rk_i}_{rk_nm}.png", 64)

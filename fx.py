@@ -1,10 +1,9 @@
-import math
-import random
-import pygame
+import math, random, pygame
 from config import ARENA_W, ARENA_H, WIDTH, HEIGHT, WHITE, YELLOW, GOLD, CYAN, RED, GREEN, PURPLE, ORANGE, PANEL_BG, ACHIEVEMENTS
+from paths import is_android
 
 _TXT_CACHE, _GLOW_CACHE = {}, {}
-
+_ADD_FLAG = 0 if is_android() else pygame.BLEND_RGB_ADD
 
 def wrapped_delta(x1, y1, x2, y2, arena_mode, w=ARENA_W, h=ARENA_H):
     dx, dy = x2 - x1, y2 - y1
@@ -13,10 +12,8 @@ def wrapped_delta(x1, y1, x2, y2, arena_mode, w=ARENA_W, h=ARENA_H):
         if abs(dy) > h * 0.5: dy -= math.copysign(h, dy)
     return dx, dy
 
-
 def wrapped_dist(x1, y1, x2, y2, arena_mode, w=ARENA_W, h=ARENA_H):
     return math.hypot(*wrapped_delta(x1, y1, x2, y2, arena_mode, w, h))
-
 
 def get_wrapped_positions(x, y, margin, arena_mode, w=ARENA_W, h=ARENA_H):
     if arena_mode != "warp": return [(x, y)]
@@ -24,22 +21,18 @@ def get_wrapped_positions(x, y, margin, arena_mode, w=ARENA_W, h=ARENA_H):
     ys = [y] + ([y + h] if y < margin else ([y - h] if y > h - margin else []))
     return [(px, py) for px in xs for py in ys]
 
-
 def _get_glow(color, rad):
     rq = max(4, int(round(rad / 2.0) * 2))
     key = (tuple(color[:3]), rq)
     s = _GLOW_CACHE.get(key)
     if s is None:
         if len(_GLOW_CACHE) > 96: _GLOW_CACHE.clear()
-        sz = rq * 2 + 2
-        s = pygame.Surface((sz, sz), pygame.SRCALPHA)
-        c = (sz // 2, sz // 2)
-        pygame.draw.circle(s, (*color[:3], 42), c, rq)
-        pygame.draw.circle(s, (*color[:3], 95), c, max(2, int(rq * 0.6)))
-        pygame.draw.circle(s, (min(255, color[0] + 90), min(255, color[1] + 90), min(255, color[2] + 90), 210), c, max(1, int(rq * 0.28)))
+        sz = rq * 2 + 2; s = pygame.Surface((sz, sz), pygame.SRCALPHA); c = (sz // 2, sz // 2)
+        pygame.draw.circle(s, (*color[:3], 48), c, rq)
+        pygame.draw.circle(s, (*color[:3], 110), c, max(2, int(rq * 0.6)))
+        pygame.draw.circle(s, (min(255, color[0] + 95), min(255, color[1] + 95), min(255, color[2] + 95), 220), c, max(1, int(rq * 0.28)))
         _GLOW_CACHE[key] = s
     return s
-
 
 class ParallaxStarfield:
     def __init__(self, w=WIDTH, h=HEIGHT):
@@ -50,15 +43,12 @@ class ParallaxStarfield:
     def update_and_draw(self, surface, vx_ref, vy_ref):
         for speed, size, stars in self.layers:
             for s in stars:
-                s[0] = (s[0] - vx_ref * speed - speed * 0.55) % self.w
-                s[1] = (s[1] - vy_ref * speed) % self.h
-                c = s[2]
+                s[0] = (s[0] - vx_ref * speed - speed * 0.55) % self.w; s[1] = (s[1] - vy_ref * speed) % self.h; c = s[2]
                 if size <= 1: surface.set_at((int(s[0]), int(s[1])), (c, c, min(255, c + 16)))
                 else:
                     sx, sy = int(s[0]), int(s[1])
                     pygame.draw.line(surface, (c, c, min(255, c + 20)), (sx - 2, sy), (sx + 2, sy), 1)
                     pygame.draw.line(surface, (c, c, min(255, c + 20)), (sx, sy - 2), (sx, sy + 2), 1)
-
 
 class FXManager:
     def __init__(self, fonts, vfx_assets=None, ui_icons=None):
@@ -74,8 +64,7 @@ class FXManager:
         for lst in (self.particles, self.shockwaves, self.texts, self.afterimages, self.muzzle_flashes,
                     self.lightnings, self.beams, self.hitmarkers, self.orbs, self.sprite_fx): lst.clear()
         self.shake = 0.0; self.hitstop = self.slowmo_timer = 0
-    def trigger_edge_flash(self, color=RED, frames=7):
-        self.edge_col, self.edge_t = color, max(self.edge_t, int(frames))
+    def trigger_edge_flash(self, color=RED, frames=7): self.edge_col, self.edge_t = color, max(self.edge_t, int(frames))
     def trigger_shake(self, amount, hitstop_frames=0):
         self.shake = min(18.0, max(self.shake, amount))
         if hitstop_frames > self.hitstop: self.hitstop = hitstop_frames
@@ -125,7 +114,6 @@ class FXManager:
     def add_beam(self, x1, y1, x2, y2, color=YELLOW, width=8, life=5):
         if len(self.beams) < 8: self.beams.append([x1, y1, x2, y2, color, width, life])
         if self._lan_hook: self._lan_hook({"t": "bm", "x1": round(x1, 1), "y1": round(y1, 1), "x2": round(x2, 1), "y2": round(y2, 1), "c": list(color[:3]), "w": int(width), "l": int(life)})
-
     def add_kill_fx(self, x, y, fx_id="default"):
         self.add_explosion_sprite(x, y, 165 if fx_id == "gold" else 135)
         if fx_id == "lightning":
@@ -191,10 +179,10 @@ class FXManager:
         sq, aq = max(24, int(round(sz / 16.0) * 16)), int(round(ang_q / 15.0) * 15) % 360
         k = (kind, sq, aq); s = self._vfx_cache.get(k)
         if s is None:
-            if len(_vfx_cache := self._vfx_cache) > 96: _vfx_cache.clear()
+            if len(self._vfx_cache) > 96: self._vfx_cache.clear()
             s = pygame.transform.smoothscale(base, (sq, sq))
             if aq != 0: s = pygame.transform.rotate(s, aq)
-            _vfx_cache[k] = s
+            self._vfx_cache[k] = s
         return s
 
     def draw(self, surface, cam_x=0, cam_y=0):
@@ -202,8 +190,7 @@ class FXManager:
         if sh_im is None and self.ui_icons.get("icon_shard"): sh_im = self._vfx_cache["_orb_sh"] = pygame.transform.smoothscale(self.ui_icons["icon_shard"], (22, 22))
         if co_im is None and self.ui_icons.get("icon_core"): co_im = self._vfx_cache["_orb_co"] = pygame.transform.smoothscale(self.ui_icons["icon_core"], (22, 22))
         for o in self.orbs:
-            ox, oy = int(o[0] - cam_x), int(o[1] - cam_y)
-            im = sh_im if o[4] == "shard" else co_im
+            ox, oy = int(o[0] - cam_x), int(o[1] - cam_y); im = sh_im if o[4] == "shard" else co_im
             if im: surface.blit(im, (ox - 11, oy - 11))
             else: pygame.draw.polygon(surface, GOLD if o[4] == "shard" else CYAN, [(ox, oy - 6), (ox + 5, oy), (ox, oy + 6), (ox - 5, oy)])
         if self.quality != "BATTERY":
@@ -214,40 +201,31 @@ class FXManager:
             im = self._get_sfx_surf(kind, sz, ang)
             if im: surface.blit(im, im.get_rect(center=(int(x - cam_x), int(y - cam_y))).topleft)
         for sx_w, sy_w, sr, mr, scol in self.shockwaves:
-            cx, cy, ri = int(sx_w - cam_x), int(sy_w - cam_y), int(sr)
-            rect = (cx - ri, cy - ri, ri * 2, ri * 2)
-            for k in range(4):
-                a0 = self._pulse_t * 0.4 + k * (math.pi * 0.5)
-                pygame.draw.arc(surface, scol, rect, a0, a0 + 1.05, 3)
+            cx, cy, ri = int(sx_w - cam_x), int(sy_w - cam_y), int(sr); rect = (cx - ri, cy - ri, ri * 2, ri * 2)
+            for k in range(4): a0 = self._pulse_t * 0.4 + k * (math.pi * 0.5); pygame.draw.arc(surface, scol, rect, a0, a0 + 1.05, 3)
         beam_im = self.vfx.get("beam")
         for x1, y1, x2, y2, col, w, _ in self.beams:
             sx1, sy1, sx2, sy2 = int(x1 - cam_x), int(y1 - cam_y), int(x2 - cam_x), int(y2 - cam_y)
             if beam_im:
-                dx, dy = sx2 - sx1, sy2 - sy1
-                lq = max(64, min(1240, ((int(math.hypot(dx, dy)) + 39) // 40) * 40))
-                bw = max(20, int(w * 2.8))
-                aq = int(round(math.degrees(math.atan2(-dy, dx)) / 3.0) * 3) % 360
-                bk = ("bm", lq, bw, aq)
-                bs = self._vfx_cache.get(bk)
+                dx, dy = sx2 - sx1, sy2 - sy1; lq = max(64, min(1240, ((int(math.hypot(dx, dy)) + 39) // 40) * 40))
+                bw, aq = max(20, int(w * 2.8)), int(round(math.degrees(math.atan2(-dy, dx)) / 3.0) * 3) % 360
+                bk = ("bm", lq, bw, aq); bs = self._vfx_cache.get(bk)
                 if bs is None:
                     if len(self._vfx_cache) > 96: self._vfx_cache.clear()
                     bs = self._vfx_cache[bk] = pygame.transform.rotate(pygame.transform.smoothscale(beam_im, (lq, bw)), aq)
-                surface.blit(bs, bs.get_rect(center=((sx1 + sx2) // 2, (sy1 + sy2) // 2)).topleft, special_flags=pygame.BLEND_RGB_ADD)
-            pygame.draw.line(surface, col, (sx1, sy1), (sx2, sy2), w)
-            pygame.draw.line(surface, WHITE, (sx1, sy1), (sx2, sy2), max(2, w // 3))
+                surface.blit(bs, bs.get_rect(center=((sx1 + sx2) // 2, (sy1 + sy2) // 2)).topleft, special_flags=_ADD_FLAG)
+            pygame.draw.line(surface, col, (sx1, sy1), (sx2, sy2), w); pygame.draw.line(surface, WHITE, (sx1, sy1), (sx2, sy2), max(2, w // 3))
         for pts, col, _ in self.lightnings: pygame.draw.lines(surface, col, False, [(int(px - cam_x), int(py - cam_y)) for px, py in pts], 3)
         for x, y, col, rad, life in self.muzzle_flashes:
             g = _get_glow(col, max(4, int(rad * (life / 3.5))))
-            surface.blit(g, (int(x - cam_x) - g.get_width() // 2, int(y - cam_y) - g.get_height() // 2), special_flags=pygame.BLEND_RGB_ADD)
+            surface.blit(g, (int(x - cam_x) - g.get_width() // 2, int(y - cam_y) - g.get_height() // 2), special_flags=_ADD_FLAG)
         for p in self.particles:
             ratio = p[4] / max(1, p[5]); px, py = int(p[0] - cam_x), int(p[1] - cam_y)
             if self.quality == "ULTRA":
                 g = _get_glow(p[6], max(4, int(p[7] * 2.2 * ratio)))
-                surface.blit(g, (px - g.get_width() // 2, py - g.get_height() // 2), special_flags=pygame.BLEND_RGB_ADD)
-            elif self.quality == "HIGH":
-                pygame.draw.circle(surface, p[6], (px, py), max(2, int(p[7] * 1.3 * ratio)))
-            else:
-                pygame.draw.line(surface, p[6], (px, py), (int(px - p[2] * 1.4), int(py - p[3] * 1.4)), 2)
+                surface.blit(g, (px - g.get_width() // 2, py - g.get_height() // 2), special_flags=_ADD_FLAG)
+            elif self.quality == "HIGH": pygame.draw.circle(surface, p[6], (px, py), max(2, int(p[7] * 1.3 * ratio)))
+            else: pygame.draw.line(surface, p[6], (px, py), (int(px - p[2] * 1.4), int(py - p[3] * 1.4)), 2)
         for hx, hy, col, sz, _ in self.hitmarkers:
             cx, cy = int(hx - cam_x), int(hy - cam_y)
             pygame.draw.line(surface, col, (cx - sz, cy - sz), (cx + sz, cy + sz), 2); pygame.draw.line(surface, col, (cx - sz, cy + sz), (cx + sz, cy - sz), 2)

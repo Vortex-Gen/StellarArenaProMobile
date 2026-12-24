@@ -1,25 +1,28 @@
 import pygame
 from assets_loader import draw_screen_bg, get_ui_icon
 from config import WIDTH, HEIGHT, PANEL_BG, CYAN, GREEN, YELLOW, ORANGE, RED, WHITE, GRAY, GOLD
-from storage import save_settings
+from storage import save_settings, load_db
 from monetization import get_ad_manager
 from network_guard import get_ad_guard
 from lifecycle import PRIVACY_POLICY_URL, handle_common_event, is_back_event, open_external_url, QUIT_TOKEN
-from ui_kit import fit_surf, draw_aaa_btn, draw_aaa_card, draw_tactile_slider, draw_ribbon_banner, draw_safe_header, ScrollView, UITapTracker, hit_tap
+from ui_kit import fit_surf, draw_aaa_btn, draw_aaa_card, draw_tactile_slider, draw_ribbon_banner, draw_safe_header, ScrollView, UITapTracker, hit_tap, edit_callsign_modal
 
-def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, sfx, touch_ctrl):
+def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, sfx, touch_ctrl, db=None):
     fonts, bgs, guard = assets["fonts"], (assets.get("bgs") or []), get_ad_guard()
     guard.refresh_async(force=True)
+    active_db = db if db is not None else load_db()
     sfx_ic, bgm_ic = get_ui_icon(assets, "ui_sfx_icon", 30), get_ui_icon(assets, "ui_bgm_icon", 30)
     edit_hud_rect, policy_rect = pygame.Rect(WIDTH - 320, 18, 276, 52), pygame.Rect(WIDTH // 2 - 180, HEIGHT - 56, 360, 44)
     sv = ScrollView(pygame.Rect(54, 102, WIDTH - 108, HEIGHT - 170))
     tracker, hud_edit_mode = UITapTracker(), False
     rows = [
+        ("callsign", "PILOT CALLSIGN / NAME"),
         ("bg_idx", "BACKGROUND SECTOR"), ("sfx_volume", "SFX VOLUME"), ("bgm_volume", "MUSIC (BGM) VOLUME"),
         ("muted", "MUTE ALL AUDIO"), ("auto_fire", "AUTO-FIRE WEAPONS"), ("aim_assist", "SMART AIM ASSIST"),
         ("joystick_type", "JOYSTICK MODE"), ("haptics", "VIBRATION HAPTICS"), ("arena_events", "SPACE HAZARDS"),
         ("show_fps", "SHOW FPS COUNTER"), ("gfx_quality", "GRAPHICS QUALITY"), ("screen_fit", "SCREEN DISPLAY"),
-        ("hud_scale", "TOUCH HUD SIZE"), ("hud_opacity", "TOUCH HUD OPACITY"), ("ad_consent", "AD PREFERENCES"),
+        ("hud_scale", "TOUCH HUD SIZE"), ("hud_opacity", "TOUCH HUD OPACITY"), ("replay_tut", "REPLAY GAME GUIDE"),
+        ("ad_consent", "AD PREFERENCES"),
     ]
     sv.set_content_height(len(rows) * 66 + 10)
     slider_keys = {"sfx_volume": (0.0, 1.0, CYAN), "bgm_volume": (0.0, 1.0, GOLD), "hud_scale": (0.8, 1.35, GREEN), "hud_opacity": (0.45, 0.95, YELLOW)}
@@ -47,26 +50,29 @@ def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, s
         row_rects = []; canvas.set_clip(sv.rect)
         for i, (key, label) in enumerate(rows):
             rect = pygame.Rect(64, int(106 + i * 66 - sv.scroll_y), WIDTH - 148, 56); row_rects.append((rect, key))
-            draw_aaa_card(canvas, rect, CYAN if key == "bg_idx" else GRAY, key in slider_keys, 10, 200)
+            draw_aaa_card(canvas, rect, GOLD if key == "callsign" else (CYAN if key == "bg_idx" else GRAY), key in slider_keys or key == "callsign", 10, 200)
             ric = sfx_ic if key == "sfx_volume" else (bgm_ic if key == "bgm_volume" else None)
             if ric: canvas.blit(ric, (rect.x + 16, rect.centery - 15))
             canvas.blit(fit_surf(label, fonts["ui_bold"], WHITE, rect.width - 420), (rect.x + (56 if ric else 22), rect.centery - 12))
             val = settings.get(key)
             if key in slider_keys:
-                smin, smax, scol = slider_keys[key]
-                ratio = (float(val) - smin) / max(0.01, smax - smin)
+                smin, smax, scol = slider_keys[key]; ratio = (float(val) - smin) / max(0.01, smax - smin)
                 draw_tactile_slider(canvas, rect.right - 320, rect.centery - 8, 210, ratio, scol)
                 vs = fit_surf(f"{int(round(float(val) * 100))}%", fonts["hud"], scol, 90)
                 canvas.blit(vs, (rect.right - vs.get_width() - 22, rect.centery - vs.get_height() // 2))
             else:
-                if key == "bg_idx":
+                if key == "callsign": v_txt, v_col = f"{str(active_db.get('callsign') or 'ACE PILOT').upper()}  [EDIT]", GOLD
+                elif key == "replay_tut":
+                    done_t = settings.get("menu_tut_done", False) and settings.get("tutorial_done", False)
+                    v_txt, v_col = ("TAP TO RE-ENABLE" if done_t else "ACTIVE FOR NEXT RUN"), CYAN if not done_t else GREEN
+                elif key == "bg_idx":
                     bi = int(settings.get("bg_idx", 0)) % len(bgs) if bgs else 0
-                    v_txt = f"{bgs[bi][0]} ({bi + 1}/{len(bgs)})" if bgs else "DEFAULT"
-                elif isinstance(val, bool): v_txt = "ENABLED" if val else "OFF"
-                elif key == "ad_consent": v_txt = "NON-PERSONALIZED" if val == "non_personalized" else "PERSONALIZED"
-                elif key == "screen_fit": v_txt = "FULLSCREEN" if val != "SAFE_FIT" else "SAFE FIT (16:9)"
-                else: v_txt = str(val).upper()
-                vs = fit_surf(f"<  {v_txt}  >", fonts["hud"], CYAN if val is not False else GRAY, 320)
+                    v_txt, v_col = (f"{bgs[bi][0]} ({bi + 1}/{len(bgs)})" if bgs else "DEFAULT"), CYAN
+                elif isinstance(val, bool): v_txt, v_col = ("ENABLED" if val else "OFF"), (CYAN if val else GRAY)
+                elif key == "ad_consent": v_txt, v_col = ("NON-PERSONALIZED" if val == "non_personalized" else "PERSONALIZED"), CYAN
+                elif key == "screen_fit": v_txt, v_col = ("FULLSCREEN" if val != "SAFE_FIT" else "SAFE FIT (16:9)"), CYAN
+                else: v_txt, v_col = str(val).upper(), CYAN
+                vs = fit_surf(f"<  {v_txt}  >" if key not in ("callsign", "replay_tut") else v_txt, fonts["hud"], v_col, 340)
                 canvas.blit(vs, (rect.right - vs.get_width() - 22, rect.centery - vs.get_height() // 2))
         canvas.set_clip(None); sv.draw_scrollbar(canvas, CYAN)
         canvas.blit(fonts["tiny"].render(f"DEV ID: {guard.get_device_id()}", True, GRAY), (54, HEIGHT - 38))
@@ -84,10 +90,15 @@ def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, s
             for rect, key in row_rects:
                 if hit_tap(rect, tap, slop=4, clip_rect=sv.rect):
                     ux = tap[1][0]
+                    if key == "callsign":
+                        sfx.play("click")
+                        if edit_callsign_modal(screen, canvas, viewport, clock, fonts, sfx, active_db, first_run=False) == QUIT_TOKEN: return QUIT_TOKEN
+                        break
+                    if key == "replay_tut":
+                        settings["menu_tut_done"] = False; settings["tutorial_done"] = False; save_settings(settings); sfx.play("win"); break
                     if key in slider_keys:
                         smin, smax, _ = slider_keys[key]; sx0 = rect.right - 320
-                        if sx0 - 14 <= ux <= sx0 + 224:
-                            nv = round(smin + max(0.0, min(1.0, (ux - sx0) / 210.0)) * (smax - smin), 2)
+                        if sx0 - 14 <= ux <= sx0 + 224: nv = round(smin + max(0.0, min(1.0, (ux - sx0) / 210.0)) * (smax - smin), 2)
                         else:
                             opts = [0.0, 0.25, 0.5, 0.75, 1.0] if smax == 1.0 else ([0.8, 1.0, 1.2, 1.35] if key == "hud_scale" else [0.45, 0.65, 0.80, 0.95])
                             cur = float(settings.get(key, opts[1])); nv = opts[(min(range(len(opts)), key=lambda i: abs(opts[i] - cur)) + 1) % len(opts)]

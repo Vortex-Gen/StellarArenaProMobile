@@ -1,8 +1,9 @@
 import math, pygame
-from config import WIDTH, HEIGHT, PANEL_BG, CYAN, GOLD, GREEN, WHITE, GRAY, DARK_GRAY, RED
-from lifecycle import handle_common_event, is_back_event
+from config import WIDTH, HEIGHT, PANEL_BG, CYAN, GOLD, GREEN, WHITE, GRAY, DARK_GRAY, RED, ORANGE
+from lifecycle import handle_common_event, is_back_event, QUIT_TOKEN
+from storage import save_db
 
-_FIT_CACHE, _GLASS_CACHE, _SHEEN_CACHE, _BTN_CACHE, _TXT_SHAD = {}, {}, {}, {}, {}
+_FIT_CACHE, _GLASS_CACHE, _SHEEN_CACHE, _BTN_CACHE = {}, {}, {}, {}
 
 def fit_surf(text, font, color, max_w, alt_font=None):
     key = (id(font), str(text), tuple(color[:3]), int(max_w), id(alt_font) if alt_font else 0)
@@ -17,13 +18,6 @@ def fit_surf(text, font, color, max_w, alt_font=None):
             surf = pygame.transform.smoothscale(surf, (max(1, int(max_w)), max(12, int(round(surf.get_height() * sc)))))
     _FIT_CACHE[key] = surf
     return surf
-
-def _blit_shadowed_txt(surf, text, font, color, cx, cy, max_w):
-    ts = fit_surf(text, font, color, max_w)
-    sh = fit_surf(text, font, (6, 10, 20), max_w)
-    tx, ty = cx - ts.get_width() // 2, cy - ts.get_height() // 2
-    surf.blit(sh, (tx + 1, ty + 2)); surf.blit(ts, (tx, ty))
-    return ts
 
 def wrap_text(text, font, max_w, max_lines=3):
     words, lines, cur = str(text).split(), [], ""
@@ -47,8 +41,7 @@ def draw_glass_panel(surf, rect, border_col=CYAN, alpha=145, cut=12):
     if panel is None:
         if len(_GLASS_CACHE) > 72: _GLASS_CACHE.clear()
         panel = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
-        lr = pygame.Rect(0, 0, rect.width, rect.height)
-        pts = _chamfer_pts(lr, cut)
+        lr = pygame.Rect(0, 0, rect.width, rect.height); pts = _chamfer_pts(lr, cut)
         pygame.draw.polygon(panel, (8, 14, 28, alpha), pts)
         pygame.draw.polygon(panel, (20, 34, 62, min(140, alpha)), [(cut, 2), (rect.width - cut, 2), (rect.width - 4, 16), (4, 16)])
         pygame.draw.polygon(panel, (*border_col[:3], 150), pts, 1)
@@ -60,8 +53,7 @@ def draw_glass_panel(surf, rect, border_col=CYAN, alpha=145, cut=12):
 
 def draw_aaa_card(surf, rect, accent_col=CYAN, active=False, cut=14, alpha=210):
     draw_glass_panel(surf, rect, accent_col, alpha, cut)
-    if active:
-        pygame.draw.polygon(surf, accent_col, _chamfer_pts(rect, cut), 2)
+    if active: pygame.draw.polygon(surf, accent_col, _chamfer_pts(rect, cut), 2)
 
 def _get_sheen(w, h, col):
     k = (w, h, tuple(col[:3]))
@@ -95,16 +87,13 @@ def draw_aaa_btn(surf, rect, text, font, border_col, bg_col=(16, 26, 50), text_c
     if gp is None:
         if len(_BTN_CACHE) > 140: _BTN_CACHE.clear()
         gp = pygame.Surface((rw, rh + 5), pygame.SRCALPHA)
-        lr = pygame.Rect(0, 0, rw, rh)
-        lp = _chamfer_pts(lr, 10)
-        if not pressed:
-            pygame.draw.polygon(gp, (2, 5, 12, min(175, bg_alpha)), _chamfer_pts(lr.move(0, 4), 10))
+        lr = pygame.Rect(0, 0, rw, rh); lp = _chamfer_pts(lr, 10)
+        if not pressed: pygame.draw.polygon(gp, (2, 5, 12, min(175, bg_alpha)), _chamfer_pts(lr.move(0, 4), 10))
         pygame.draw.polygon(gp, (*base[:3], int(bg_alpha)), lp)
         c = max(2, min(10, rw // 4, rh // 3))
         top_p = [(c, 2), (rw - c, 2), (rw - 3, min(rh // 2, 2 + c)), (rw - 3, rh // 2), (3, rh // 2), (3, min(rh // 2, 2 + c))]
         pygame.draw.polygon(gp, (min(255, base[0] + 24), min(255, base[1] + 28), min(255, base[2] + 38), min(240, int(bg_alpha))), top_p)
-        bot_p = [(3, rh - 5), (rw - 3, rh - 5), (rw - c, rh - 1), (c, rh - 1)]
-        pygame.draw.polygon(gp, (max(0, border_col[0] // 3), max(0, border_col[1] // 3), max(0, border_col[2] // 3), min(230, int(bg_alpha))), bot_p)
+        pygame.draw.polygon(gp, (max(0, border_col[0] // 3), max(0, border_col[1] // 3), max(0, border_col[2] // 3), min(230, int(bg_alpha))), [(3, rh - 5), (rw - 3, rh - 5), (rw - c, rh - 1), (c, rh - 1)])
         pygame.draw.polygon(gp, (255, 255, 255, 240) if pressed else (*border_col[:3], 230), lp, 3 if pressed else 2)
         if accent_bar: pygame.draw.rect(gp, (*border_col[:3], 245), (6, 9, 4, max(8, rh - 18)), border_radius=2)
         pygame.draw.line(gp, (255, 255, 255, 175), (c + 3, 2), (min(rw - c - 3, c + 28), 2), 2)
@@ -122,8 +111,7 @@ def draw_aaa_btn(surf, rect, text, font, border_col, bg_col=(16, 26, 50), text_c
         ts = fit_surf(text, font, WHITE if pressed else text_col, max(20, rw - 22 - ic_w))
         sh = fit_surf(text, font, (6, 10, 20), max(20, rw - 22 - ic_w))
         if has_ic:
-            tot = ic_w + ts.get_width()
-            sx = r.centerx - tot // 2
+            tot = ic_w + ts.get_width(); sx = r.centerx - tot // 2
             if icon_surf: surf.blit(icon_surf, (sx, r.centery - icon_surf.get_height() // 2))
             else: _draw_btn_icon(surf, icon, sx + 10, r.centery, border_col)
             tx, ty = sx + ic_w, r.centery - ts.get_height() // 2
@@ -168,8 +156,7 @@ def draw_tactile_slider(surf, x, y, w, ratio, col):
     pygame.draw.rect(surf, (38, 56, 92), (x, y, w, 16), 1, border_radius=8)
     if r > 0.02: pygame.draw.rect(surf, col, (x + 2, y + 2, max(10, int((w - 4) * r)), 12), border_radius=6)
     kx, ky = int(x + 8 + r * max(1, w - 16)), y + 8
-    pygame.draw.circle(surf, (8, 12, 24), (kx, ky + 2), 13)
-    pygame.draw.circle(surf, col, (kx, ky), 13); pygame.draw.circle(surf, WHITE, (kx, ky), 13, 2)
+    pygame.draw.circle(surf, (8, 12, 24), (kx, ky + 2), 13); pygame.draw.circle(surf, col, (kx, ky), 13); pygame.draw.circle(surf, WHITE, (kx, ky), 13, 2)
     pygame.draw.line(surf, (12, 20, 40), (kx - 3, ky - 5), (kx - 3, ky + 5), 2); pygame.draw.line(surf, (12, 20, 40), (kx + 3, ky - 5), (kx + 3, ky + 5), 2)
 
 def draw_stat_bar(surf, x, y, w, h, ratio, col, label, val_txt, font):
@@ -253,3 +240,41 @@ def hit_tap(rect, tap_pair, slop=16, clip_rect=None):
     if clip_rect is not None and not (clip_rect.collidepoint(dx, dy) or clip_rect.collidepoint(ux, uy)): return False
     r = rect.inflate(slop * 2, slop * 2)
     return r.collidepoint(dx, dy) or r.collidepoint(ux, uy)
+
+def edit_callsign_modal(screen, canvas, viewport, clock, fonts, sfx, db, first_run=False, bg_draw_fn=None):
+    nm, tracker = str(db.get("callsign") or "")[:10], UITapTracker()
+    snap = canvas.copy(); dim = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA); dim.fill((4, 6, 14, 212)); snap.blit(dim, (0, 0))
+    box = pygame.Rect(WIDTH // 2 - 430, HEIGHT // 2 - 255, 860, 510)
+    kbtns = [(pygame.Rect(box.centerx - (len(r) * 74) // 2 + ci * 74, box.y + 162 + ri * 60, 66, 50), ch) for ri, r in enumerate(("1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM")) for ci, ch in enumerate(r)]
+    del_r, ok_r, cls_r = pygame.Rect(box.x + 56, box.bottom - 74, 160, 52), pygame.Rect(box.x + 300, box.bottom - 74, 250, 52), pygame.Rect(box.right - 216, box.bottom - 74, 160, 52)
+    while True:
+        if bg_draw_fn: bg_draw_fn(); canvas.blit(dim, (0, 0))
+        else: canvas.blit(snap, (0, 0))
+        ppos = tracker.pressed_pos(); draw_aaa_card(canvas, box, GOLD if first_run else CYAN, True, 16, 240)
+        hdr = "WELCOME COMMANDER! ENTER YOUR CALLSIGN" if first_run else "CHANGE PILOT CALLSIGN"
+        t1 = fit_surf(hdr, fonts["h2"], GOLD, box.width - 40); canvas.blit(t1, (box.centerx - t1.get_width() // 2, box.y + 18))
+        ib = pygame.Rect(box.x + 140, box.y + 68, box.width - 280, 56); draw_glass_panel(canvas, ib, CYAN, 225, 10)
+        cs = fit_surf(nm or "TAP LETTERS BELOW...", fonts["h2"], WHITE if nm else GRAY, ib.width - 24); canvas.blit(cs, (ib.centerx - cs.get_width() // 2, ib.centery - cs.get_height() // 2))
+        canvas.blit(fit_surf("Shown in Lobby, Rank Card & 4P Squad Room (Changeable in Settings)", fonts["tiny"], CYAN, box.width - 80), (box.x + 150, box.y + 132))
+        for kr, ch in kbtns: draw_aaa_btn(canvas, kr, ch, fonts["ui_bold"], CYAN, pressed=bool(ppos and kr.collidepoint(*ppos)))
+        draw_aaa_btn(canvas, del_r, "DEL", fonts["small"], ORANGE)
+        draw_aaa_btn(canvas, ok_r, "CONFIRM NAME >" if first_run else "SAVE NAME", fonts["ui_bold"], GREEN, (16, 56, 42))
+        draw_aaa_btn(canvas, cls_r, "AUTO NAME" if first_run else "CANCEL", fonts["small"], GRAY if first_run else RED)
+        viewport.present(screen, canvas)
+        q, b, tap = tracker.process(viewport, sfx)
+        if q: return QUIT_TOKEN
+        if b:
+            if first_run: db["callsign_set"] = True; save_db(db); return db.get("callsign") or "ACE PILOT"
+            return None
+        if tap:
+            if hit_tap(cls_r, tap):
+                sfx.play("click")
+                if first_run: db["callsign_set"] = True; save_db(db); return db.get("callsign") or "ACE PILOT"
+                return None
+            if hit_tap(del_r, tap): nm = nm[:-1]; sfx.play("click")
+            elif hit_tap(ok_r, tap) and nm.strip():
+                db["callsign"] = nm.strip()[:10]; db["callsign_set"] = True; save_db(db); sfx.play("win"); return db["callsign"]
+            else:
+                for kr, ch in kbtns:
+                    if hit_tap(kr, tap, slop=4) and len(nm) < 10: nm += ch; sfx.play("click"); break
+        clock.tick(60)

@@ -1,5 +1,4 @@
-import json
-import os
+import json, os
 from copy import deepcopy
 from paths import get_user_data_dir
 from config import DEFAULT_SETTINGS, DEFAULT_CONTROLS
@@ -7,30 +6,27 @@ from config import DEFAULT_SETTINGS, DEFAULT_CONTROLS
 DB_PATH = os.path.join(get_user_data_dir(), "stellar_database.json")
 SETTINGS_PATH = os.path.join(get_user_data_dir(), "stellar_settings.json")
 
-
 def _atomic_write(path, data):
     tmp = path + ".tmp"
     try:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=4); f.flush(); os.fsync(f.fileno())
-        os.replace(tmp, path)
-        return True
+        os.replace(tmp, path); return True
     except Exception:
         try:
             if os.path.exists(tmp): os.remove(tmp)
         except OSError: pass
         return False
 
-
 def _backup_corrupt(path):
     try:
         if os.path.exists(path): os.replace(path, path + ".corrupt")
     except OSError: pass
 
-
 def load_db():
     default_data = {
+        "callsign": "", "callsign_set": False,
         "matches": 0, "p1_wins": 0, "p2_wins": 0, "ai_wins": 0, "p1_streak": 0,
         "best_streak": 0, "best_wave": 0, "best_combo": 0, "asteroids_destroyed": 0,
         "total_damage": 0, "shards": 300, "gems": 30, "xp": 0, "level": 1,
@@ -52,8 +48,11 @@ def load_db():
         save_db(default_data); return default_data
     try:
         with open(DB_PATH, "r", encoding="utf-8") as f: data = json.load(f)
+        had_cs_flag = "callsign_set" in data
         for k, v in default_data.items():
             if k not in data: data[k] = deepcopy(v)
+        if not had_cs_flag and str(data.get("callsign", "")).strip():
+            data["callsign_set"] = True
         for lst, req in (("unlocked_skins", "default"), ("unlocked_trails", "default"),
                          ("unlocked_pilots", "pilot_nova"), ("unlocked_pets", "wingman"),
                          ("unlocked_kill_fx", "default")):
@@ -66,13 +65,12 @@ def load_db():
     except Exception:
         _backup_corrupt(DB_PATH); return default_data
 
-
 def save_db(data):
     _atomic_write(DB_PATH, data)
 
-
 def load_settings():
     data = deepcopy(DEFAULT_SETTINGS)
+    data["menu_tut_done"] = False
     if not os.path.exists(SETTINGS_PATH):
         save_settings(data); return data
     try:
@@ -92,10 +90,8 @@ def load_settings():
     except Exception:
         _backup_corrupt(SETTINGS_PATH); return data
 
-
 def save_settings(settings):
     _atomic_write(SETTINGS_PATH, settings)
-
 
 def unlock_achievement(db, ach_id, on_unlock=None):
     unlocked = db.setdefault("achievements", [])
