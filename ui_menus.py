@@ -144,7 +144,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         draw_aaa_btn(canvas, bg_r, f"BG:{bg_name[:7]}", fonts["small"], CYAN, pressed=bool(ppos and bg_r.collidepoint(*ppos)))
         draw_aaa_btn(canvas, play_r, "DEPLOY  >", fonts["h1"], GOLD, (20, 128, 74), WHITE, pressed=bool(ppos and play_r.collidepoint(*ppos)), icon="play", shimmer_t=pulse, bg_alpha=248)
         if not is_android(): draw_aaa_btn(canvas, quit_r, "QUIT", fonts["tiny"], RED)
-        if not (0 <= tut_step < len(tut_targets)):
+        if tut_step < 0:
             draw_aaa_btn(canvas, world_btn_r, f"WORLD ({w_snap['count']})", fonts['small'], GREEN, (16, 48, 44))
 
         
