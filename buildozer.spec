@@ -7,7 +7,7 @@ source.include_exts = py,png,jpg,kv,atlas,ttf,gif,json,webp,ogg,wav
 source.exclude_dirs = tests,bin,.git,.github,__pycache__,cloudflare_worker,tools
 source.exclude_patterns = assets/raw_sheets/*,assets/_backup_raw/*,.backup_part1/*
 version = 1.0.0
-requirements = python3==3.11.9,hostpython3==3.11.9,pygame==2.6.1,pillow,pyjnius,android
+requirements = python3==3.11.9,hostpython3==3.11.9,pygame==2.6.1,pillow,pyjnius,android,certifi
 icon.filename = %(source.dir)s/assets/icon.png
 presplash.filename = %(source.dir)s/assets/splash.png
 android.presplash_color = #060A16

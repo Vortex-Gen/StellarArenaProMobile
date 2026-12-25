@@ -182,7 +182,7 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
         viewport.present(screen, canvas)
         quit_req, back_req, tap = tracker.process(viewport, sfx, [active_sv])
         if tracker.down_pos is None: swipe_lock = False
-        elif active_tab == "SKINS & FX" and not swipe_lock and pb.collidepoint(*tracker.down_pos) and abs(tracker.swipe_dx) > 40.0:
+        elif active_tab == "SKINS & FX" and not swipe_lock and pb.collidepoint(*tracker.down_pos) and tracker.cur_pos and abs(tracker.cur_pos[0] - tracker.down_pos[0]) > 48.0:
             prev_idx = (prev_idx + (-1 if tracker.swipe_dx > 0 else 1)) % len(ship_keys); fx_slide = -90.0 if tracker.swipe_dx > 0 else 90.0; swipe_lock = True; sfx.play("click")
         if quit_req: return QUIT_TOKEN
         if back_req and spin_vel == 0.0: sfx.play("click"); return None

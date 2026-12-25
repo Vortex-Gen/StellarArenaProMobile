@@ -3,6 +3,7 @@ import json
 import os
 import threading
 import urllib.request
+from urllib.parse import urlparse
 import pygame
 from assets_loader import draw_screen_bg
 from config import WIDTH, HEIGHT, PANEL_BG, CYAN, GOLD, GREEN, RED, WHITE, GRAY, APP_VERSION, VERSION_CODE
@@ -35,7 +36,8 @@ def check_for_update_async(force=False):
                 data = json.loads(resp.read(4096).decode("utf-8", errors="ignore"))
                 if isinstance(data, dict) and int(data.get("latest_code", 0)) > int(VERSION_CODE):
                     dl = str(data.get("download_url", ""))
-                    if dl.startswith("https://github.com/Vortex-Gen/"): _STATE["info"] = data
+                    pu = urlparse(dl)
+                    if pu.scheme == "https" and pu.hostname == "github.com" and pu.path.startswith("/Vortex-Gen/StellarArenaProMobile/"): _STATE["info"] = data
         except Exception:
             pass
 

@@ -92,6 +92,20 @@ def _http_post_json(path, payload, timeout=5.5):
         return json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
 
 
+def _get_online_sec():
+    try:
+        from paths import get_user_data_dir
+        kp = os.path.join(get_user_data_dir(), "online_sec.key")
+        if os.path.isfile(kp):
+            v = open(kp, "r", encoding="utf-8").read().strip()
+            if len(v) >= 16: return v
+        v = os.urandom(16).hex()
+        open(kp, "w", encoding="utf-8").write(v)
+        return v
+    except Exception:
+        return os.urandom(16).hex()
+
+
 class _MiniWS:
     def __init__(self, path):
         u = urlparse(ONLINE_WORKER_URL)
@@ -282,7 +296,7 @@ class WorldLobby:
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._started = False
-        self._profile = {"dev": "", "name": "PILOT", "ship": "ship_first.png", "rank": "BRONZE", "rp": 0, "status": "IDLE"}
+        self._profile = {"dev": "", "name": "PILOT", "ship": "ship_first.png", "rank": "BRONZE", "rp": 0, "status": "IDLE", "sec": _get_online_sec()}
         self._fast_poll = False
         self.players = []
         self.count = 0
@@ -321,6 +335,7 @@ class WorldLobby:
                 "rank": str(rank or "BRONZE")[:14],
                 "rp": int(rp or 0),
                 "status": str(status or "IDLE")[:12],
+                "sec": self._profile["sec"],
             }
             if nxt["status"] != self._profile["status"] or nxt["dev"] != self._profile["dev"]:
                 changed = True

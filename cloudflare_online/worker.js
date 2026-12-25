@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 
+const _sha = async (s) => { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(s))); return Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, "0")).join(""); };
 const J = (obj, st = 200) => new Response(JSON.stringify(obj), { status: st, headers: { "Content-Type": "application/json" } });
 
 export class LobbyDO extends DurableObject {
@@ -13,6 +14,7 @@ export class LobbyDO extends DurableObject {
     this.rl = new Map();
     this.doneResp = new Map();
     this.tokens = new Map();
+    this.secrets = new Map();
   }
   _prune(now) {
     for (const [k, v] of this.players) if (now - v.ts > 16000) this.players.delete(k);
@@ -30,6 +32,9 @@ export class LobbyDO extends DurableObject {
     if (req.method === "POST") { try { body = await req.json(); } catch { body = {}; } }
 
         const rk = (body.from_dev || body.dev || "");
+    if (u.pathname.endsWith("/invite") || u.pathname.endsWith("/respond") || u.pathname.endsWith("/matchmake") || u.pathname.endsWith("/room_open")) {
+      if (!rk || !this.tokens.has(rk) || !body.tok || body.tok !== this.tokens.get(rk)) return J({ ok: false, err: "UNAUTHORIZED" }, 403);
+    }
     if (rk && (u.pathname.endsWith("/invite") || u.pathname.endsWith("/matchmake") || u.pathname.endsWith("/room_open"))) {
       const r = this.rl.get(rk) || { n: 0, t: now };
       if (now - r.t > 15000) { r.n = 0; r.t = now; }
@@ -41,6 +46,10 @@ export class LobbyDO extends DurableObject {
       if (!dev) return J({ ok: false, err: "no_dev" }, 400);
       if (!/^[A-Za-z0-9_-]{4,32}$/.test(dev)) return J({ ok: false, err: "bad_dev" }, 400);
       const rpVal = Math.max(0, Math.min(99999, Number(body.rp || 0) || 0));
+      const secH = body.sec ? await _sha(body.sec) : "";
+      if (!secH) return J({ ok: false, err: "NO_SECRET" }, 403);
+      if (this.secrets.has(dev) && this.secrets.get(dev) !== secH) return J({ ok: false, err: "UNAUTHORIZED" }, 403);
+      this.secrets.set(dev, secH);
       const tok = this.tokens.get(dev) || crypto.randomUUID().slice(0, 12);
       this.tokens.set(dev, tok);
       this.players.set(dev, {
@@ -56,7 +65,6 @@ export class LobbyDO extends DurableObject {
     }
     if (u.pathname.endsWith("/invite")) {
       const from = String(body.from_dev || ""), to = String(body.to_dev || "");
-      if (this.tokens.has(from) && body.tok && body.tok !== this.tokens.get(from)) return J({ ok: false, err: "UNAUTHORIZED" }, 403);
       if (!from || !to || from === to) return J({ ok: false, err: "bad_target" });
       if (!this.players.has(to)) return J({ ok: false, err: "PLAYER OFFLINE" });
       if (this.invites.has(to)) return J({ ok: false, err: "PLAYER BUSY" });
@@ -125,7 +133,7 @@ export class RoomDO extends DurableObject {
     const used = new Set();
     for (const ws of this.ctx.getWebSockets()) { const t = this.ctx.getTags(ws)[0]; if (t) used.add(Number(t)); }
     let slot = Number(u.searchParams.get("slot") || "0");
-    if (slot <= 0 || used.has(slot)) { slot = [1, 2, 3, 4].find(s => !used.has(s)) || 0; }
+    if (slot === 1) { if (used.has(1)) slot = 0; } else { slot = [2, 3, 4].find(s => !used.has(s)) || 0; }
     if (!slot) return new Response("Room Full", { status: 409 });
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);

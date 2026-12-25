@@ -123,7 +123,7 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
 
         quit_req, back_req, tap = tracker.process(viewport, sfx, [hangar_sv] if drawer_open else [])
         if tracker.down_pos is None: swipe_locked = False
-        elif not drawer_open and not swipe_locked and stage_box.collidepoint(*tracker.down_pos) and abs(tracker.swipe_dx) > 42.0:
+        elif not drawer_open and not swipe_locked and stage_box.collidepoint(*tracker.down_pos) and tracker.cur_pos and abs(tracker.cur_pos[0] - tracker.down_pos[0]) > 48.0:
             _swap_ship(-1 if tracker.swipe_dx > 0 else 1); swipe_locked = True
         if quit_req: return QUIT_TOKEN
         if back_req:
