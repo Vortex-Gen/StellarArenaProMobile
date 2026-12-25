@@ -33,7 +33,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
     pulse, spin_ang, spin_vel, tracker, exit_warn_t = 0.0, 0.0, 0.0, UITapTracker(), 0
     cmd_open, mode_open, l_anim, r_anim = False, False, 0.0, 0.0
     tut_step = 0 if not settings.get("menu_tut_done", False) else -1
-    ex_parts = []; pygame.event.clear()
+    ex_parts = []; pygame.event.clear(); last_prof_k = None
     ship_keys = [k for k in SHIP_CONFIG if k in ships] or list(ships.keys())
     unlocked_keys = [k for k in ship_keys if is_ship_unlocked(db, k)] or [ship_keys[0]]
     demo_key = db.get("last_ship", unlocked_keys[0]) if db.get("last_ship") in unlocked_keys else unlocked_keys[0]
@@ -72,11 +72,13 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         r_anim += ((1.0 if mode_open else 0.0) - r_anim) * 0.45
         if abs((1.0 if mode_open else 0.0) - r_anim) < 0.01: r_anim = 1.0 if mode_open else 0.0
         if int(pulse * 10) % 30 == 0: ad_mgr.poll_preload()
-        lobby = sync_lobby_profile(db, demo_key, 'IDLE', dev_id)
-        lobby.set_fast_poll(world_open or bool(lobby.get_snapshot().get('mm_waiting')))
+        pk = (demo_key, int(db.get('rank_rp', 0) or 0), str(db.get('callsign', '')))
+        if pk != last_prof_k: lobby = sync_lobby_profile(db, demo_key, 'IDLE', dev_id); last_prof_k = pk
+        else: lobby = sync_lobby_profile.__globals__['get_world_lobby']()
+        w_snap = lobby.get_snapshot()
+        lobby.set_fast_poll(world_open or bool(w_snap.get('mm_waiting')))
         ready_m = lobby.pop_match_ready()
         if ready_m: return ('ONLINE_INVITE', ready_m, arenas[arena_idx], bg_idx)
-        w_snap = lobby.get_snapshot()
         unlocked_keys = [k for k in ship_keys if is_ship_unlocked(db, k)] or [ship_keys[0]]
         if demo_key not in unlocked_keys: demo_key = unlocked_keys[0]
         draw_screen_bg(canvas, assets, bg_idx, dim_alpha=68, use_lobby=True); draw_volumetric_rays(canvas, pulse)
@@ -156,7 +158,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         draw_aaa_btn(canvas, cmd_tab_r.move(int(l_anim * 316), 0), "<" if cmd_open else ">", fonts["h2"], CYAN, (18, 34, 64))
         cmd_arm_r = cmd_store_r = None
         if l_anim > 0.04:
-            dx_l = int((1.0 - l_anim) * -320); cbox = pygame.Rect(16 + dx_l, 110, 312, 464); draw_aaa_card(canvas, cbox, CYAN, True, 16, 242)
+            dx_l = int((1.0 - l_anim) * -320); cbox = pygame.Rect(16 + dx_l, 110, 312, 464); canvas.blit(dim_veil, (0, 0)); draw_aaa_card(canvas, cbox, CYAN, True, 16, 252)
             canvas.blit(fonts["h2"].render("COMMANDER LOADOUT", True, GOLD), (cbox.x + 18, cbox.y + 16))
             pil_nm, pet_nm = PILOTS_CONFIG.get(eq_p, {}).get("name", ""), PETS_CONFIG.get(eq_pet, {}).get("name", "")
             canvas.blit(fit_surf(f"PILOT: {pil_nm}", fonts["small"], CYAN, 276), (cbox.x + 18, cbox.y + 58))
@@ -175,7 +177,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
 
         m_rects, close_m = [], None
         if r_anim > 0.04:
-            dx_m = int((1.0 - r_anim) * 490); md_box = pygame.Rect(776 + dx_m, 110, 474, 448); draw_aaa_card(canvas, md_box, GOLD, True, 16, 244)
+            dx_m = int((1.0 - r_anim) * 490); md_box = pygame.Rect(776 + dx_m, 110, 474, 448); canvas.blit(dim_veil, (0, 0)); draw_aaa_card(canvas, md_box, GOLD, True, 16, 252)
             canvas.blit(fonts["h2"].render("SELECT BATTLE MODE", True, GOLD), (md_box.x + 22, md_box.y + 14))
             close_m = pygame.Rect(md_box.right - 92, md_box.y + 12, 74, 38); draw_aaa_btn(canvas, close_m, "CLOSE", fonts["tiny"], RED)
             mode_sv.rect.x = md_box.x + 12; canvas.set_clip(mode_sv.rect)
@@ -192,7 +194,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
                        (play_r, "CLICK THIS BUTTON TO START!", "Tap DEPLOY to enter Hangar & launch into your first galactic battle!")]
         if 0 <= tut_step < len(tut_targets): draw_spotlight_overlay(canvas, fonts, *tut_targets[tut_step], pulse, hand_ic, tut_skip_r, f"GUIDE {tut_step + 1}/4")
         if world_open:
-            draw_world_drawer(canvas, fonts, w_snap, world_sv, w_panel, w_close, w_mode_r, ONLINE_MODES[w_mode_idx], w_inv_rects, w_host_r, w_join_rects)
+            canvas.blit(dim_veil, (0, 0)); draw_world_drawer(canvas, fonts, w_snap, world_sv, w_panel, w_close, w_mode_r, ONLINE_MODES[w_mode_idx], w_inv_rects, w_host_r, w_join_rects)
         if w_snap['incoming']:
             draw_invite_popup(canvas, fonts, w_snap['incoming'], acc_r, dec_r)
         if exit_warn_t > 0:

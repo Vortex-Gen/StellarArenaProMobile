@@ -72,14 +72,23 @@ def get_ui_icon(assets, key, size):
         _UI_ICON_CACHE[ck] = hit
     return hit
 
+_HERO_BASE_CACHE = {}
 def get_hero_rot(hi_img, angle_deg, scale=1.0):
-    aq = int(round(float(angle_deg) / 3.0) * 3) % 360
+    aq = int(round(float(angle_deg) / 4.0) * 4) % 360
     sq = round(float(scale), 2)
+    bk = (id(hi_img), sq)
+    base = _HERO_BASE_CACHE.get(bk)
+    if base is None:
+        if len(_HERO_BASE_CACHE) > 48: _HERO_BASE_CACHE.clear()
+        w, h = hi_img.get_size()
+        base = hi_img if sq == 1.0 else pygame.transform.smoothscale(hi_img, (max(8, int(w * sq)), max(8, int(h * sq))))
+        _HERO_BASE_CACHE[bk] = base
     ck = (id(hi_img), aq, sq)
     hit = _HERO_ROT_CACHE.get(ck)
     if hit is None:
-        if len(_HERO_ROT_CACHE) > 360: _HERO_ROT_CACHE.clear()
-        hit = pygame.transform.rotozoom(hi_img, aq, sq)
+        if len(_HERO_ROT_CACHE) > 900:
+            for dk in list(_HERO_ROT_CACHE.keys())[:250]: _HERO_ROT_CACHE.pop(dk, None)
+        hit = pygame.transform.rotate(base, aq)
         _HERO_ROT_CACHE[ck] = hit
     return hit
 
@@ -96,7 +105,10 @@ def draw_screen_bg(canvas, assets, bg_idx=0, dim_alpha=95, use_lobby=False):
         if len(_SCREEN_BG_CACHE) > 10: _SCREEN_BG_CACHE.clear()
         baked = _cover_crop_pg(bg_surf, cw, ch).convert()
         if da > 0:
-            dim = pygame.Surface((cw, ch), pygame.SRCALPHA); dim.fill((4, 8, 20, da)); baked.blit(dim, (0, 0))
+            dim = pygame.Surface((cw, ch), pygame.SRCALPHA); dim.fill((4, 8, 20, da))
+            for rx, rw, al in ((140, 190, 13), (470, 240, 16), (890, 210, 12)):
+                pygame.draw.polygon(dim, (95, 205, 255, al), [(rx, 0), (rx + rw, 0), (rx + rw + 260, ch), (rx + 100, ch)])
+            baked.blit(dim, (0, 0))
         cached = baked.convert(); _SCREEN_BG_CACHE[ck] = cached
     canvas.blit(cached, (0, 0))
 

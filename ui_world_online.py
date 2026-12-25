@@ -52,7 +52,7 @@ def draw_invite_popup(canvas, fonts, incoming, acc_r, dec_r):
     draw_aaa_btn(canvas, dec_r, "DECLINE", fonts["btn"], RED, (78, 22, 28))
 
 def draw_world_drawer(canvas, fonts, snap, sv, panel_r, close_r, mode_r, invite_mode, invite_rects, host_r=None, join_rects=None):
-    draw_aaa_card(canvas, panel_r, CYAN, True, 16, 244)
+    draw_aaa_card(canvas, panel_r, CYAN, True, 16, 252)
     hdr = f"WORLD PILOTS ({snap['count']})" if snap["online_ok"] else "WORLD OFFLINE"
     canvas.blit(fit_surf(hdr, fonts["h2"], GOLD if snap["online_ok"] else RED, 310), (panel_r.x + 18, panel_r.y + 14))
     draw_aaa_btn(canvas, close_r, "X", fonts["small"], RED)
@@ -96,12 +96,12 @@ def world_invite_connect_screen(screen, canvas, viewport, clock, assets, db, sfx
     sync_lobby_profile(db, ship, "IN MATCH", dev_id)
     mic_r, spk_r = pygame.Rect(44, HEIGHT - 76, 178, 52), pygame.Rect(234, HEIGHT - 76, 162, 52)
     go_r, cancel_r = pygame.Rect(WIDTH - 414, HEIGHT - 76, 224, 52), pygame.Rect(WIDTH - 178, HEIGHT - 76, 134, 52)
-    deadline, pulse, auto_go, last_pub = time.monotonic() + 90.0, 0.0, bool(info.get("auto_go", eff_mode == "DUEL")), 0.0
+    deadline, pulse, auto_go, last_pub = time.monotonic() + 300.0, 0.0, bool(info.get("auto_go", eff_mode == "DUEL")), 0.0
     lobby = get_world_lobby()
     while time.monotonic() < deadline:
         pulse += 0.08; sess.poll(); st = sess.poll_connect()
         voice.update(sess, sess.my_slot, my_meta["name"])
-        if st == "FAILED": break
+        pass
         if info.get("public") and info["role"] == "host" and time.monotonic() - last_pub > 6.0:
             last_pub = time.monotonic(); lobby.open_public_room(info["room_id"], eff_mode, arena, 1 + len(sess.clients))
         if info["role"] == "host" and sess.connected:
@@ -118,7 +118,7 @@ def world_invite_connect_screen(screen, canvas, viewport, clock, assets, db, sfx
             pm = dict(slots.get(1, {"ship": p2_fb})); pm["eff_lan_mode"], pm["slots"], pm["my_slot"] = map_online_mode(sp.get("mode", eff_mode)), slots, sess.my_slot
             return sess, "client", p2_fb, sp.get("arena", arena), pm
         draw_screen_bg(canvas, assets, bg_idx, dim_alpha=110, use_lobby=True)
-        draw_safe_header(canvas, fonts, f"ONLINE SQUAD ROOM • {_MODE_LBL.get(eff_mode, eff_mode)}", "< BACK", f"ROOM: {info['room_id'][:8].upper()}", GOLD)
+        back_r = draw_safe_header(canvas, fonts, f"ONLINE SQUAD ROOM • {_MODE_LBL.get(eff_mode, eff_mode)}", "< BACK", f"ROOM: {info['room_id'][:8].upper()}", GOLD)
         spk_map = {sl: lv for sl, _, lv in voice.get_active_speakers()}
         for sl in range(1, 5):
             sr = pygame.Rect(44 + (sl - 1) * 304, 126, 286, 460); smeta = sess.slots_meta.get(sl)
@@ -138,19 +138,21 @@ def world_invite_connect_screen(screen, canvas, viewport, clock, assets, db, sfx
         if info["role"] == "host" and sess.connected and not auto_go:
             draw_aaa_btn(canvas, go_r, "LAUNCH >", fonts["ui_bold"], GREEN, (16, 68, 44))
         else:
-            draw_aaa_btn(canvas, go_r, "CONNECTING..." if st != "CONNECTED" else "SYNCING...", fonts["small"], CYAN)
+            if st == "FAILED": draw_aaa_btn(canvas, go_r, "RETRY CONNECT", fonts["small"], ORANGE, (48, 28, 16))
+            else: draw_aaa_btn(canvas, go_r, "WAITING FOR PLAYERS..." if st == "CONNECTED" else "CONNECTING...", fonts["small"], CYAN)
         draw_aaa_btn(canvas, cancel_r, "LEAVE", fonts["ui_bold"], RED)
         viewport.present(screen, canvas)
         q, b, tap = tracker.process(viewport, sfx)
         if q:
             if info.get("public") and info["role"] == "host": lobby.open_public_room(info["room_id"], close=True)
             voice.stop(); sess.close(); return QUIT_TOKEN
-        if b or (tap and hit_tap(cancel_r, tap)):
+        if b or (tap and (hit_tap(cancel_r, tap) or hit_tap(back_r, tap))):
             if info.get("public") and info["role"] == "host": lobby.open_public_room(info["room_id"], close=True)
             voice.stop(); sess.close(); return None
         if tap:
             if hit_tap(mic_r, tap): voice.toggle_mic_quick(); sfx.play("click")
             elif hit_tap(spk_r, tap): voice.toggle_speaker(); sfx.play("click")
+            elif st == "FAILED" and hit_tap(go_r, tap): sess.open_room(info["room_id"], info["role"], info["my_slot"], my_meta, eff_mode, arena); sfx.play("click")
             elif info["role"] == "host" and sess.connected and hit_tap(go_r, tap): auto_go = True; sfx.play("win")
         clock.tick(60)
     voice.stop(); sess.close(); return None

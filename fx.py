@@ -52,6 +52,7 @@ class ParallaxStarfield:
             dx, dy = -vx_ref * spd - spd * 0.55, -vy_ref * spd
             for s in stars:
                 s[0] = (s[0] + dx) % w; s[1] = (s[1] + dy) % h
+                if idx == 0 and _ADD_FLAG == 0: continue
                 if idx == 2 and spd_ref > 0.72:
                     pygame.draw.line(surface, (165, 230, 255), (int(s[0]), int(s[1])), (int(s[0] - dx * 2.4), int(s[1] - dy * 2.4)), 1)
                 else:
@@ -227,20 +228,24 @@ class FXManager:
             pygame.draw.line(surface, col, (cx - sz, cy - sz), (cx + sz, cy + sz), 2); pygame.draw.line(surface, col, (cx - sz, cy + sz), (cx + sz, cy - sz), 2)
         for x, y, _, ts, _ in self.texts: surface.blit(ts, (int(x - cam_x - ts.get_width() // 2), int(y - cam_y)))
     def draw_low_hp_edge(self, surface, hp_ratio):
-        def _draw_vig(col, thick=22, alpha=115):
-            k = ("vig", tuple(col[:3]), thick, alpha)
-            vs = _GLOW_CACHE.get(k)
-            if vs is None:
-                vs = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-                for i in range(thick):
-                    a = int(alpha * ((1.0 - i / float(thick)) ** 1.8))
-                    pygame.draw.rect(vs, (*col[:3], a), (i, i, WIDTH - i * 2, HEIGHT - i * 2), 1)
-                _GLOW_CACHE[k] = vs
-            surface.blit(vs, (0, 0))
-        if self.edge_t > 0: _draw_vig(self.edge_col, 24, min(145, self.edge_t * 18))
-        if 0 < hp_ratio < 0.25:
-            p = 0.5 + 0.5 * math.sin(self._pulse_t * 1.6)
-            _draw_vig((255, 35, 65), 26, int(70 + 85 * p))
+        def _draw_vig(col, alpha=110):
+            t = 12
+            k = ("vig2", tuple(col[:3]), alpha)
+            strips = _GLOW_CACHE.get(k)
+            if strips is None:
+                top = pygame.Surface((WIDTH, t), pygame.SRCALPHA); bot = pygame.Surface((WIDTH, t), pygame.SRCALPHA)
+                lft = pygame.Surface((t, HEIGHT), pygame.SRCALPHA); rgt = pygame.Surface((t, HEIGHT), pygame.SRCALPHA)
+                for i in range(t):
+                    a = int(alpha * ((1.0 - i / float(t)) ** 1.6))
+                    pygame.draw.line(top, (*col[:3], a), (0, i), (WIDTH, i))
+                    pygame.draw.line(bot, (*col[:3], a), (0, t - 1 - i), (WIDTH, t - 1 - i))
+                    pygame.draw.line(lft, (*col[:3], a), (i, 0), (i, HEIGHT))
+                    pygame.draw.line(rgt, (*col[:3], a), (t - 1 - i, 0), (t - 1 - i, HEIGHT))
+                strips = _GLOW_CACHE[k] = (top, bot, lft, rgt)
+            surface.blit(strips[0], (0, 0)); surface.blit(strips[1], (0, HEIGHT - t))
+            surface.blit(strips[2], (0, 0)); surface.blit(strips[3], (WIDTH - t, 0))
+        if self.edge_t > 0: _draw_vig(self.edge_col, min(140, self.edge_t * 18))
+        if 0 < hp_ratio < 0.25: _draw_vig((255, 35, 65), int(75 + 75 * (0.5 + 0.5 * math.sin(self._pulse_t * 1.6))))
     def draw_toast(self, surface):
         if not self.toasts: return
         toast, box = self.toasts[0], pygame.Rect(WIDTH // 2 - 190, HEIGHT - 84, 380, 60)

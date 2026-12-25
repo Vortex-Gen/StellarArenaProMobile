@@ -49,7 +49,8 @@ def handle_ship_pair_collision(s1, s2, fx, sfx, arena_mode="walls"):
 def draw_bullet_fx(surface, b, proj_assets=None):
     bx, by = int(b["x"]), int(b["y"])
     col, shape, r = tuple(b.get("color", CYAN)), b.get("shape", "bolt"), max(2, int(b.get("radius", 4)))
-    gl = _get_glow(col, max(6, r * 2)); surface.blit(gl, (bx - gl.get_width() // 2, by - gl.get_height() // 2), special_flags=_ADD_FLAG)
+    if _ADD_FLAG != 0 or shape in ('orb', 'flak', 'rail') or r >= 5:
+        gl = _get_glow(col, max(6, r * 2)); surface.blit(gl, (bx - gl.get_width() // 2, by - gl.get_height() // 2), special_flags=_ADD_FLAG)
     if proj_assets:
         if shape == "flak" and proj_assets.get("flak"): im = proj_assets["flak"]; surface.blit(im, im.get_rect(center=(bx, by)).topleft); return
         if shape == "rail" and proj_assets.get("katana_rots"):

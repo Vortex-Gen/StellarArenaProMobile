@@ -41,40 +41,35 @@ def _chamfer_pts(r, cut=10):
             (r.right - c, r.bottom), (r.x + c, r.bottom), (r.x, r.bottom - c), (r.x, r.y + c)]
 
 def draw_volumetric_rays(surf, pulse=0.0):
-    k = ("vray", int(surf.get_width()), int(surf.get_height()))
-    ray = _GLASS_CACHE.get(k)
-    if ray is None:
-        w, h = surf.get_size()
-        ray = pygame.Surface((w, h), pygame.SRCALPHA)
-        for rx, rw, a in ((160, 210, 14), (480, 260, 18), (910, 220, 13)):
-            pygame.draw.polygon(ray, (110, 215, 255, a), [(rx, 0), (rx + rw, 0), (rx + rw + 280, h), (rx + 120, h)])
-        _GLASS_CACHE[k] = ray
-    off = int(math.sin(pulse * 0.45) * 18)
-    surf.blit(ray, (off, 0))
+    return
 
 def draw_glass_panel(surf, rect, border_col=CYAN, alpha=145, cut=12):
-    key = ("gp7", rect.width, rect.height, tuple(border_col[:3]), int(alpha), int(cut))
+    key = ("gp8", rect.width, rect.height, tuple(border_col[:3]), int(alpha), int(cut))
     panel = _GLASS_CACHE.get(key)
     if panel is None:
         if len(_GLASS_CACHE) > 96: _GLASS_CACHE.clear()
         rw, rh = max(14, rect.width), max(14, rect.height)
-        panel = pygame.Surface((rw + 8, rh + 10), pygame.SRCALPHA)
         lr = pygame.Rect(4, 2, rw, rh); pts = _chamfer_pts(lr, cut)
-        # Soft drop shadow + Ambient Occlusion rim
-        for sh_i, sh_a in ((4, 48), (2, 85)):
-            pygame.draw.polygon(panel, (2, 4, 10, min(sh_a, alpha)), _chamfer_pts(lr.move(0, sh_i), cut))
-        pygame.draw.polygon(panel, (7, 13, 28, alpha), pts)
-        # Procedural brushed scanlines + top specular glass reflection
-        for sy in range(4, rh - 4, 4):
-            pygame.draw.line(panel, (255, 255, 255, 5), (6, sy), (rw - 2, sy), 1)
-        pygame.draw.polygon(panel, (34, 62, 108, min(110, alpha)), [(4 + cut, 3), (rw + 4 - cut, 3), (rw, min(26, rh // 3)), (8, min(26, rh // 3))])
-        # Inner AO corner bevel + crisp neon reticle brackets
-        pygame.draw.polygon(panel, (4, 8, 18, min(190, alpha)), pts, 3)
-        pygame.draw.polygon(panel, (*border_col[:3], 175), pts, 1)
-        c = max(4, min(cut, rw // 4, rh // 3))
-        bl = min(22, rw // 5)
-        for p1, p2 in (((4 + c, 2), (4 + c + bl, 2)), ((rw + 4 - c - bl, rh + 1), (rw + 4 - c, rh + 1))):
-            pygame.draw.line(panel, (*border_col[:3], 255), p1, p2, 2)
+        if _HAS_PIL:
+            im = Image.new("RGBA", (rw + 8, rh + 10), (0, 0, 0, 0))
+            sh = Image.new("RGBA", (rw + 8, rh + 10), (0, 0, 0, 0))
+            ImageDraw.Draw(sh).polygon(_chamfer_pts(lr.move(0, 4), cut), fill=(2, 4, 12, min(200, alpha)))
+            im = Image.alpha_composite(im, sh.filter(ImageFilter.GaussianBlur(3)))
+            ov = Image.new("RGBA", (rw + 8, rh + 10), (0, 0, 0, 0))
+            od = ImageDraw.Draw(ov)
+            od.polygon(pts, fill=(8, 14, 30, int(alpha)))
+            od.polygon([(4 + cut, 3), (rw + 4 - cut, 3), (rw, min(28, rh // 3)), (8, min(28, rh // 3))], fill=(90, 160, 240, 20))
+            for sy in range(6, rh - 4, 5): od.line([(8, sy), (rw, sy)], fill=(255, 255, 255, 6), width=1)
+            od.polygon(pts, outline=(*border_col[:3], 185), width=1)
+            c = max(4, min(cut, rw // 4, rh // 3)); bl = min(24, rw // 5)
+            od.line([(4 + c, 2), (4 + c + bl, 2)], fill=(*border_col[:3], 255), width=2)
+            od.line([(rw + 4 - c - bl, rh + 1), (rw + 4 - c, rh + 1)], fill=(*border_col[:3], 255), width=2)
+            im = Image.alpha_composite(im, ov)
+            panel = pygame.image.fromstring(im.tobytes(), im.size, "RGBA").convert_alpha()
+        else:
+            panel = pygame.Surface((rw + 8, rh + 10), pygame.SRCALPHA)
+            pygame.draw.polygon(panel, (8, 14, 30, alpha), pts)
+            pygame.draw.polygon(panel, (*border_col[:3], 210), pts, 2)
         _GLASS_CACHE[key] = panel
     surf.blit(panel, (rect.x - 4, rect.y - 2))
 

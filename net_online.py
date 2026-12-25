@@ -213,7 +213,7 @@ class _MiniWS:
                 sock = socket.create_connection((self.host, self.port), timeout=6.0)
             self._sock = sock
             rx_buf = self._handshake(sock)
-            sock.settimeout(0.25)
+            sock.settimeout(2.0)
             self.state = "OPEN"
             frag_buf = bytearray()
             frag_op = 0
@@ -238,13 +238,18 @@ class _MiniWS:
                     r, _, _ = select.select([sock], [], [], wait)
                     if not r:
                         continue
-                try:
-                    chunk = sock.recv(8192)
-                except (socket.timeout, ssl.SSLWantReadError):
-                    continue
-                if not chunk:
-                    break
-                rx_buf.extend(chunk)
+                if len(rx_buf) > 0 and not has_tx:
+                    chunk = b''
+                else:
+                    try:
+                        chunk = sock.recv(8192)
+                    except (socket.timeout, TimeoutError, BlockingIOError, ssl.SSLWantReadError, ssl.SSLWantWriteError):
+                        continue
+                    except ssl.SSLError as se:
+                        if 'timed out' in str(se).lower(): continue
+                        raise
+                    if not chunk: break
+                    rx_buf.extend(chunk)
                 while True:
                     fr = _try_pop_frame(rx_buf)
                     if fr is None:
