@@ -18,7 +18,7 @@ export class LobbyDO extends DurableObject {
     this.secrets = new Map();
   }
   _prune(now) {
-    for (const [k, v] of this.players) if (now - v.ts > 16000) this.players.delete(k);
+    for (const [k, v] of this.players) if (now - v.ts > 22000) this.players.delete(k);
     for (const [k, v] of this.invites) if (now > v.exp) this.invites.delete(k);
     for (const [k, v] of this.outcomes) if (now > v.exp) this.outcomes.delete(k);
     for (const [k, v] of this.rooms) if (now > v.exp) this.rooms.delete(k);
@@ -61,7 +61,7 @@ export class LobbyDO extends DurableObject {
       let rec = this.secrets.get(dev) || await this.ctx.storage.get("sec:" + dev);
       if (rec && typeof rec === "string") rec = { h: rec, ts: now };
       const expired = !rec || (now - rec.ts) >= 259200000;
-      if (!expired && rec.h !== secH) return J({ ok: false, err: "UNAUTHORIZED" }, 403);
+      if (!expired && rec.h !== secH && this.players.has(dev)) return J({ ok: false, err: "UNAUTHORIZED" }, 403);
       const rebind = expired || rec.h !== secH;
       if (rebind || (now - rec.ts) > 180000) {
         rec = { h: secH, ts: now };
@@ -143,7 +143,7 @@ export class LobbyDO extends DurableObject {
       this.rooms.set(rid, {
         owner: rk, room_id: rid, host_name: String(body.host_name || "PILOT").slice(0, 12),
         mode: String(body.mode || "COOP_WAVE"), arena: String(body.arena || "walls"),
-        cnt: Math.max(1, Math.min(4, Number(body.cnt || 1))), max: 4, exp: now + 20000
+        cnt: Math.max(1, Math.min(4, Number(body.cnt || 1))), max: 4, exp: now + 30000
       });
       return J({ ok: true });
     }

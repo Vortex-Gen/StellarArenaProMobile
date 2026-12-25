@@ -1,6 +1,6 @@
 import math
 import base64, hashlib, json, os, select, socket, ssl, struct
-import threading, time, urllib.error, urllib.request
+import http.client, re, threading, time, urllib.error, urllib.request
 from collections import deque
 from urllib.parse import urlparse
 
@@ -90,12 +90,50 @@ def _open_tls_sock(host, port, timeout=6.0):
     return _ssl_context().wrap_socket(raw, server_hostname=host)
 
 
+class _V4HTTPS(http.client.HTTPSConnection):
+    def connect(self):
+        try:
+            sa = socket.getaddrinfo(self.host, self.port, socket.AF_INET, socket.SOCK_STREAM)[0][4]
+            s = socket.create_connection(sa, self.timeout)
+            try: s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            except Exception: pass
+            self.sock = self._context.wrap_socket(s, server_hostname=self.host)
+        except Exception:
+            super().connect()
+
 def _http_post_json(path, payload, timeout=5.5):
-    url = ONLINE_WORKER_URL.rstrip("/") + path
+    u = urlparse(ONLINE_WORKER_URL.rstrip("/") + path)
     body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
-    req = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": "application/json", "User-Agent": _UA})
+    hdrs = {"Content-Type": "application/json", "User-Agent": _UA}
+    if u.scheme == "https":
+        conn = _V4HTTPS(u.hostname, u.port or 443, timeout=timeout, context=_ssl_context())
+        try:
+            conn.request("POST", u.path + (f"?{u.query}" if u.query else ""), body=body, headers=hdrs)
+            raw = conn.getresponse().read().decode("utf-8", errors="ignore")
+            return json.loads(raw or "{}")
+        finally:
+            conn.close()
+    req = urllib.request.Request(u.geturl(), data=body, method="POST", headers=hdrs)
     with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:
         return json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
+
+_ONLINE_UID = ""
+def get_online_dev_id(base_dev=""):
+    global _ONLINE_UID
+    if not _ONLINE_UID:
+        try:
+            from paths import get_user_data_dir
+            up = os.path.join(get_user_data_dir(), "online_uid.key")
+            if os.path.isfile(up):
+                v = re.sub(r"[^A-Za-z0-9]", "", open(up, "r", encoding="utf-8").read())
+                if len(v) >= 8: _ONLINE_UID = v[:8].upper()
+            if not _ONLINE_UID:
+                _ONLINE_UID = os.urandom(4).hex().upper()
+                open(up, "w", encoding="utf-8").write(_ONLINE_UID)
+        except Exception:
+            _ONLINE_UID = os.urandom(4).hex().upper()
+    pfx = re.sub(r"[^A-Za-z0-9_-]", "", str(base_dev or ""))[:8] or "PILOT"
+    return (pfx + _ONLINE_UID)[:16]
 
 
 def _get_online_sec():
@@ -335,6 +373,7 @@ class WorldLobby:
         self._cb_until = 0.0
         self._act_ts = {}
         self._tok = ''
+        self.room_pub_ok = False
 
     def start(self):
         if self._started:
@@ -351,7 +390,7 @@ class WorldLobby:
         changed = False
         with self._lock:
             nxt = {
-                "dev": str(dev or "").strip(),
+                "dev": get_online_dev_id(dev),
                 "name": str(name or "PILOT")[:12],
                 "ship": str(ship or "ship_first.png"),
                 "rank": str(rank or "BRONZE")[:14],
@@ -483,10 +522,21 @@ class WorldLobby:
 
     def open_public_room(self, room_id, mode="COOP_WAVE", arena="walls", cnt=1, close=False):
         with self._lock: prof, tok = dict(self._profile), self._tok
+        if close: self.room_pub_ok = False
         def _work():
+            nonlocal tok
             try:
-                _http_post_json("/lobby/room_open", {"room_id": str(room_id), "dev": prof["dev"], "tok": tok, "host_name": prof["name"], "mode": str(mode), "arena": str(arena), "cnt": int(cnt), "close": bool(close)})
-            except Exception: pass
+                if not tok and prof.get("dev"):
+                    pr = _http_post_json("/lobby/ping", prof)
+                    if pr.get("ok") and pr.get("tok"):
+                        tok = str(pr["tok"])
+                        with self._lock: self._tok, self.online_ok = tok, True
+                res = _http_post_json("/lobby/room_open", {"room_id": str(room_id), "dev": prof["dev"], "tok": tok, "host_name": prof["name"], "mode": str(mode), "arena": str(arena), "cnt": int(cnt), "close": bool(close)})
+                if not close:
+                    self.room_pub_ok = bool(res.get("ok"))
+                    if not res.get("ok") and res.get("err"): self._set_toast(res["err"], 3.0)
+            except Exception:
+                if not close: self.room_pub_ok = False
         threading.Thread(target=_work, daemon=True).start()
 
     def _loop(self):
@@ -530,10 +580,10 @@ class WorldLobby:
                         else: self.error = str(exc)[:60]
             if prof["status"] == "IN MATCH":
                 delay = 10.0
-            elif fast:
-                delay = 2.8
+            elif fast or prof["status"] == "IN ROOM":
+                delay = 2.5
             else:
-                delay = 5.5
+                delay = 4.5
             self._wake.wait(delay)
             self._wake.clear()
 
@@ -665,8 +715,7 @@ class OnlineSession:
                     self.peer_wants_rematch = True
                     self.send_json({"type": "rematch", "v": True, "all": True})
                 self._broadcast_lobby()
-                if self.match_started and not self.clients:
-                    self.connected = False
+                self.connected = bool(self.clients)
             elif sl == 1:
                 self.connected = False
             return

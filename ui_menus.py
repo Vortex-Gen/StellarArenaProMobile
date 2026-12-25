@@ -155,7 +155,9 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         if not is_android(): draw_aaa_btn(canvas, quit_r, "QUIT", fonts["tiny"], RED)
         if tut_step < 0:
             draw_aaa_btn(canvas, w_mm_r, 'FINDING...' if w_snap.get('mm_waiting') else 'QUICK MATCH', fonts['small'], GOLD if w_snap.get('mm_waiting') else CYAN, (24, 44, 72))
-            draw_aaa_btn(canvas, world_btn_r, f"WORLD ({w_snap['count']})", fonts['small'], GREEN, (16, 48, 44), shimmer_t=pulse if w_snap['count'] > 0 else 0.0)
+            r_cnt = len(w_snap.get("rooms", []))
+            w_lbl = f"WORLD ({w_snap['count']}P/{r_cnt}R)" if w_snap.get("online_ok") else "WORLD (SYNC...)"
+            draw_aaa_btn(canvas, world_btn_r, w_lbl, fonts["small"], GREEN if w_snap.get("online_ok") else ORANGE, (16, 48, 44), shimmer_t=pulse if (w_snap["count"] + r_cnt) > 0 else 0.0)
 
         
         draw_aaa_btn(canvas, cmd_tab_r.move(int(l_anim * 316), 0), "<" if cmd_open else ">", fonts["h2"], CYAN, (18, 34, 64))
