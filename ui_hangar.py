@@ -134,11 +134,14 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
             if hit_tap(fleet_tog_r, tap): drawer_open = not drawer_open; sfx.play("click"); continue
             if drawer_open:
                 if dr_cls and hit_tap(dr_cls, tap): drawer_open = False; sfx.play("click"); continue
+                picked = False
                 for idx, rect in enumerate(card_rects):
                     if hit_tap(rect, tap, slop=4, clip_rect=hangar_sv.rect):
                         if active_slot == 1: p1_idx = idx
                         else: p2_idx = idx
-                        drawer_open = False; status_msg = ""; sfx.play("click"); break
+                        drawer_open = False; status_msg = ""; picked = True; sfx.play("click"); break
+                if not picked and not pygame.Rect(34, 104, 434, 510).collidepoint(*tap[1]):
+                    drawer_open = False; sfx.play("click")
                 continue
             if hit_tap(prev_ship_r, tap): _swap_ship(-1)
             elif hit_tap(next_ship_r, tap): _swap_ship(1)

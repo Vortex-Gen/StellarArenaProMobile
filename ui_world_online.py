@@ -103,13 +103,14 @@ def world_invite_connect_screen(screen, canvas, viewport, clock, assets, db, sfx
     mode_r, map_r, ship_r = pygame.Rect(44, 96, 260, 44), pygame.Rect(316, 96, 170, 44), pygame.Rect(498, 96, 290, 44)
     mic_r, spk_r, chat_r = pygame.Rect(44, HEIGHT - 72, 160, 50), pygame.Rect(216, HEIGHT - 72, 148, 50), pygame.Rect(376, HEIGHT - 72, 170, 50)
     go_r, cancel_r = pygame.Rect(WIDTH - 414, HEIGHT - 72, 224, 50), pygame.Rect(WIDTH - 178, HEIGHT - 72, 134, 50)
-    deadline, wait_host_by, pulse, last_pub, last_sync, chat_log = time.monotonic() + 300.0, time.monotonic() + 45.0, 0.0, 0.0, 0.0, []
+    deadline, wait_host_by, pulse, last_pub, last_sync, chat_log, saw_host = time.monotonic() + 300.0, time.monotonic() + 45.0, 0.0, 0.0, 0.0, [], (1 in sess.clients)
     lobby = get_world_lobby()
     while time.monotonic() < deadline:
         pulse += 0.08; sess.poll(); st = sess.poll_connect()
         voice.update(sess, sess.my_slot, my_meta["name"])
         for ch in sess.pop_chat(): chat_log.append((ch["slot"], ch["name"], ch["txt"])); chat_log = chat_log[-3:]
-        if info["role"] == "client" and 1 not in sess.clients and st != "CONNECTED" and time.monotonic() > wait_host_by: break
+        if 1 in sess.clients: saw_host = True
+        if info["role"] == "client" and ((saw_host and 1 not in sess.clients) or (1 not in sess.clients and st != "CONNECTED" and time.monotonic() > wait_host_by)): break
         if info.get("public") and info["role"] == "host" and st == "CONNECTED" and time.monotonic() - last_pub > 6.0:
             last_pub = time.monotonic(); lobby.open_public_room(info["room_id"], eff_mode, arena, 1 + len(sess.clients))
         if info["role"] == "client" and 1 in sess.clients and (1 not in sess.slots_meta or sess.my_slot not in sess.slots_meta) and time.monotonic() - last_sync > 1.2:

@@ -72,7 +72,7 @@ def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, f
                 fx.add_hitmarker(b["x"], b["y"], b.get("crit", False))
                 sfx.play("hitmarker", min_gap=0.045)
                 if atk and "lightning" in getattr(atk, "chips", ()) and random.random() < 0.25:
-                    other = next((o for o in all_ships if o is not shp and o.side != atk.side and o.health > 0
+                    other = next((o for o in all_ships if o is not shp and o.side != atk.side and o.health > 0 and getattr(o, "downed_timer", 0) == 0
                                   and wrapped_dist(shp.x, shp.y, o.x, o.y, arena_mode) < 200), None)
                     if other:
                         fx.add_lightning(shp.x, shp.y, other.x, other.y, CYAN, 8)

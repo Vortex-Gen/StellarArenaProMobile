@@ -1,4 +1,4 @@
-import math, pygame
+import math, time, pygame
 from assets_loader import draw_screen_bg, get_tinted_ship_pack, get_ui_icon, get_hero_rot
 from config import WIDTH, HEIGHT, PANEL_BG, CYAN, MAGENTA, GREEN, YELLOW, GOLD, ORANGE, RED, WHITE, GRAY, PURPLE, SHIP_CONFIG
 from lifecycle import QUIT_TOKEN
@@ -67,7 +67,7 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
             cst = sess.poll_connect()
             if cst == "CONNECTED": connecting, role, drawer_open, status = False, "client", False, "CONNECTED TO SQUAD!"
             elif cst == "FAILED": connecting, role, status = False, None, f"FAILED: {sess.error or 'HOST UNREACHABLE'}"
-        if sess.connected:
+        if role == "host" or sess.connected:
             sess.poll()
             for pg in sess.pop_pings(): lobby_pings[int(pg["slot"])] = [pg["txt"], 160]
             for ch in sess.pop_chat(): lobby_pings[int(ch["slot"])] = [ch["txt"], 220]
@@ -132,7 +132,8 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
 
         for pr, pt in ping_btns: draw_aaa_btn(canvas, pr, pt, fonts["tiny"], CYAN if pt == "SHIP" else GOLD)
         draw_aaa_btn(canvas, chat_btn, "CHAT KEYBOARD", fonts["tiny"], GOLD)
-        draw_aaa_btn(canvas, mic_btn, f"MIC:{voice.mic_mode}", fonts["tiny"], GREEN if voice.mic_mode != "OFF" else GRAY)
+        mic_w = time.monotonic() < voice.perm_warn_until
+        draw_aaa_btn(canvas, mic_btn, "GRANT MIC!" if mic_w else f"MIC:{voice.mic_mode}", fonts["tiny"], RED if mic_w else (GREEN if voice.mic_mode != "OFF" else GRAY))
         draw_aaa_btn(canvas, spk_btn, "SPK:OFF" if voice.spk_muted else "SPK:ON", fonts["tiny"], RED if voice.spk_muted else CYAN)
         if role == "host":
             can_go = len(sess.clients) >= 1

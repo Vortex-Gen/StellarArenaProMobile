@@ -59,7 +59,7 @@ def update_ai_ship(ship, target, asteroids, powerups, bullets, missiles, arena_m
             sp = max(1.0, math.hypot(b["vx"], b["vy"]))
             mx += (-b["vy"] / sp) * 1.4 * prof["dodge_w"]; my += (b["vx"] / sp) * 1.4 * prof["dodge_w"]
 
-    if arena_mode == "walls":
+    if arena_mode != "warp":
         if ship.x < 105: mx += 1.5
         elif ship.x > ARENA_W - 105: mx -= 1.5
         if ship.y < 155: my += 1.5

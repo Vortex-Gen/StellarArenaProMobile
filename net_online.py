@@ -502,6 +502,7 @@ class WorldLobby:
                             self._cb_fails = 0; self._tok = str(res.get("tok") or self._tok); self.rooms = list(res.get("rooms") or []); self.players = list(res.get("players") or [])
                             self.count = int(res.get("count", len(self.players)))
                             self.incoming = res.get("incoming")
+                            if self.mm_waiting and not res.get("mm_active") and not res.get("outcome") and (time.monotonic() - self._act_ts.get("mm", 0.0)) > 4.0: self.mm_waiting = False
                             self.online_ok = True
                             self.error = ""
                         out = res.get("outcome")

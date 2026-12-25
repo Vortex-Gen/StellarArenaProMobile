@@ -79,7 +79,8 @@ export class LobbyDO extends DurableObject {
       const out = this.outcomes.get(dev) || null;
       if (out) this.outcomes.delete(dev);
       const openRooms = Array.from(this.rooms.values()).map(({ owner, ...pub }) => pub).slice(0, 12);
-      return J({ ok: true, tok, count: Math.max(0, this.players.size - 1), total: this.players.size, players: list, rooms: openRooms, incoming: this.invites.get(dev) || null, outcome: out });
+      const mmRec = this.mmQueue.get(dev); if (mmRec) mmRec.ts = now;
+      return J({ ok: true, tok, mm_active: Boolean(mmRec), count: Math.max(0, this.players.size - 1), total: this.players.size, players: list, rooms: openRooms, incoming: this.invites.get(dev) || null, outcome: out });
     }
     if (u.pathname.endsWith("/invite")) {
       const from = String(body.from_dev || ""), to = String(body.to_dev || "");
@@ -160,7 +161,7 @@ export class RoomDO extends DurableObject {
       if (jk && !(await this.ctx.storage.get("jk"))) await this.ctx.storage.put("jk", jk);
       return new Response("ok");
     }
-    if (req.headers.get("Upgrade") !== "websocket") return new Response("Expected WebSocket", { status: 426 });
+    if ((req.headers.get("Upgrade") || "").toLowerCase() !== "websocket") return new Response("Expected WebSocket", { status: 426 });
     const used = new Set();
     for (const ws of this.ctx.getWebSockets()) { const t = this.ctx.getTags(ws)[0]; if (t) used.add(Number(t)); }
     let slot = Number(u.searchParams.get("slot") || "0");
@@ -198,7 +199,7 @@ export class RoomDO extends DurableObject {
     const nowMs = Date.now(); this._rl = this._rl || new Map();
     const rl = this._rl.get(ws) || { n: 0, t: nowMs };
     if (nowMs - rl.t > 1000) { rl.n = 0; rl.t = nowMs; }
-    if (++rl.n > 65) return;
+    if (++rl.n > 180) return;
     this._rl.set(ws, rl);
     const raw = String(msg || "");
     if (raw.length > 16384) return;

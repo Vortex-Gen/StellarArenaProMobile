@@ -500,6 +500,7 @@ class Spaceship:
         rad, rad_p = math.radians(self.angle), math.radians(self.angle + 90)
         for px, py in get_wrapped_positions(self.x, self.y, 46, arena_mode):
             sx, sy = px - cam_x, py - cam_y
+            if getattr(self, "elite_tag", None): pygame.draw.circle(surface, GOLD, (int(sx), int(sy)), self.radius + 10, 2)
             if self.overdrive_timer > 0 or self.evo_lv >= 3:
                 rr = self.radius + 12; rbox = (int(sx - rr), int(sy - rr), rr * 2, rr * 2); base_a = (pygame.time.get_ticks() * 0.004)
                 for k in range(3): pygame.draw.arc(surface, GOLD, rbox, base_a + k * 2.09, base_a + k * 2.09 + 1.15, 2)
