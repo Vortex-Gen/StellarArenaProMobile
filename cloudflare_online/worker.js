@@ -59,7 +59,7 @@ export class LobbyDO extends DurableObject {
       if (!secH) return J({ ok: false, err: "NO_SECRET" }, 403);
       let rec = this.secrets.get(dev) || await this.ctx.storage.get("sec:" + dev);
       if (rec && typeof rec === "string") rec = { h: rec, ts: now };
-      const expired = !rec || (now - rec.ts) >= 900000;
+      const expired = !rec || (now - rec.ts) >= 259200000;
       if (!expired && rec.h !== secH) return J({ ok: false, err: "UNAUTHORIZED" }, 403);
       const rebind = expired || rec.h !== secH;
       if (rebind || (now - rec.ts) > 180000) {
@@ -195,7 +195,8 @@ export class RoomDO extends DurableObject {
     let obj;
     try { obj = JSON.parse(raw); } catch { return; }
     if (!obj || typeof obj !== "object") return;
-    if (senderSlot !== 1 && (obj.type === "start" || obj.type === "over" || obj.type === "st" || obj.type === "lobby" || obj.type === "assign" || obj.type === "ev")) return;
+    if (senderSlot !== 1 && obj.type === "rematch") delete obj.all;
+      if (senderSlot !== 1 && (obj.type === "start" || obj.type === "over" || obj.type === "st" || obj.type === "lobby" || obj.type === "assign" || obj.type === "ev")) return;
     obj._slot = senderSlot;
     const out = JSON.stringify(obj);
     for (const peer of this.ctx.getWebSockets()) {

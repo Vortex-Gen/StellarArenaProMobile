@@ -64,6 +64,9 @@ class VoiceChatManager:
                 self._last_mic_on = False
 
     def stop(self):
+        try:
+            if getattr(self, '_bridge', None): self._bridge.stopAll()
+        except Exception: pass
         self.mic_mode = "OFF"
         self.ptt_held = False
         self._sync_hw()

@@ -225,7 +225,9 @@ class LanSession:
 
     def _handle_host_msg(self, slot, msg):
         t = msg.get("type")
-        if t == "meta": self.slots_meta[slot] = msg.get("d", {}); self.peer_meta = msg.get("d"); self._broadcast_lobby()
+        if t == "meta":
+            d = msg.get("d")
+            if isinstance(d, dict): self.slots_meta[slot] = d; self.peer_meta = d; self._broadcast_lobby()
         elif t == "in":
             self.client_inputs[slot] = msg.get("d", {})
             if slot == 2: self.latest_input = msg.get("d", {})

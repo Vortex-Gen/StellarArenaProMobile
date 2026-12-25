@@ -305,6 +305,7 @@ class Spaceship:
             self.x = max(40, min(ARENA_W - 40, self.x + self.vx))
             self.y = max(90, min(ARENA_H - 40, self.y + self.vy))
             self.downed_timer -= 1
+            if self.downed_timer == 0: self.health = 0.0
             return
         slow = 0.5 if self.chrono_timer > 0 else 1.0
         t_amt = float(thrust) if isinstance(thrust, (int, float)) else (1.0 if thrust else 0.0)

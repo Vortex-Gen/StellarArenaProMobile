@@ -4,7 +4,7 @@ from config import WIDTH, HEIGHT, PANEL_BG, CYAN, YELLOW, GREEN, MAGENTA, RED, W
 from lifecycle import QUIT_TOKEN
 from monetization import STORE_BUNDLES, purchase_store_bundle, can_claim_free_crate, mark_free_crate_claimed, can_claim_free_spin, can_claim_ad_pack, get_ad_manager
 from progression import unlock_or_equip_skin, unlock_or_equip_trail, unlock_or_equip_kill_fx, get_flash_deal, buy_flash_deal, get_daily_login_status, claim_daily_login, open_supply_crate, luck_royale_spin, claim_pass_tier, redeem_gift_code
-from storage import load_settings
+from storage import load_settings, save_db
 from ui_kit import fit_surf, wrap_text, draw_aaa_btn, draw_aaa_card, draw_glass_panel, draw_safe_header, draw_volumetric_rays, ScrollView, UITapTracker, hit_tap
 
 def _redeem_code_modal(screen, canvas, viewport, clock, fonts, sfx, db):
@@ -214,7 +214,8 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                     elif ak == "royale":
                         def _finish_spin(mode_sp):
                             nonlocal crate_banner, status_msg, status_col
-                            ok, bt, bi, bc = open_supply_crate(db, "cyber", free_ad=True) if mode_sp == "cyber_done" else (luck_royale_spin(db, free_ad=(mode_sp == "free_spin")) if "spin" in mode_sp else open_supply_crate(db, "standard", free_ad=(mode_sp == "free_crate")))
+                            ok, bt, bi, bc = open_supply_crate(db, "cyber", free_ad=True) if mode_sp in ("cyber_done", "free_spin_done") else (luck_royale_spin(db, free_ad=(mode_sp == "free_spin")) if "spin" in mode_sp else open_supply_crate(db, "standard", free_ad=(mode_sp == "free_crate")))
+                            if mode_sp == "free_spin_done" and ok: db["last_free_spin_ts"] = time.time(); save_db(db)
                             if mode_sp == "free_crate" and ok: mark_free_crate_claimed(db)
                             if ok: crate_banner = (bt, bi, bc); status_msg, status_col = f"{bt}: {bi}", bc; sfx.play("achievement")
                             else: status_msg, status_col = bi, RED; sfx.play("error")

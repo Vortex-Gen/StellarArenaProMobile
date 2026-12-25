@@ -649,10 +649,10 @@ class OnlineSession:
             return
         if t == "aud":
             pkt = msg.get("d", {})
-            if isinstance(pkt, dict): pkt.setdefault("slot", int(msg.get("_slot", 2))); self._audio.append(pkt)
+            if isinstance(pkt, dict): pkt["slot"] = int(msg.get("_slot", 2)); self._audio.append(pkt)
             return
         src = int(msg.get("_slot", msg.get("slot", 2)))
-        if self.role == "client" and src != 1 and t in ("start", "over", "st", "lobby", "assign", "ev"): return
+        if self.role == "client" and src != 1 and t in ("start", "over", "st", "lobby", "assign", "ev", "rematch"): return
         if self.role == "host":
             self._handle_host_msg(src, msg)
         else:
@@ -661,7 +661,8 @@ class OnlineSession:
     def _handle_host_msg(self, slot, msg):
         t = msg.get("type")
         if t == "meta":
-            self.slots_meta[slot] = msg.get("d", {})
+            d = msg.get("d");
+            if isinstance(d, dict): self.slots_meta[slot] = d
             self.peer_meta = msg.get("d")
             self._broadcast_lobby()
         elif t == "in":

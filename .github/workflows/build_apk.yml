@@ -153,7 +153,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           sed -i 's/^android\.release_artifact\s*=.*/android.release_artifact = apk/' buildozer.spec
-          sed -i 's/WAKE_LOCK$/WAKE_LOCK,REQUEST_INSTALL_PACKAGES/' buildozer.spec
+          python -c "from pathlib import Path; p=Path('buildozer.spec'); s=p.read_text(); p.write_text('\n'.join((l+',REQUEST_INSTALL_PACKAGES' if l.startswith('android.permissions') and 'REQUEST_INSTALL_PACKAGES' not in l else l) for l in s.splitlines())+'\n')"
           export P4A_RELEASE_KEYSTORE=/tmp/release.keystore P4A_RELEASE_KEYSTORE_PASSWD="$KEYSTORE_PASSWORD" P4A_RELEASE_KEYALIAS="$KEY_ALIAS" P4A_RELEASE_KEYALIAS_PASSWD="$KEY_PASSWORD"
           yes | buildozer -v android release
           REL_APK=$(find bin -maxdepth 1 -type f -name "*.apk" ! -name "*debug*" ! -name "*unsigned*" | head -n1)
