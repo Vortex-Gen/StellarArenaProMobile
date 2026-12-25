@@ -72,7 +72,7 @@ class LanSession:
         self.latest_input, self.latest_state, self.discovered_rooms = {}, {}, {}
         self.peer_wants_rematch = self.peer_perk_ready = self.host_wave_go = self._host_rematch = False
         self.rematch_slots = set()
-        self._rx_buf, self._tx_buf, self._events, self._pings, self._audio = "", b"", [], [], []
+        self._rx_buf, self._tx_buf, self._events, self._pings, self._audio, self._chats = "", b"", [], [], [], []
         self._last_bcast = self._last_state_ts = 0.0
         self._room_name, self._connect_state, self._connect_sock, self._connect_err = "STELLAR SQUAD", "IDLE", None, ""
 
@@ -233,6 +233,9 @@ class LanSession:
             if slot == 2: self.latest_input = msg.get("d", {})
         elif t == "ping":
             pkt = {"slot": slot, "txt": str(msg.get("txt", ""))[:18]}; self._pings.append(pkt); self.send_json({"type": "ping", **pkt})
+        elif t == "chat":
+            pkt = {"slot": slot, "name": str(msg.get("name", f"P{slot}"))[:12], "txt": str(msg.get("txt", ""))[:36]}
+            self._chats.append(pkt); self.send_json({"type": "chat", **pkt})
         elif t == "aud":
             pkt = msg.get("d", {})
             if isinstance(pkt, dict):
@@ -254,6 +257,7 @@ class LanSession:
         elif t == "ev": self._events.append(msg.get("d", {}))
         elif t == "over": self.latest_match_over = msg.get("d", {})
         elif t == "ping": self._pings.append({"slot": int(msg.get("slot", 1)), "txt": str(msg.get("txt", ""))[:18]})
+        elif t == "chat": self._chats.append({"slot": int(msg.get("slot", 1)), "name": str(msg.get("name", "PILOT"))[:12], "txt": str(msg.get("txt", ""))[:36]})
         elif t == "aud":
             pkt = msg.get("d", {})
             if isinstance(pkt, dict): self._audio.append(pkt)
@@ -275,6 +279,11 @@ class LanSession:
         if self.role == "host": self._pings.append({"slot": 1, "txt": str(txt)[:18]}); self.send_json({"type": "ping", "slot": 1, "txt": str(txt)[:18]})
         else: self.send_json({"type": "ping", "txt": str(txt)[:18]})
     def pop_pings(self): p = list(self._pings); self._pings.clear(); return p
+    def send_chat(self, name, txt):
+        pkt = {"slot": self.my_slot, "name": str(name)[:12], "txt": str(txt)[:36]}
+        if self.role == "host": self._chats.append(pkt)
+        self.send_json({"type": "chat", **pkt})
+    def pop_chat(self): c = list(self._chats); self._chats.clear(); return c
     def send_audio(self, pkt): self.send_json({"type": "aud", "d": pkt}, droppable=True)
     def pop_audio(self): a = list(self._audio); self._audio.clear(); return a
     def send_match_over(self, payload): self.send_json({"type": "over", "d": payload})

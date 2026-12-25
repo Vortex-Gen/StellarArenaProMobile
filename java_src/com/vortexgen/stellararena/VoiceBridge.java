@@ -97,7 +97,7 @@ public class VoiceBridge {
                 long sum = 0;
                 for (int i = 0; i < n; i++) sum += Math.abs((int) pcm[i]);
                 int rms = (int) Math.min(100, (sum / n) / 110);
-                if (rms >= 4) hang = 6;
+                if (rms >= 2) hang = 10;
                 else if (hang > 0) hang--;
                 else continue;
                 for (int i = 0; i < n; i++) ulaw[i] = lin2ulaw(pcm[i]);

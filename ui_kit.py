@@ -328,3 +328,40 @@ def edit_callsign_modal(screen, canvas, viewport, clock, fonts, sfx, db, first_r
                 for kr, ch in kbtns:
                     if hit_tap(kr, tap, slop=4) and len(nm) < 10: nm += ch; sfx.play("click"); break
         clock.tick(60)
+
+
+def chat_keyboard_modal(screen, canvas, viewport, clock, fonts, sfx, title="SQUAD CHAT"):
+    msg, tracker = "", UITapTracker()
+    snap = canvas.copy(); dim = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA); dim.fill((4, 6, 14, 212)); snap.blit(dim, (0, 0))
+    box = pygame.Rect(WIDTH // 2 - 440, HEIGHT // 2 - 275, 880, 550)
+    quick = ["READY!", "START!", "CHANGE SHIP", "NICE!"]
+    qbtns = [(pygame.Rect(box.x + 56 + i * 195, box.y + 132, 182, 40), qt) for i, qt in enumerate(quick)]
+    kbtns = [(pygame.Rect(box.centerx - (len(r) * 74) // 2 + ci * 74, box.y + 186 + ri * 58, 66, 48), ch)
+             for ri, r in enumerate(("1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM")) for ci, ch in enumerate(r)]
+    spc_r, del_r = pygame.Rect(box.x + 56, box.bottom - 74, 180, 50), pygame.Rect(box.x + 250, box.bottom - 74, 130, 50)
+    snd_r, cls_r = pygame.Rect(box.x + 410, box.bottom - 74, 240, 50), pygame.Rect(box.right - 200, box.bottom - 74, 144, 50)
+    while True:
+        canvas.blit(snap, (0, 0)); ppos = tracker.pressed_pos(); draw_aaa_card(canvas, box, CYAN, True, 16, 242)
+        t1 = fit_surf(title, fonts["h2"], GOLD, box.width - 40); canvas.blit(t1, (box.centerx - t1.get_width() // 2, box.y + 16))
+        ib = pygame.Rect(box.x + 56, box.y + 62, box.width - 112, 54); draw_glass_panel(canvas, ib, CYAN, 225, 10)
+        cs = fit_surf(msg or "TAP KEYS OR QUICK CHAT...", fonts["h2"], WHITE if msg else GRAY, ib.width - 24)
+        canvas.blit(cs, (ib.x + 16, ib.centery - cs.get_height() // 2))
+        for qr, qt in qbtns: draw_aaa_btn(canvas, qr, qt, fonts["tiny"], GOLD, (28, 38, 66))
+        for kr, ch in kbtns: draw_aaa_btn(canvas, kr, ch, fonts["ui_bold"], CYAN, pressed=bool(ppos and kr.collidepoint(*ppos)))
+        draw_aaa_btn(canvas, spc_r, "SPACE", fonts["small"], GRAY); draw_aaa_btn(canvas, del_r, "DEL", fonts["small"], ORANGE)
+        draw_aaa_btn(canvas, snd_r, "SEND >", fonts["ui_bold"], GREEN, (16, 56, 42)); draw_aaa_btn(canvas, cls_r, "CLOSE", fonts["small"], RED)
+        viewport.present(screen, canvas)
+        q, b, tap = tracker.process(viewport, sfx)
+        if q: return QUIT_TOKEN
+        if b: return None
+        if tap:
+            if hit_tap(cls_r, tap): sfx.play("click"); return None
+            if hit_tap(del_r, tap): msg = msg[:-1]; sfx.play("click")
+            elif hit_tap(spc_r, tap) and len(msg) < 36: msg += " "; sfx.play("click")
+            elif hit_tap(snd_r, tap) and msg.strip(): sfx.play("win"); return msg.strip()[:36]
+            else:
+                for qr, qt in qbtns:
+                    if hit_tap(qr, tap): sfx.play("win"); return qt
+                for kr, ch in kbtns:
+                    if hit_tap(kr, tap, slop=4) and len(msg) < 36: msg += ch; sfx.play("click"); break
+        clock.tick(60)

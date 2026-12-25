@@ -5,9 +5,9 @@ from lifecycle import QUIT_TOKEN
 from net_lan import LanSession
 from voice_chat import get_voice_chat
 from network_guard import get_ad_guard
-from progression import get_ship_upgrades
-from storage import load_settings, save_settings
-from ui_kit import fit_surf, draw_aaa_btn, draw_aaa_card, draw_glass_panel, draw_safe_header, UITapTracker, hit_tap, edit_callsign_modal
+from progression import get_ship_upgrades, is_ship_unlocked
+from storage import load_settings, save_settings, save_db
+from ui_kit import fit_surf, draw_aaa_btn, draw_aaa_card, draw_glass_panel, draw_safe_header, UITapTracker, hit_tap, edit_callsign_modal, chat_keyboard_modal
 
 def _resolve_bg_idx(settings=None, bg_idx=None):
     if bg_idx is not None: return int(bg_idx)
@@ -44,12 +44,14 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
     lan_modes = [("COOP_WAVE", "4P CO-OP WAVES"), ("BOSS_RAID", "4P BOSS RAID"), ("TDM_2V2", "2V2 SQUAD BRAWL"), ("DUEL", "4P FFA / 1V1"), ("COOP_CAMP", "4P CAMPAIGN")]
     arenas = ["walls", "warp"]
     ar_idx, lm_idx = (arenas.index(arena_mode) if arena_mode in arenas else 0), 0
+    unlocked = [k for k in SHIP_CONFIG if k in ships and is_ship_unlocked(db, k)] or [p1_ship]
     drawer_open, d_anim, pulse, tracker, lobby_pings, voice = True, 1.0, 0.0, UITapTracker(), {}, get_voice_chat()
 
     mode_btn, map_btn, bg_btn = pygame.Rect(44, 98, 326, 48), pygame.Rect(382, 98, 178, 48), pygame.Rect(572, 98, 210, 48)
     name_btn, net_tog_btn = pygame.Rect(794, 98, 206, 48), pygame.Rect(1012, 98, 224, 48)
     launch_r = pygame.Rect(790, 628, 446, 62)
-    ping_btns = [(pygame.Rect(44 + i * 116, 636, 108, 48), pt) for i, pt in enumerate(("READY!", "BOSS!", "NICE!", "WAIT!"))]
+    ping_btns = [(pygame.Rect(44 + i * 96, 636, 88, 48), pt) for i, pt in enumerate(("READY!", "BOSS!", "SHIP"))]
+    chat_btn = pygame.Rect(332, 636, 168, 48)
     mic_btn, spk_btn = pygame.Rect(512, 636, 134, 48), pygame.Rect(654, 636, 126, 48)
     host_r, join_r = pygame.Rect(58, 174, 440, 52), pygame.Rect(58, 294, 440, 46)
     keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "DEL"]
@@ -68,6 +70,7 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
         if sess.connected:
             sess.poll()
             for pg in sess.pop_pings(): lobby_pings[int(pg["slot"])] = [pg["txt"], 160]
+            for ch in sess.pop_chat(): lobby_pings[int(ch["slot"])] = [ch["txt"], 220]
             if role == "client" and not meta_sent:
                 sess.send_meta(_build_local_meta(db, p1_ship, arenas[ar_idx], lan_modes[lm_idx][0])); meta_sent = True
             if role == "client" and sess.match_started and sess.start_payload:
@@ -127,7 +130,8 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
                 pb_r = pygame.Rect(sr.x + 28, sr.y + 54, sr.width - 56, 36); draw_glass_panel(canvas, pb_r, GOLD, 235, 8)
                 pt = fit_surf(lobby_pings[sl][0], fonts["small"], GOLD, pb_r.width - 12); canvas.blit(pt, (pb_r.centerx - pt.get_width() // 2, pb_r.centery - pt.get_height() // 2))
 
-        for pr, pt in ping_btns: draw_aaa_btn(canvas, pr, pt, fonts["tiny"], GOLD)
+        for pr, pt in ping_btns: draw_aaa_btn(canvas, pr, pt, fonts["tiny"], CYAN if pt == "SHIP" else GOLD)
+        draw_aaa_btn(canvas, chat_btn, "CHAT KEYBOARD", fonts["tiny"], GOLD)
         draw_aaa_btn(canvas, mic_btn, f"MIC:{voice.mic_mode}", fonts["tiny"], GREEN if voice.mic_mode != "OFF" else GRAY)
         draw_aaa_btn(canvas, spk_btn, "SPK:OFF" if voice.spk_muted else "SPK:ON", fonts["tiny"], RED if voice.spk_muted else CYAN)
         if role == "host":
@@ -169,7 +173,7 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
             if hit_tap(net_tog_btn, tap): drawer_open = not drawer_open; sfx.play("click"); continue
             if hit_tap(name_btn, tap):
                 sfx.play("click")
-                if edit_callsign_modal(screen, canvas, viewport, clock, fonts, sfx, db) == QUIT_TOKEN: voice.stop(); sess.close(); return QUIT_TOKEN
+                if edit_callsign_modal, chat_keyboard_modal(screen, canvas, viewport, clock, fonts, sfx, db) == QUIT_TOKEN: voice.stop(); sess.close(); return QUIT_TOKEN
                 hm = _build_local_meta(db, p1_ship, arenas[ar_idx], lan_modes[lm_idx][0])
                 if role == "host": sess.slots_meta[1] = hm; sess._broadcast_lobby()
                 elif role == "client" and sess.connected: sess.send_meta(hm)
@@ -205,7 +209,19 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
                     if role is None and hit_tap(kr, tap) and not connecting: ip_str = ip_str[:-1] if k == "DEL" else (ip_str + k if len(ip_str) < 15 else ip_str); sfx.play("click")
             elif hit_tap(mic_btn, tap): voice.toggle_mic_quick(); sfx.play("click")
             elif hit_tap(spk_btn, tap): voice.toggle_speaker(); sfx.play("click")
+            elif hit_tap(chat_btn, tap):
+                sfx.play("click"); txt = chat_keyboard_modal(screen, canvas, viewport, clock, fonts, sfx, "LAN SQUAD CHAT")
+                if txt == QUIT_TOKEN: voice.stop(); sess.close(); return QUIT_TOKEN
+                if txt and sess.connected: sess.send_chat(db.get("callsign") or "PILOT", txt)
+                elif txt: lobby_pings[1] = [txt, 220]
             else:
                 for pr, pt in ping_btns:
-                    if hit_tap(pr, tap) and sess.connected: sess.send_ping(pt); sfx.play("click"); break
+                    if hit_tap(pr, tap):
+                        if pt == "SHIP":
+                            p1_ship = unlocked[(unlocked.index(p1_ship) + 1) % len(unlocked)]; db["last_ship"] = p1_ship; save_db(db)
+                            hm = _build_local_meta(db, p1_ship, arenas[ar_idx], lan_modes[lm_idx][0])
+                            if role == "host": sess.slots_meta[1] = hm; sess._broadcast_lobby()
+                            elif role == "client" and sess.connected: sess.send_meta(hm)
+                        elif sess.connected: sess.send_ping(pt)
+                        sfx.play("click"); break
         clock.tick(60)

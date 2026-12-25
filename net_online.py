@@ -78,7 +78,12 @@ def _ssl_context():
     return ssl.create_default_context()
 
 def _open_tls_sock(host, port, timeout=6.0):
-    raw = socket.create_connection((host, port), timeout=timeout)
+    try:
+        infos = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
+        af, st, pr, _, sa = infos[0]
+        raw = socket.socket(af, st, pr); raw.settimeout(timeout); raw.connect(sa)
+    except Exception:
+        raw = socket.create_connection((host, port), timeout=timeout)
     try: raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     except Exception: pass
     return _ssl_context().wrap_socket(raw, server_hostname=host)
@@ -537,7 +542,7 @@ class OnlineSession:
         self.latest_input, self.latest_state = {}, {}
         self.peer_wants_rematch = self.peer_perk_ready = self.host_wave_go = self._host_rematch = False
         self.rematch_slots = set()
-        self._events, self._pings, self._audio = [], [], []
+        self._events, self._pings, self._audio, self._chats = [], [], [], []
         self._last_state_ts = self._last_input_ts = 0.0
         self._my_meta = {}
         self._meta_sent = False
@@ -671,8 +676,10 @@ class OnlineSession:
                 self.latest_input = msg.get("d", {})
         elif t == "ping":
             pkt = {"slot": slot, "txt": str(msg.get("txt", ""))[:18]}
-            self._pings.append(pkt)
-            self.send_json({"type": "ping", **pkt})
+            self._pings.append(pkt); self.send_json({"type": "ping", **pkt})
+        elif t == "chat":
+            pkt = {"slot": slot, "name": str(msg.get("name", f"P{slot}"))[:12], "txt": str(msg.get("txt", ""))[:36]}
+            self._chats.append(pkt); self.send_json({"type": "chat", **pkt})
         elif t == "rematch":
             if msg.get("v", True):
                 self.rematch_slots.add(slot)
@@ -703,6 +710,8 @@ class OnlineSession:
             self.latest_match_over = msg.get("d", {})
         elif t == "ping":
             self._pings.append({"slot": int(msg.get("slot", 1)), "txt": str(msg.get("txt", ""))[:18]})
+        elif t == "chat":
+            self._chats.append({"slot": int(msg.get("slot", 1)), "name": str(msg.get("name", "PILOT"))[:12], "txt": str(msg.get("txt", ""))[:36]})
         elif t == "rematch":
             if msg.get("all"):
                 self.peer_wants_rematch = True
@@ -759,6 +768,12 @@ class OnlineSession:
         self.send_json({"type": "ping", "txt": pkt["txt"]})
     def pop_pings(self):
         out = list(self._pings); self._pings.clear(); return out
+    def send_chat(self, name, txt):
+        pkt = {"slot": self.my_slot, "name": str(name)[:12], "txt": str(txt)[:36]}
+        if self.role == "host": self._chats.append(pkt)
+        self.send_json({"type": "chat", "name": pkt["name"], "txt": pkt["txt"]})
+    def pop_chat(self):
+        out = list(self._chats); self._chats.clear(); return out
     def send_match_over(self, payload): self.send_json({"type": "over", "d": payload})
     def flush_tx_wait(self, sec=0.4):
         t0 = time.monotonic()
