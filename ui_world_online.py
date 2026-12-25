@@ -110,7 +110,7 @@ def world_invite_connect_screen(screen, canvas, viewport, clock, assets, db, sfx
         voice.update(sess, sess.my_slot, my_meta["name"])
         for ch in sess.pop_chat(): chat_log.append((ch["slot"], ch["name"], ch["txt"])); chat_log = chat_log[-3:]
         if 1 in sess.clients: saw_host = True
-        if info["role"] == "client" and ((saw_host and 1 not in sess.clients) or (1 not in sess.clients and st != "CONNECTED" and time.monotonic() > wait_host_by)): break
+        if info["role"] == "client" and ((saw_host and 1 not in sess.clients) or (1 not in sess.clients and time.monotonic() > wait_host_by)): break
         if info.get("public") and info["role"] == "host" and st == "CONNECTED" and time.monotonic() - last_pub > 6.0:
             last_pub = time.monotonic(); lobby.open_public_room(info["room_id"], eff_mode, arena, 1 + len(sess.clients))
         if info["role"] == "client" and 1 in sess.clients and (1 not in sess.slots_meta or sess.my_slot not in sess.slots_meta) and time.monotonic() - last_sync > 1.2:

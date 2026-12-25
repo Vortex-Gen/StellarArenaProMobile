@@ -216,6 +216,7 @@ export class RoomDO extends DurableObject {
       if (peer !== ws) { try { peer.send(out); } catch {} }
     }
   }
+  async webSocketError(ws) { await this.webSocketClose(ws); }
   async webSocketClose(ws) {
     if (this._rl) this._rl.delete(ws);
     const slot = Number(this.ctx.getTags(ws)[0] || 0);
