@@ -57,11 +57,16 @@ export class LobbyDO extends DurableObject {
       const rpVal = Math.max(0, Math.min(99999, Number(body.rp || 0) || 0));
       const secH = body.sec ? await _sha(body.sec) : "";
       if (!secH) return J({ ok: false, err: "NO_SECRET" }, 403);
-      let savedSec = this.secrets.get(dev);
-      if (!savedSec) { savedSec = await this.ctx.storage.get("sec:" + dev); if (savedSec) this.secrets.set(dev, savedSec); }
-      if (savedSec && savedSec !== secH) return J({ ok: false, err: "UNAUTHORIZED" }, 403);
-      if (!savedSec) { this.secrets.set(dev, secH); await this.ctx.storage.put("sec:" + dev, secH); }
-      let tok = this.tokens.get(dev) || await this.ctx.storage.get("tok:" + dev);
+      let rec = this.secrets.get(dev) || await this.ctx.storage.get("sec:" + dev);
+      if (rec && typeof rec === "string") rec = { h: rec, ts: now };
+      const expired = !rec || (now - rec.ts) >= 900000;
+      if (!expired && rec.h !== secH) return J({ ok: false, err: "UNAUTHORIZED" }, 403);
+      const rebind = expired || rec.h !== secH;
+      if (rebind || (now - rec.ts) > 180000) {
+        rec = { h: secH, ts: now };
+        this.secrets.set(dev, rec); await this.ctx.storage.put("sec:" + dev, rec);
+      }
+      let tok = rebind ? null : (this.tokens.get(dev) || await this.ctx.storage.get("tok:" + dev));
       if (!tok) { tok = crypto.randomUUID().slice(0, 12); await this.ctx.storage.put("tok:" + dev, tok); }
       this.tokens.set(dev, tok);
       this.players.set(dev, {
