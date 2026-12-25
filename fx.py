@@ -24,7 +24,8 @@ def get_wrapped_positions(x, y, margin, arena_mode, w=ARENA_W, h=ARENA_H):
 def _get_glow(color, rad):
     rq = max(4, int(round(rad / 2.0) * 2)); key = (tuple(color[:3]), rq); s = _GLOW_CACHE.get(key)
     if s is None:
-        if len(_GLOW_CACHE) > 96: _GLOW_CACHE.clear()
+        if len(_GLOW_CACHE) > 96:
+            for _k in list(_GLOW_CACHE.keys())[:24]: _GLOW_CACHE.pop(_k, None)
         sz = rq * 2 + 2; s = pygame.Surface((sz, sz), pygame.SRCALPHA); c = (sz // 2, sz // 2)
         pygame.draw.circle(s, (*color[:3], 48), c, rq); pygame.draw.circle(s, (*color[:3], 110), c, max(2, int(rq * 0.6)))
         pygame.draw.circle(s, (min(255, color[0] + 95), min(255, color[1] + 95), min(255, color[2] + 95), 220), c, max(1, int(rq * 0.28)))
@@ -80,7 +81,8 @@ class FXManager:
     def _get_txt_surf(self, text, color):
         k = (str(text), tuple(color[:3])); s = _TXT_CACHE.get(k)
         if s is None:
-            if len(_TXT_CACHE) > 160: _TXT_CACHE.clear()
+            if len(_TXT_CACHE) > 160:
+                for _k in list(_TXT_CACHE.keys())[:40]: _TXT_CACHE.pop(_k, None)
             s = self.fonts["dmg"].render(str(text), True, color); _TXT_CACHE[k] = s
         return s
 

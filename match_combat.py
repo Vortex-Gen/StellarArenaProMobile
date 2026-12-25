@@ -193,11 +193,11 @@ def pack_lan_state(p1, p2, enemies, bullets, asteroids, missiles, powerups, fx, 
         "p1": _ps(p1), "p2": _ps(p2) if p2 else None, "pl": {str(k): _ps(v) for k, v in pmap.items()},
         "en": en_pkt, "w": wave_num, "sc": score,
         "b": [{"x": round(b["x"], 1), "y": round(b["y"], 1), "vx": round(b["vx"], 1), "vy": round(b["vy"], 1),
-               "shape": b.get("shape", "bolt"), "angle": round(b.get("angle", 0.0), 1), "radius": b["radius"], "color": list(b["color"])} for b in bullets[:44]],
+               "shape": b.get("shape", "bolt"), "angle": round(b.get("angle", 0.0), 1), "radius": b["radius"], "color": list(b["color"])} for b in bullets[:88]],
         "ast": [{"x": round(a.x, 1), "y": round(a.y, 1), "r": int(a.radius), "t": 1 if a.size_tier == "large" else 0, "f": int(a.frame_idx)} for a in asteroids[:8]],
         "msl": [{"x": round(m.x, 1), "y": round(m.y, 1), "a": round(m.angle, 1), "c": list(m.color)} for m in missiles[:12]],
         "pu": [{"x": round(p.x, 1), "y": round(p.y, 1), "k": p.kind, "l": int(p.life)} for p in powerups[:5]],
-        "orbs": [[round(o[0], 1), round(o[1], 1), "s" if o[4] == "shard" else "e"] for o in fx.orbs[:24]],
+        "orbs": [[round(o[0], 1), round(o[1], 1), "s" if o[4] == "shard" else "e"] for o in fx.orbs[:32]],
         "hz": hz_pkt,
     }
 
@@ -234,3 +234,5 @@ def draw_lan_enemies(surface, ships_assets, en_snap, arena_mode):
             hp_r = max(0.0, e["hp"] / max(1.0, e["mhp"]))
             pygame.draw.rect(surface, (30, 14, 22), (sx - 22, sy - 34, 44, 5))
             pygame.draw.rect(surface, RED, (sx - 22, sy - 34, int(44 * hp_r), 5))
+            sh_v = float(e.get("sh", 0))
+            if sh_v > 0: pygame.draw.rect(surface, CYAN, (sx - 22, sy - 28, int(44 * min(1.0, sh_v / max(1.0, e["mhp"] * 0.6))), 3))

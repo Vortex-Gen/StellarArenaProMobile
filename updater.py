@@ -37,7 +37,8 @@ def check_for_update_async(force=False):
                 if isinstance(data, dict) and int(data.get("latest_code", 0)) > int(VERSION_CODE):
                     dl = str(data.get("download_url", ""))
                     pu = urlparse(dl)
-                    if pu.scheme == "https" and pu.hostname == "github.com" and pu.path.startswith("/Vortex-Gen/StellarArenaProMobile/"): _STATE["info"] = data
+                    sha = str(data.get("sha256", "")).strip().lower()
+                    if pu.scheme == "https" and pu.hostname == "github.com" and pu.path.startswith(("/Vortex-Gen/StellarArenaProMobile/releases/download/", "/Vortex-Gen/StellarArenaProMobile/releases/latest/download/")) and len(sha) == 64 and all(c in "0123456789abcdef" for c in sha): _STATE["info"] = data
         except Exception:
             pass
 
@@ -78,7 +79,7 @@ def _start_download(url, expected_sha=''):
                         done += len(chunk)
                         _STATE["dl_mb"] = (done / 1048576.0, total / 1048576.0)
                         _STATE["dl_prog"] = (done / float(total)) if total > 0 else 0.5
-            if expected_sha and h.hexdigest().lower() != expected_sha.lower(): raise RuntimeError('SHA256 MISMATCH')
+            if len(expected_sha) != 64 or h.hexdigest().lower() != expected_sha.lower(): raise RuntimeError('SHA256 MISMATCH')
             os.replace(tmp, dest)
             _STATE["dl_status"] = "READY"
         except Exception as exc:

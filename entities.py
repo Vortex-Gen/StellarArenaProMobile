@@ -4,7 +4,7 @@ from collections import deque
 import pygame
 from config import (
     ARENA_W, ARENA_H, ROT_STEP, SHIP_CONFIG, UPGRADE_CONFIG, TRAILS_CONFIG,
-    PILOTS_CONFIG, SQUAD_BONDS, BOSS_ASSET_KEY, BOSS_KEYS, WHITE, CYAN, MAGENTA, GREEN, YELLOW, GOLD, ORANGE, RED, PURPLE,
+    PILOTS_CONFIG, CHIPS_CONFIG, SQUAD_BONDS, BOSS_ASSET_KEY, BOSS_KEYS, WHITE, CYAN, MAGENTA, GREEN, YELLOW, GOLD, ORANGE, RED, PURPLE,
 )
 from assets_loader import get_tinted_ship_pack, ensure_ship_rot_cache
 from fx import wrapped_delta, wrapped_dist, get_wrapped_positions
@@ -30,9 +30,11 @@ class Spaceship:
     def __init__(self, ship_assets, x, y, image_key, side, upgrades=None, skin_id="default", trail_id="default",
                  pilot_id="pilot_nova", pet_id="none", pet_assets=None, chips=None, evo_lv=0, vfx_assets=None, proj_assets=None):
         cfg = SHIP_CONFIG.get(image_key, next(iter(SHIP_CONFIG.values())))
-        upg, bon = upgrades or {}, UPGRADE_CONFIG["bonuses"]
+        raw_upg, bon = upgrades or {}, UPGRADE_CONFIG["bonuses"]
+        mlv = UPGRADE_CONFIG["max_level"]
+        upg = {k: max(0, min(mlv, int(raw_upg.get(k, 0) or 0))) for k in ("hp", "shield", "speed", "cd")}
         p_bon = PILOTS_CONFIG.get(pilot_id, {}).get("bonus", {})
-        self.chips, self.evo_lv = set(chips or ()), int(evo_lv)
+        self.chips, self.evo_lv = set([c for c in (chips or ()) if c in CHIPS_CONFIG][:4]), max(0, min(3, int(evo_lv)))
         self.vfx_assets, self.proj_assets = vfx_assets or {}, proj_assets or {}
         self.x, self.y, self.vx, self.vy = float(x), float(y), 0.0, 0.0
         self.angle = 0.0 if side in ("left", "p1", "p3") else 180.0
@@ -71,7 +73,7 @@ class Spaceship:
         self.invuln_timer = self.hit_flash = self.jam_timer = self.reflect_timer = self.chrono_timer = self.magnet_timer = 0
         self.downed_timer = self.revive_prog = 0
         self._phoenix_used = self._cloak_used = False
-        self.thrusting, self.damage_dealt, self.dash_cd, self.graze_count, self.crit_count, self.dmg_mult = False, 0, 0, 0, 0, 1.0
+        self.thrusting, self.damage_dealt, self.dash_cd, self.graze_count, self.crit_count, self.dmg_mult, self.fever_timer = False, 0, 0, 0, 0, 1.0, 0
         self.trail = deque(maxlen=10)
 
     def _hardpoint_pos(self, fwd, side_off):
@@ -157,7 +159,7 @@ class Spaceship:
             for en in (enemies or ()):
                 if en.health > 0:
                     dx, dy = wrapped_delta(self.x, self.y, en.x, en.y, arena_mode)
-                    if 0 < dx * math.cos(rad) - dy * math.sin(rad) < 1200 and abs(dx * math.sin(rad) + dy * math.cos(rad)) < 62:
+                    if 0 < dx * math.cos(rad) - dy * math.sin(rad) < 1200 and abs(dx * math.sin(rad) + dy * math.cos(rad)) < 38 + en.radius:
                         en.take_damage(78, fx, sfx, self, False, True)
                         fx.add_explosion_sprite(en.x, en.y, 130)
             fx.add_text(self.x, self.y - 34, "ORBITAL BEAM!", GOLD)
@@ -338,7 +340,7 @@ class Spaceship:
             elif self.y > ARENA_H - self.radius: self.y, self.vy = ARENA_H - self.radius, -abs(self.vy) * 0.75
         self.trail.append(self._hardpoint_pos(self.thrusters[0][0] + 4, 0))
         for attr in ("cooldown", "ability_cd", "missile_cd", "overdrive_timer", "invuln_timer",
-                     "hit_flash", "jam_timer", "reflect_timer", "chrono_timer", "magnet_timer", "dash_cd"):
+                     "hit_flash", "jam_timer", "reflect_timer", "chrono_timer", "magnet_timer", "dash_cd", "fever_timer"):
             v = getattr(self, attr)
             if v > 0:
                 setattr(self, attr, v - 1)
@@ -401,7 +403,7 @@ class Spaceship:
             for en in (enemies or ()):
                 if en.health > 0:
                     dx, dy = wrapped_delta(mx, my, en.x, en.y, arena_mode)
-                    if 0 < dx * math.cos(rad) - dy * math.sin(rad) < 620 and abs(dx * math.sin(rad) + dy * math.cos(rad)) < 26:
+                    if 0 < dx * math.cos(rad) - dy * math.sin(rad) < 620 and abs(dx * math.sin(rad) + dy * math.cos(rad)) < 14 + en.radius:
                         dm, ic = self._dmg_mult(); en.take_damage(10.5 * dm, fx, sfx, self, False, ic)
             sfx.play("beam", min_gap=0.08)
             cd = 7

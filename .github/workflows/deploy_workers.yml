@@ -1,0 +1,38 @@
+name: Deploy Cloudflare Workers
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'cloudflare_online/**'
+      - 'cloudflare_worker/**'
+      - '.github/workflows/deploy_workers.yml'
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: chk
+        env:
+          CF_TOK: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CF_TOK" ] && [ -n "$CF_ACC" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; fi
+      - name: Deploy Online Relay (stellararenapromobile)
+        if: steps.chk.outputs.ok == '1'
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: cloudflare_online
+          command: deploy
+      - name: Deploy Guard & Updater (stellar-guard)
+        if: steps.chk.outputs.ok == '1'
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: cloudflare_worker
+          command: deploy

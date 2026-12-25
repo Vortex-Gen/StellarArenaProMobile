@@ -6,6 +6,7 @@ const J = (obj, st = 200) => new Response(JSON.stringify(obj), { status: st, hea
 export class LobbyDO extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
+    this.env = env;
     this.players = new Map();
     this.invites = new Map();
     this.outcomes = new Map();
@@ -25,15 +26,23 @@ export class LobbyDO extends DurableObject {
     for (const [k, v] of this.rl) if (now - v.t > 15000) this.rl.delete(k);
     for (const [k, v] of this.doneResp) if (now > v.exp) this.doneResp.delete(k);
   }
+  async _checkTok(rk, tok) {
+    if (!rk || !tok) return false;
+    let cur = this.tokens.get(rk);
+    if (!cur) { cur = await this.ctx.storage.get("tok:" + rk); if (cur) this.tokens.set(rk, cur); }
+    return Boolean(cur && cur === tok);
+  }
+  async _initRoom(rid, hk) {
+    try { await this.env.ROOM.get(this.env.ROOM.idFromName(rid)).fetch("https://do/init?hk=" + encodeURIComponent(hk)); } catch {}
+  }
   async fetch(req) {
     const u = new URL(req.url), now = Date.now();
     this._prune(now);
     let body = {};
     if (req.method === "POST") { try { body = await req.json(); } catch { body = {}; } }
-
-        const rk = (body.from_dev || body.dev || "");
+    const rk = String(body.from_dev || body.dev || "");
     if (u.pathname.endsWith("/invite") || u.pathname.endsWith("/respond") || u.pathname.endsWith("/matchmake") || u.pathname.endsWith("/room_open")) {
-      if (!rk || !this.tokens.has(rk) || !body.tok || body.tok !== this.tokens.get(rk)) return J({ ok: false, err: "UNAUTHORIZED" }, 403);
+      if (!(await this._checkTok(rk, body.tok))) return J({ ok: false, err: "UNAUTHORIZED" }, 403);
     }
     if (rk && (u.pathname.endsWith("/invite") || u.pathname.endsWith("/matchmake") || u.pathname.endsWith("/room_open"))) {
       const r = this.rl.get(rk) || { n: 0, t: now };
@@ -48,9 +57,12 @@ export class LobbyDO extends DurableObject {
       const rpVal = Math.max(0, Math.min(99999, Number(body.rp || 0) || 0));
       const secH = body.sec ? await _sha(body.sec) : "";
       if (!secH) return J({ ok: false, err: "NO_SECRET" }, 403);
-      if (this.secrets.has(dev) && this.secrets.get(dev) !== secH) return J({ ok: false, err: "UNAUTHORIZED" }, 403);
-      this.secrets.set(dev, secH);
-      const tok = this.tokens.get(dev) || crypto.randomUUID().slice(0, 12);
+      let savedSec = this.secrets.get(dev);
+      if (!savedSec) { savedSec = await this.ctx.storage.get("sec:" + dev); if (savedSec) this.secrets.set(dev, savedSec); }
+      if (savedSec && savedSec !== secH) return J({ ok: false, err: "UNAUTHORIZED" }, 403);
+      if (!savedSec) { this.secrets.set(dev, secH); await this.ctx.storage.put("sec:" + dev, secH); }
+      let tok = this.tokens.get(dev) || await this.ctx.storage.get("tok:" + dev);
+      if (!tok) { tok = crypto.randomUUID().slice(0, 12); await this.ctx.storage.put("tok:" + dev, tok); }
       this.tokens.set(dev, tok);
       this.players.set(dev, {
         dev, name: String(body.name || "PILOT").replace(/[^\w .-]/g, "").slice(0, 12) || "PILOT",
@@ -60,7 +72,7 @@ export class LobbyDO extends DurableObject {
       const list = Array.from(this.players.values()).sort((a, b) => b.ts - a.ts).slice(0, 40);
       const out = this.outcomes.get(dev) || null;
       if (out) this.outcomes.delete(dev);
-      const openRooms = Array.from(this.rooms.values()).slice(0, 12);
+      const openRooms = Array.from(this.rooms.values()).map(({ owner, ...pub }) => pub).slice(0, 12);
       return J({ ok: true, tok, count: Math.max(0, this.players.size - 1), total: this.players.size, players: list, rooms: openRooms, incoming: this.invites.get(dev) || null, outcome: out });
     }
     if (u.pathname.endsWith("/invite")) {
@@ -84,9 +96,11 @@ export class LobbyDO extends DurableObject {
       if (!inv || inv.id !== iid) return J({ ok: false, err: "INVITE EXPIRED" });
       this.invites.delete(dev);
       if (act === "ACCEPT") {
-        const room_id = inv.room_id || ("r_" + inv.id + "_" + (now % 10000));
+        const room_id = inv.room_id || ("r_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12));
+        const hk = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+        await this._initRoom(room_id, hk);
         this.outcomes.set(inv.from_dev, {
-          id: inv.id, state: "ACCEPTED", room_id, mode: inv.mode, arena: inv.arena,
+          id: inv.id, state: "ACCEPTED", room_id, hk, mode: inv.mode, arena: inv.arena,
           peer_name: String(body.meta?.name || "ACE"), peer_meta: body.meta || {}, exp: now + 16000
         });
         const rAcc = { ok: true, state: "ACCEPTED", room_id, mode: inv.mode, arena: inv.arena, host_meta: inv.meta };
@@ -100,10 +114,12 @@ export class LobbyDO extends DurableObject {
       if (!dev) return J({ ok: false, err: "no_dev" }, 400);
       if (body.cancel) { this.mmQueue.delete(dev); return J({ ok: true, state: "CANCELLED" }); }
       for (const [odeV, o] of this.mmQueue) {
-        if (odeV !== dev && o.mode === mode) {
+        if (odeV !== dev && o.mode === mode && o.arena === arena) {
           this.mmQueue.delete(odeV);
-          const room_id = "mm_" + crypto.randomUUID().slice(0, 8);
-          this.outcomes.set(odeV, { state: "ACCEPTED", room_id, mode, arena, peer_meta: body.meta || {}, exp: now + 16000 });
+          const room_id = "mm_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+          const hk = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+          await this._initRoom(room_id, hk);
+          this.outcomes.set(odeV, { state: "ACCEPTED", room_id, hk, mode, arena, peer_meta: body.meta || {}, exp: now + 16000 });
           return J({ ok: true, state: "MATCHED", room_id, role: "client", slot: 2, mode, arena, host_meta: o.meta || {} });
         }
       }
@@ -111,14 +127,16 @@ export class LobbyDO extends DurableObject {
       return J({ ok: true, state: "WAITING" });
     }
     if (u.pathname.endsWith("/room_open")) {
-      const rid = String(body.room_id || "").slice(0, 20);
+      const rid = String(body.room_id || "").slice(0, 24);
       if (!rid) return J({ ok: false }, 400);
+      const ex = this.rooms.get(rid);
+      if (ex && ex.owner !== rk) return J({ ok: false, err: "FORBIDDEN" }, 403);
       if (body.close) { this.rooms.delete(rid); return J({ ok: true }); }
-      if (!this.rooms.has(rid) && this.rooms.size >= 32) return J({ ok: false, err: "ROOMS FULL" }, 429);
+      if (!ex && this.rooms.size >= 32) return J({ ok: false, err: "ROOMS FULL" }, 429);
       this.rooms.set(rid, {
-        room_id: rid, host_name: String(body.host_name || "PILOT").slice(0, 12),
+        owner: rk, room_id: rid, host_name: String(body.host_name || "PILOT").slice(0, 12),
         mode: String(body.mode || "COOP_WAVE"), arena: String(body.arena || "walls"),
-        cnt: Number(body.cnt || 1), max: 4, exp: now + 20000
+        cnt: Math.max(1, Math.min(4, Number(body.cnt || 1))), max: 4, exp: now + 20000
       });
       return J({ ok: true });
     }
@@ -128,12 +146,28 @@ export class LobbyDO extends DurableObject {
 
 export class RoomDO extends DurableObject {
   async fetch(req) {
-    if (req.headers.get("Upgrade") !== "websocket") return new Response("Expected WebSocket", { status: 426 });
     const u = new URL(req.url);
+    if (u.pathname.endsWith("/init")) {
+      const hk = u.searchParams.get("hk") || "";
+      if (hk) await this.ctx.storage.put("hk", hk);
+      return new Response("ok");
+    }
+    if (req.headers.get("Upgrade") !== "websocket") return new Response("Expected WebSocket", { status: 426 });
     const used = new Set();
     for (const ws of this.ctx.getWebSockets()) { const t = this.ctx.getTags(ws)[0]; if (t) used.add(Number(t)); }
     let slot = Number(u.searchParams.get("slot") || "0");
-    if (slot === 1) { if (used.has(1)) slot = 0; } else { slot = [2, 3, 4].find(s => !used.has(s)) || 0; }
+    if (slot === 1) {
+      if (used.has(1)) return new Response("Host Active", { status: 409 });
+      const savedHk = await this.ctx.storage.get("hk");
+      const reqHk = u.searchParams.get("hk") || "";
+      if (savedHk && savedHk !== reqHk) return new Response("Forbidden", { status: 403 });
+      if (!savedHk) {
+        if (!reqHk) return new Response("Forbidden", { status: 403 });
+        await this.ctx.storage.put("hk", reqHk);
+      }
+    } else {
+      slot = [2, 3, 4].find(s => !used.has(s)) || 0;
+    }
     if (!slot) return new Response("Room Full", { status: 409 });
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);

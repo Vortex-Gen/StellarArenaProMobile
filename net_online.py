@@ -382,12 +382,12 @@ class WorldLobby:
 
     def send_invite(self, to_dev, mode="ARCADE", arena="walls", meta=None, room_id=""):
         with self._lock:
-            prof = dict(self._profile)
+            prof, tok = dict(self._profile), self._tok
             self.pending_out = str(to_dev)
         def _work():
             try:
                 res = _http_post_json("/lobby/invite", {
-                    "from_dev": prof["dev"], "tok": self._tok, "from_name": prof["name"],
+                    "from_dev": prof["dev"], "tok": tok, "from_name": prof["name"],
                     "from_rank": prof["rank"], "to_dev": str(to_dev),
                     "mode": str(mode), "arena": str(arena), "room_id": str(room_id or ""), "meta": meta or {},
                 })
@@ -407,12 +407,12 @@ class WorldLobby:
     def respond_invite(self, invite_id, action, meta=None):
         act = str(action).upper()
         with self._lock:
-            prof = dict(self._profile)
+            prof, tok = dict(self._profile), self._tok
             self.incoming = None
         def _work():
             try:
                 res = _http_post_json("/lobby/respond", {
-                    "dev": prof["dev"], "invite_id": str(invite_id),
+                    "dev": prof["dev"], "tok": tok, "invite_id": str(invite_id),
                     "action": act, "meta": meta or {},
                 })
                 if not res.get("ok"):
@@ -439,10 +439,10 @@ class WorldLobby:
         if not cancel and now - self._act_ts.get("mm", 0.0) < 0.6: return
         self._act_ts["mm"] = now
         with self._lock:
-            prof = dict(self._profile); self.mm_waiting = not cancel
+            prof, tok = dict(self._profile), self._tok; self.mm_waiting = not cancel
         def _work():
             try:
-                res = _http_post_json("/lobby/matchmake", {"dev": prof["dev"], "tok": self._tok, "mode": str(mode), "arena": str(arena), "meta": meta or {}, "cancel": bool(cancel)})
+                res = _http_post_json("/lobby/matchmake", {"dev": prof["dev"], "tok": tok, "mode": str(mode), "arena": str(arena), "meta": meta or {}, "cancel": bool(cancel)})
                 if res.get("state") == "MATCHED" and res.get("room_id"):
                     with self._lock:
                         self.mm_waiting = False
@@ -460,10 +460,10 @@ class WorldLobby:
         threading.Thread(target=_work, daemon=True).start()
 
     def open_public_room(self, room_id, mode="COOP_WAVE", arena="walls", cnt=1, close=False):
-        with self._lock: prof = dict(self._profile)
+        with self._lock: prof, tok = dict(self._profile), self._tok
         def _work():
             try:
-                _http_post_json("/lobby/room_open", {"room_id": str(room_id), "dev": prof["dev"], "tok": self._tok, "host_name": prof["name"], "mode": str(mode), "arena": str(arena), "cnt": int(cnt), "close": bool(close)})
+                _http_post_json("/lobby/room_open", {"room_id": str(room_id), "dev": prof["dev"], "tok": tok, "host_name": prof["name"], "mode": str(mode), "arena": str(arena), "cnt": int(cnt), "close": bool(close)})
             except Exception: pass
         threading.Thread(target=_work, daemon=True).start()
 
@@ -495,6 +495,7 @@ class WorldLobby:
                                         "my_slot": 1,
                                         "mode": str(out.get("mode", "ARCADE")),
                                         "arena": str(out.get("arena", "walls")),
+                                        "hk": str(out.get("hk", "")),
                                         "peer_meta": out.get("peer_meta") or {},
                                     }
                             elif st == "DECLINED":
@@ -542,7 +543,7 @@ class OnlineSession:
         self._meta_sent = False
         self.room_id = ""
 
-    def open_room(self, room_id, role, my_slot, my_meta=None, lan_mode="COOP_WAVE", arena_mode="walls"):
+    def open_room(self, room_id, role, my_slot, my_meta=None, lan_mode="COOP_WAVE", arena_mode="walls", hk=""):
         self.close()
         self.room_id = str(room_id)
         self.role = role
@@ -551,7 +552,8 @@ class OnlineSession:
         self._my_meta = dict(my_meta or {})
         self.slots_meta = {self.my_slot: dict(self._my_meta)} if self._my_meta else {}
         self._meta_sent = False
-        self.ws = _MiniWS(f"/room/{self.room_id}?slot={self.my_slot}")
+        qs = f"?slot={self.my_slot}" + (f"&hk={hk}" if hk else "")
+        self.ws = _MiniWS(f"/room/{self.room_id}{qs}")
         return True
 
     def poll_connect(self):

@@ -92,16 +92,17 @@ def world_invite_connect_screen(screen, canvas, viewport, clock, assets, db, sfx
     fonts, ships, tracker, voice = assets["fonts"], assets["ships"], UITapTracker(), get_voice_chat()
     eff_mode, arena = map_online_mode(info.get("mode")), str(info.get("arena", "walls"))
     sess, my_meta = OnlineSession(), build_online_meta(db, ship, arena, eff_mode, dev_id)
-    sess.open_room(info["room_id"], info["role"], info["my_slot"], my_meta, eff_mode, arena)
+    sess.open_room(info["room_id"], info["role"], info["my_slot"], my_meta, eff_mode, arena, hk=str(info.get("hk", "")))
     if info.get("peer_meta") and info["role"] == "client": sess.slots_meta[1] = dict(info["peer_meta"])
     sync_lobby_profile(db, ship, "IN MATCH", dev_id)
     mic_r, spk_r = pygame.Rect(44, HEIGHT - 76, 178, 52), pygame.Rect(234, HEIGHT - 76, 162, 52)
     go_r, cancel_r = pygame.Rect(WIDTH - 414, HEIGHT - 76, 224, 52), pygame.Rect(WIDTH - 178, HEIGHT - 76, 134, 52)
-    deadline, pulse, auto_go, last_pub, last_sync = time.monotonic() + 300.0, 0.0, bool(info.get("auto_go", eff_mode == "DUEL")), 0.0, 0.0
+    deadline, wait_host_by, pulse, auto_go, last_pub, last_sync = time.monotonic() + 300.0, time.monotonic() + 35.0, 0.0, bool(info.get("auto_go", eff_mode == "DUEL")), 0.0, 0.0
     lobby = get_world_lobby()
     while time.monotonic() < deadline:
         pulse += 0.08; sess.poll(); st = sess.poll_connect()
         voice.update(sess, sess.my_slot, my_meta["name"])
+        if info["role"] == "client" and 1 not in sess.clients and time.monotonic() > wait_host_by: break
         if info.get("public") and info["role"] == "host" and time.monotonic() - last_pub > 6.0:
             last_pub = time.monotonic(); lobby.open_public_room(info["room_id"], eff_mode, arena, 1 + len(sess.clients))
         if info["role"] == "client" and 1 in sess.clients and (1 not in sess.slots_meta or sess.my_slot not in sess.slots_meta) and time.monotonic() - last_sync > 1.2:
@@ -159,7 +160,7 @@ def world_invite_connect_screen(screen, canvas, viewport, clock, assets, db, sfx
         if tap:
             if hit_tap(mic_r, tap): voice.toggle_mic_quick(); sfx.play("click")
             elif hit_tap(spk_r, tap): voice.toggle_speaker(); sfx.play("click")
-            elif st == "FAILED" and hit_tap(go_r, tap): sess.open_room(info["room_id"], info["role"], info["my_slot"], my_meta, eff_mode, arena); sfx.play("click")
+            elif st == "FAILED" and hit_tap(go_r, tap): sess.open_room(info["room_id"], info["role"], info["my_slot"], my_meta, eff_mode, arena, hk=str(info.get("hk", ""))); sfx.play("click")
             elif info["role"] == "host" and sess.connected and hit_tap(go_r, tap): auto_go = True; sfx.play("win")
         clock.tick(60)
     voice.stop(); sess.close(); return None

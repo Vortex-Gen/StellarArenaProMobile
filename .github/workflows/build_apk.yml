@@ -171,6 +171,7 @@ jobs:
           elif [ "$REL_APK" != "bin/stellararena-release-signed.apk" ]; then
             cp "$REL_APK" bin/stellararena-release-signed.apk
           fi
+          sha256sum bin/stellararena-release-signed.apk | tee bin/release-sha256.txt
       - uses: actions/upload-artifact@v4
         if: (github.event_name == 'push' || inputs.build_type == 'both') && env.SIGN_MODE == 'signed'
         with:

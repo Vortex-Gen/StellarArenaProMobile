@@ -36,7 +36,8 @@ def update_ai_ship(ship, target, asteroids, powerups, bullets, missiles, arena_m
     if dist > pref_d + 45: mx += dx / dist; my += dy / dist
     elif dist < prof["min_dist"]: mx -= (dx / dist) * 1.1; my -= (dy / dist) * 1.1
     else:
-        sd = 1.0 if ((ship.x + ship.y) % 200 < 100) else -1.0
+        ship._strafe_t = (getattr(ship, "_strafe_t", id(ship) % 180) + 1) % 180
+        sd = 1.0 if ship._strafe_t < 90 else -1.0
         mx += (-dy / dist) * prof["strafe"] * sd; my += (dx / dist) * prof["strafe"] * sd
 
     if powerups and hp_ratio < 0.85:

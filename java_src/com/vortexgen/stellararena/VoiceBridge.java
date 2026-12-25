@@ -24,6 +24,7 @@ public class VoiceBridge {
     private static volatile boolean spkMuted = false;
     private static volatile AudioTrack track = null;
     private static Thread capThread = null;
+    private static final Object AUDIO_LOCK = new Object();
 
     public static boolean hasMicPerm(Activity a) {
         if (a == null) return false;
@@ -56,15 +57,19 @@ public class VoiceBridge {
     public static boolean setMicEnabled(Activity a, boolean on) {
         if (!on) { running.set(false); return true; }
         if (!hasMicPerm(a)) { requestMicPerm(a); return false; }
-        if (running.compareAndSet(false, true)) {
-            capThread = new Thread(VoiceBridge::captureLoop, "StellarMic");
-            capThread.setDaemon(true);
-            capThread.start();
+        synchronized (AUDIO_LOCK) {
+            if (capThread != null && capThread.isAlive()) { running.set(false); try { capThread.join(140); } catch (InterruptedException ignored) {} }
+            if (running.compareAndSet(false, true)) {
+                capThread = new Thread(VoiceBridge::captureLoop, "StellarMic");
+                capThread.setDaemon(true);
+                capThread.start();
+            }
         }
         return true;
     }
 
     public static void setSpeakerMuted(boolean muted) { spkMuted = muted; }
+    public static void stopAll() { running.set(false); synchronized (AUDIO_LOCK) { if (track != null) { try { track.stop(); track.release(); } catch (Throwable ignored) {} track = null; } } txQ.clear(); }
     public static String pollFrame() { return txQ.poll(); }
 
     private static void captureLoop() {

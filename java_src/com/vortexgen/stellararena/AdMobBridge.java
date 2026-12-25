@@ -25,6 +25,7 @@ import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class AdMobBridge {
     private static final String TEST_REWARDED_ID = "ca-app-pub-3940256099942544/5224354917";
@@ -38,8 +39,8 @@ public class AdMobBridge {
 
     private static volatile long showingSinceMs = 0L, lastRwdFailMs = 0L, lastIntFailMs = 0L;
     private static volatile boolean debugBuild = false, nonPersonalized = false;
-    private static volatile RewardedAd rewardedAd = null;
-    private static volatile InterstitialAd interstitialAd = null;
+    private static final AtomicReference<RewardedAd> rewardedAd = new AtomicReference<>(null);
+    private static final AtomicReference<InterstitialAd> interstitialAd = new AtomicReference<>(null);
     private static volatile boolean rewardEarned = false, rewardedClosed = true, interstitialClosed = true;
     private static volatile String lastAdError = "", pendingRewardedId = null, pendingInterstitialId = null;
 
@@ -102,11 +103,11 @@ public class AdMobBridge {
     public static void setNonPersonalized(final boolean npa) { nonPersonalized = npa; }
     public static boolean isInitialized() { return initialized.get(); }
     public static boolean isDebugBuild() { return debugBuild; }
-    public static boolean isRewardedReady() { return rewardedAd != null; }
+    public static boolean isRewardedReady() { return rewardedAd.get() != null; }
     public static boolean isRewardedLoading() { return loadingRewarded.get(); }
     public static boolean isRewardEarned() { return rewardEarned; }
     public static boolean isRewardedClosed() { return rewardedClosed; }
-    public static boolean isInterstitialReady() { return interstitialAd != null; }
+    public static boolean isInterstitialReady() { return interstitialAd.get() != null; }
     public static boolean isInterstitialLoading() { return loadingInterstitial.get(); }
     public static boolean isInterstitialClosed() { return interstitialClosed; }
     public static String getLastAdError() { return lastAdError; }
@@ -118,7 +119,7 @@ public class AdMobBridge {
     }
 
     private static void loadRewardedCtx(final Context appCtx, final String unitId) {
-        if (appCtx == null || rewardedAd != null) return;
+        if (appCtx == null || rewardedAd.get() != null) return;
         if ((System.currentTimeMillis() - lastRwdFailMs) < 6000L) return;
         final String safeId = (unitId == null) ? "" : unitId;
         if (!initialized.get()) { pendingRewardedId = safeId; return; }
@@ -129,10 +130,10 @@ public class AdMobBridge {
                 try {
                     RewardedAd.load(appCtx, resolved, buildAdRequest(), new RewardedAdLoadCallback() {
                         @Override public void onAdLoaded(@NonNull RewardedAd ad) {
-                            rewardedAd = ad; loadingRewarded.set(false); lastAdError = ""; lastRwdFailMs = 0L;
+                            rewardedAd.set(ad); loadingRewarded.set(false); lastAdError = ""; lastRwdFailMs = 0L;
                         }
                         @Override public void onAdFailedToLoad(@NonNull LoadAdError err) {
-                            rewardedAd = null; loadingRewarded.set(false); lastRwdFailMs = System.currentTimeMillis();
+                            rewardedAd.set(null); loadingRewarded.set(false); lastRwdFailMs = System.currentTimeMillis();
                             lastAdError = "rwd_" + err.getCode() + ":" + err.getMessage();
                         }
                     });
@@ -143,12 +144,11 @@ public class AdMobBridge {
 
     public static boolean showRewarded(final Activity activity) {
         if (showingAd.get() && (System.currentTimeMillis() - showingSinceMs) > 150000L) showingAd.set(false);
-        if (!isActivityAlive(activity) || rewardedAd == null) return false;
+        if (!isActivityAlive(activity) || rewardedAd.get() == null) return false;
         if (!showingAd.compareAndSet(false, true)) return false;
         showingSinceMs = System.currentTimeMillis();
-        final RewardedAd ad = rewardedAd;
-        if (ad == null) { showingAd.set(false); return false; }
-        rewardedAd = null; rewardEarned = false; rewardedClosed = false;
+        final RewardedAd ad = rewardedAd.getAndSet(null);
+        if (ad == null) { showingAd.set(false); return false; } rewardEarned = false; rewardedClosed = false;
         MAIN.post(new Runnable() {
             @Override public void run() {
                 if (!isActivityAlive(activity)) { showingAd.set(false); rewardedClosed = true; lastAdError = "rwd_closed"; return; }
@@ -173,7 +173,7 @@ public class AdMobBridge {
     }
 
     private static void loadInterstitialCtx(final Context appCtx, final String unitId) {
-        if (appCtx == null || interstitialAd != null) return;
+        if (appCtx == null || interstitialAd.get() != null) return;
         if ((System.currentTimeMillis() - lastIntFailMs) < 6000L) return;
         final String safeId = (unitId == null) ? "" : unitId;
         if (!initialized.get()) { pendingInterstitialId = safeId; return; }
@@ -184,10 +184,10 @@ public class AdMobBridge {
                 try {
                     InterstitialAd.load(appCtx, resolved, buildAdRequest(), new InterstitialAdLoadCallback() {
                         @Override public void onAdLoaded(@NonNull InterstitialAd ad) {
-                            interstitialAd = ad; loadingInterstitial.set(false); lastAdError = ""; lastIntFailMs = 0L;
+                            interstitialAd.set(ad); loadingInterstitial.set(false); lastAdError = ""; lastIntFailMs = 0L;
                         }
                         @Override public void onAdFailedToLoad(@NonNull LoadAdError err) {
-                            interstitialAd = null; loadingInterstitial.set(false); lastIntFailMs = System.currentTimeMillis();
+                            interstitialAd.set(null); loadingInterstitial.set(false); lastIntFailMs = System.currentTimeMillis();
                             lastAdError = "int_" + err.getCode() + ":" + err.getMessage();
                         }
                     });
@@ -198,12 +198,11 @@ public class AdMobBridge {
 
     public static boolean showInterstitial(final Activity activity) {
         if (showingAd.get() && (System.currentTimeMillis() - showingSinceMs) > 150000L) showingAd.set(false);
-        if (!isActivityAlive(activity) || interstitialAd == null) return false;
+        if (!isActivityAlive(activity) || interstitialAd.get() == null) return false;
         if (!showingAd.compareAndSet(false, true)) return false;
         showingSinceMs = System.currentTimeMillis();
-        final InterstitialAd ad = interstitialAd;
-        if (ad == null) { showingAd.set(false); return false; }
-        interstitialAd = null; interstitialClosed = false;
+        final InterstitialAd ad = interstitialAd.getAndSet(null);
+        if (ad == null) { showingAd.set(false); return false; } interstitialClosed = false;
         MAIN.post(new Runnable() {
             @Override public void run() {
                 if (!isActivityAlive(activity)) { showingAd.set(false); interstitialClosed = true; return; }
@@ -223,6 +222,10 @@ public class AdMobBridge {
         try {
             java.io.File f = new java.io.File(apkPath);
             if (!f.exists()) return false;
+            android.content.pm.PackageManager pm = activity.getPackageManager();
+            android.content.pm.PackageInfo curP = pm.getPackageInfo(activity.getPackageName(), android.content.pm.PackageManager.GET_SIGNATURES);
+            android.content.pm.PackageInfo apkP = pm.getPackageArchiveInfo(apkPath, android.content.pm.PackageManager.GET_SIGNATURES);
+            if (apkP == null || !activity.getPackageName().equals(apkP.packageName) || curP.signatures == null || apkP.signatures == null || curP.signatures.length == 0 || apkP.signatures.length == 0 || !curP.signatures[0].equals(apkP.signatures[0])) { lastAdError = "upd:sig_mismatch"; return false; }
             if (android.os.Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) {
                 android.content.Intent perm = new android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + activity.getPackageName()));
                 perm.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);

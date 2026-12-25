@@ -200,6 +200,7 @@ class AdMobManager:
             while self.initialized and self._bridge and (time.time() - wt0) < 7.0:
                 try:
                     if self._bridge.isRewardedReady(): used_native = bool(self._bridge.showRewarded(self._activity)); break
+                    if not self._bridge.isRewardedLoading() and str(self._bridge.getLastAdError() or ""): break
                 except Exception: break
                 br = self._draw_dialog(canvas, fonts, snap, "LOADING SPONSORED AD", reward_desc, "PLEASE WAIT...", "CANCEL", RED); viewport.present(screen, canvas)
                 for ev in pygame.event.get():

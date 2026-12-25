@@ -123,8 +123,9 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                     draw_aaa_btn(canvas, row, "", fonts["hud"], sec_c if eq else GRAY, (22, 36, 66) if eq else PANEL_BG, bg_alpha=225 if eq else 190)
                     dot = info.get("tint") or info.get("color"); dot = (CYAN, GREEN, YELLOW, MAGENTA)[int(pulse * 2) % 4] if dot == "rainbow" else (dot or CYAN)
                     pygame.draw.circle(canvas, dot, (row.x + 24, row.centery), 10); canvas.blit(fit_surf(info["name"], fonts["hud"], WHITE, row.width - 250), (row.x + 46, row.centery - 11))
-                    draw_aaa_btn(canvas, pygame.Rect(row.right - 186, row.y + 5, 176, 40), "EQUIPPED" if eq else ("EQUIP" if unl else f"{info['cost']} {'CORES' if info['currency'] == 'gems' else 'SH'}"), fonts["small"], sec_c if eq else CYAN)
-                    actions.append((row, (kind, iid), skin_sv.rect)); yc += 58
+                    act_b = pygame.Rect(row.right - 186, row.y + 5, 176, 40)
+                    draw_aaa_btn(canvas, act_b, "EQUIPPED" if eq else ("EQUIP" if unl else f"{info['cost']} {'CORES' if info['currency'] == 'gems' else 'SH'}"), fonts["small"], sec_c if eq else CYAN)
+                    actions.append((row if unl else act_b, (kind, iid), skin_sv.rect)); yc += 58
                 yc += 10
             canvas.set_clip(None); skin_sv.draw_scrollbar(canvas, MAGENTA)
 

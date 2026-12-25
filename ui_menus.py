@@ -1,4 +1,4 @@
-import math, random, pygame
+import math, os, random, pygame
 from assets_loader import draw_screen_bg, get_tinted_ship_pack, get_ui_icon, get_hero_rot
 from config import WIDTH, HEIGHT, PANEL_BG, CYAN, MAGENTA, GREEN, YELLOW, ORANGE, RED, WHITE, GRAY, GOLD, PURPLE, APP_TITLE, SHIP_CONFIG, PILOTS_CONFIG, PETS_CONFIG, CHIPS_CONFIG, SQUAD_BONDS
 from lifecycle import QUIT_TOKEN
@@ -251,8 +251,8 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
                 if hit_tap(w_close, tap) or not w_panel.collidepoint(*tap[1]): world_open = False; sfx.play('click'); continue
                 if hit_tap(w_mode_r, tap): w_mode_idx = (w_mode_idx + 1) % len(ONLINE_MODES); sfx.play('click'); continue
                 if hit_tap(w_host_r, tap):
-                    rid = f"pub_{dev_id[:4]}_{int(pulse*100)%9999}"
-                    sfx.play('win'); return ('ONLINE_INVITE', {'room_id': rid, 'role': 'host', 'my_slot': 1, 'mode': ONLINE_MODES[w_mode_idx], 'arena': arenas[arena_idx], 'public': True, 'auto_go': False}, arenas[arena_idx], bg_idx)
+                    rid = f"pub_{dev_id[:4]}_{os.urandom(4).hex()}"; hk = os.urandom(8).hex()
+                    sfx.play('win'); return ('ONLINE_INVITE', {'room_id': rid, 'hk': hk, 'role': 'host', 'my_slot': 1, 'mode': ONLINE_MODES[w_mode_idx], 'arena': arenas[arena_idx], 'public': True, 'auto_go': False}, arenas[arena_idx], bg_idx)
                 for jr, rm in w_join_rects:
                     if hit_tap(jr, tap, slop=6, clip_rect=world_sv.rect):
                         sfx.play('win'); return ('ONLINE_INVITE', {'room_id': rm['room_id'], 'role': 'client', 'my_slot': 0, 'mode': rm.get('mode', 'COOP_WAVE'), 'arena': rm.get('arena', 'walls'), 'auto_go': False}, rm.get('arena', 'walls'), bg_idx)
