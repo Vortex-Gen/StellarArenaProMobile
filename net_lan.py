@@ -188,6 +188,7 @@ class LanSession:
                         chunk = cs.recv(8192)
                         if not chunk: raise ConnectionError()
                         buf = self._client_rx.get(slot, "") + chunk.decode("utf-8", errors="ignore")
+                        if len(buf) > 131072: raise ConnectionError()
                         while "\n" in buf:
                             ln, buf = buf.split("\n", 1)
                             if ln.strip():
@@ -213,6 +214,7 @@ class LanSession:
                     chunk = self.conn_sock.recv(16384)
                     if not chunk: self.connected = False; return
                     self._rx_buf += chunk.decode("utf-8", errors="ignore")
+                    if len(self._rx_buf) > 131072: self.connected = False; return
                     while "\n" in self._rx_buf:
                         ln, self._rx_buf = self._rx_buf.split("\n", 1)
                         if ln.strip():

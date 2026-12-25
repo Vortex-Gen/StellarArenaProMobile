@@ -83,7 +83,7 @@ class VoiceChatManager:
                     if hasattr(sess, "send_audio"):
                         sess.send_audio({"slot": int(my_slot), "name": str(my_name)[:10], "lv": lv, "d": b64})
             if hasattr(sess, "pop_audio"):
-                for pkt in sess.pop_audio():
+                for pkt in sess.pop_audio()[-3:]:
                     sl = int(pkt.get("slot", 0))
                     if sl == int(my_slot): continue
                     nm, lv, d = str(pkt.get("name", f"P{sl}"))[:10], int(pkt.get("lv", 20)), pkt.get("d", "")

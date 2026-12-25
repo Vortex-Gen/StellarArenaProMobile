@@ -12,6 +12,7 @@ from tutorial_ui import draw_spotlight_overlay
 from ui_armory import loadout_armory_screen
 from ui_hangar import hangar_select, _persist_bg
 from ui_kit import fit_surf, draw_aaa_btn, draw_aaa_card, draw_glass_panel, draw_rank_badge, draw_volumetric_rays, ScrollView, UITapTracker, hit_tap, edit_callsign_modal
+from net_online import get_world_lobby
 from ui_world_online import ONLINE_MODES, build_online_meta, draw_invite_popup, draw_world_drawer, sync_lobby_profile
 
 def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_diff=1, init_arena=0, init_bg=0):
@@ -74,7 +75,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         if int(pulse * 10) % 30 == 0: ad_mgr.poll_preload()
         pk = (demo_key, int(db.get('rank_rp', 0) or 0), str(db.get('callsign', '')))
         if pk != last_prof_k: lobby = sync_lobby_profile(db, demo_key, 'IDLE', dev_id); last_prof_k = pk
-        else: lobby = sync_lobby_profile.__globals__['get_world_lobby']()
+        else: lobby = get_world_lobby()
         w_snap = lobby.get_snapshot()
         lobby.set_fast_poll(world_open or bool(w_snap.get('mm_waiting')))
         ready_m = lobby.pop_match_ready()

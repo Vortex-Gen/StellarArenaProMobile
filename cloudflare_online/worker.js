@@ -12,6 +12,7 @@ export class LobbyDO extends DurableObject {
     this.mmQueue = new Map();
     this.rl = new Map();
     this.doneResp = new Map();
+    this.tokens = new Map();
   }
   _prune(now) {
     for (const [k, v] of this.players) if (now - v.ts > 16000) this.players.delete(k);
@@ -29,7 +30,7 @@ export class LobbyDO extends DurableObject {
     if (req.method === "POST") { try { body = await req.json(); } catch { body = {}; } }
 
         const rk = (body.from_dev || body.dev || "");
-    if (rk && (u.pathname.endsWith("/invite") || u.pathname.endsWith("/matchmake"))) {
+    if (rk && (u.pathname.endsWith("/invite") || u.pathname.endsWith("/matchmake") || u.pathname.endsWith("/room_open"))) {
       const r = this.rl.get(rk) || { n: 0, t: now };
       if (now - r.t > 15000) { r.n = 0; r.t = now; }
       if (++r.n > 14) return J({ ok: false, err: "RATE LIMIT: SLOW DOWN" }, 429);
@@ -38,19 +39,24 @@ export class LobbyDO extends DurableObject {
     if (u.pathname.endsWith("/ping")) {
       const dev = String(body.dev || "").trim();
       if (!dev) return J({ ok: false, err: "no_dev" }, 400);
+      if (!/^[A-Za-z0-9_-]{4,32}$/.test(dev)) return J({ ok: false, err: "bad_dev" }, 400);
+      const rpVal = Math.max(0, Math.min(99999, Number(body.rp || 0) || 0));
+      const tok = this.tokens.get(dev) || crypto.randomUUID().slice(0, 12);
+      this.tokens.set(dev, tok);
       this.players.set(dev, {
-        dev, name: String(body.name || "PILOT").slice(0, 12),
-        ship: String(body.ship || "ship_first.png"), rank: String(body.rank || "BRONZE"),
-        rp: Number(body.rp || 0), status: String(body.status || "IDLE"), ts: now
+        dev, name: String(body.name || "PILOT").replace(/[^\w .-]/g, "").slice(0, 12) || "PILOT",
+        ship: String(body.ship || "ship_first.png").slice(0, 40), rank: String(body.rank || "BRONZE").slice(0, 14),
+        rp: rpVal, status: String(body.status || "IDLE").slice(0, 12), ts: now
       });
       const list = Array.from(this.players.values()).sort((a, b) => b.ts - a.ts).slice(0, 40);
       const out = this.outcomes.get(dev) || null;
       if (out) this.outcomes.delete(dev);
       const openRooms = Array.from(this.rooms.values()).slice(0, 12);
-      return J({ ok: true, count: Math.max(0, this.players.size - 1), total: this.players.size, players: list, rooms: openRooms, incoming: this.invites.get(dev) || null, outcome: out });
+      return J({ ok: true, tok, count: Math.max(0, this.players.size - 1), total: this.players.size, players: list, rooms: openRooms, incoming: this.invites.get(dev) || null, outcome: out });
     }
     if (u.pathname.endsWith("/invite")) {
       const from = String(body.from_dev || ""), to = String(body.to_dev || "");
+      if (this.tokens.has(from) && body.tok && body.tok !== this.tokens.get(from)) return J({ ok: false, err: "UNAUTHORIZED" }, 403);
       if (!from || !to || from === to) return J({ ok: false, err: "bad_target" });
       if (!this.players.has(to)) return J({ ok: false, err: "PLAYER OFFLINE" });
       if (this.invites.has(to)) return J({ ok: false, err: "PLAYER BUSY" });
@@ -100,6 +106,7 @@ export class LobbyDO extends DurableObject {
       const rid = String(body.room_id || "").slice(0, 20);
       if (!rid) return J({ ok: false }, 400);
       if (body.close) { this.rooms.delete(rid); return J({ ok: true }); }
+      if (!this.rooms.has(rid) && this.rooms.size >= 32) return J({ ok: false, err: "ROOMS FULL" }, 429);
       this.rooms.set(rid, {
         room_id: rid, host_name: String(body.host_name || "PILOT").slice(0, 12),
         mode: String(body.mode || "COOP_WAVE"), arena: String(body.arena || "walls"),
@@ -135,8 +142,17 @@ export class RoomDO extends DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
   async webSocketMessage(ws, msg) {
+    const raw = String(msg || "");
+    if (raw.length > 16384) return;
+    const senderSlot = Number(this.ctx.getTags(ws)[0] || 0);
+    let obj;
+    try { obj = JSON.parse(raw); } catch { return; }
+    if (!obj || typeof obj !== "object") return;
+    if (senderSlot !== 1 && (obj.type === "start" || obj.type === "over" || obj.type === "st" || obj.type === "lobby" || obj.type === "assign" || obj.type === "ev")) return;
+    obj._slot = senderSlot;
+    const out = JSON.stringify(obj);
     for (const peer of this.ctx.getWebSockets()) {
-      if (peer !== ws) { try { peer.send(msg); } catch {} }
+      if (peer !== ws) { try { peer.send(out); } catch {} }
     }
   }
   async webSocketClose(ws) {

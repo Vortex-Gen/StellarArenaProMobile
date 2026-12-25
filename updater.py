@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import threading
@@ -33,7 +34,8 @@ def check_for_update_async(force=False):
             with urllib.request.urlopen(req, timeout=3.0) as resp:
                 data = json.loads(resp.read(4096).decode("utf-8", errors="ignore"))
                 if isinstance(data, dict) and int(data.get("latest_code", 0)) > int(VERSION_CODE):
-                    _STATE["info"] = data
+                    dl = str(data.get("download_url", ""))
+                    if dl.startswith("https://github.com/Vortex-Gen/"): _STATE["info"] = data
         except Exception:
             pass
 
@@ -52,7 +54,7 @@ def _apk_dest_path():
     return os.path.join(get_user_data_dir(), "update.apk")
 
 
-def _start_download(url):
+def _start_download(url, expected_sha=''):
     if _STATE["dl_status"] == "DOWNLOADING":
         return
     _STATE["dl_status"], _STATE["dl_prog"], _STATE["dl_err"] = "DOWNLOADING", 0.0, ""
@@ -64,16 +66,17 @@ def _start_download(url):
             req = urllib.request.Request(url, headers={"User-Agent": f"StellarArena/{APP_VERSION}"})
             with urllib.request.urlopen(req, timeout=15.0) as resp:
                 total = int(resp.headers.get("Content-Length") or 0)
-                done = 0
+                done, h = 0, hashlib.sha256()
                 with open(tmp, "wb") as f:
                     while True:
                         chunk = resp.read(65536)
                         if not chunk:
                             break
-                        f.write(chunk)
+                        f.write(chunk); h.update(chunk)
                         done += len(chunk)
                         _STATE["dl_mb"] = (done / 1048576.0, total / 1048576.0)
                         _STATE["dl_prog"] = (done / float(total)) if total > 0 else 0.5
+            if expected_sha and h.hexdigest().lower() != expected_sha.lower(): raise RuntimeError('SHA256 MISMATCH')
             os.replace(tmp, dest)
             _STATE["dl_status"] = "READY"
         except Exception as exc:
@@ -163,5 +166,5 @@ def maybe_show_update_modal(screen, canvas, viewport, clock, assets, sfx, bg_idx
                 if _STATE["dl_status"] in ("WAIT_PERM", "DONE"):
                     _, msg_txt = _trigger_install(dl_url)
                 else:
-                    _start_download(dl_url)
+                    _start_download(dl_url, str(info.get('sha256', '')).strip())
         clock.tick(60)

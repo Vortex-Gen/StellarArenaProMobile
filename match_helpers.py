@@ -263,7 +263,7 @@ def sync_lan_ship_visuals(shp, sd, fx):
     ox, oy, nx, ny = shp.x, shp.y, float(sd["x"]), float(sd["y"])
     if abs(nx - ox) > ARENA_W * 0.4 or abs(ny - oy) > ARENA_H * 0.4: shp.trail.clear()
     shp.x, shp.y, shp.angle = nx, ny, float(sd["a"]); shp.vx, shp.vy = float(sd.get("vx", 0.0)), float(sd.get("vy", 0.0))
-    shp.health, shp.shield = float(sd["hp"]), float(sd["sh"]); shp.overdrive_timer, shp.overdrive_charge = int(sd.get("od", 0)), float(sd.get("odc", shp.overdrive_charge))
+    shp.max_hp, shp.max_shield = max(1.0, float(sd.get("mhp", shp.max_hp))), max(1.0, float(sd.get("msh", shp.max_shield))); shp.health, shp.shield = float(sd["hp"]), float(sd["sh"]); shp.overdrive_timer, shp.overdrive_charge = int(sd.get("od", 0)), float(sd.get("odc", shp.overdrive_charge))
     shp.ult_ready, shp.reflect_timer, shp.missiles, shp.ability_cd = bool(sd.get("ur", False)), int(sd.get("rf", 0)), int(sd.get("msl", shp.missiles)), int(sd.get("acd", 0))
     shp.thrusting, shp.invuln_timer, shp.hit_flash = bool(sd.get("thr", False)), int(sd.get("inv", 0)), int(sd.get("hf", 0))
     shp.downed_timer, shp.revive_prog, shp.damage_dealt = int(sd.get("dn", 0)), int(sd.get("rp", 0)), int(sd.get("dmg", shp.damage_dealt))

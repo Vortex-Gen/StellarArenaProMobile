@@ -2,6 +2,7 @@ import math, os, random, traceback, pygame
 from config import (
     WIDTH, HEIGHT, ARENA_W, ARENA_H, FPS, APP_TITLE,
     CYAN, MAGENTA, GREEN, GOLD, ORANGE, RED, WHITE, PURPLE, SHARD_REWARDS, SHIP_CONFIG, BOSS_KEYS, DAILY_MODIFIERS,
+    UPGRADE_CONFIG, CHIPS_CONFIG, SKINS_CONFIG, TRAILS_CONFIG, PILOTS_CONFIG, PETS_CONFIG,
 )
 from storage import load_db, save_db, load_settings, save_settings, unlock_achievement
 from progression import get_ship_upgrades, advance_daily_mission, add_pilot_xp, apply_ranked_result, get_ship_evo_level
@@ -72,7 +73,17 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
             sm = slots[sl]; sd = "left" if is_coop else (("left" if sl in (1, 3) else "right") if (is_tdm or n_sl <= 2) else f"p{sl}")
             sx, sy = (coop_pos if is_coop else pvp_pos).get(sl, (220, 360))
             if sl == my_slot: shp = Spaceship(ships_assets, sx, sy, p1_ship, sd, get_ship_upgrades(db, p1_ship), eq_sk, eq_tr, eq_pil, eq_pet, pets_assets, eq_ch, evo_p1, vfx_assets, proj_assets)
-            else: shp = Spaceship(ships_assets, sx, sy, sm.get("ship", p2_ship), sd, sm.get("upgrades", {}), sm.get("skin", "default"), sm.get("trail", "default"), sm.get("pilot", "pilot_nova"), sm.get("pet", "none"), pets_assets, sm.get("chips", []), 0, vfx_assets, proj_assets)
+            else:
+                mlv = UPGRADE_CONFIG["max_level"]; r_sh = sm.get("ship", p2_ship)
+                v_sh = r_sh if (r_sh in SHIP_CONFIG and r_sh in ships_assets and r_sh not in BOSS_KEYS) else next((k for k in SHIP_CONFIG if k in ships_assets and k not in BOSS_KEYS), p1_ship)
+                r_up = sm.get("upgrades") if isinstance(sm.get("upgrades"), dict) else {}
+                v_up = {k: max(0, min(mlv, int(r_up.get(k, 0) or 0))) for k in ("hp", "shield", "speed", "cd")}
+                v_sk = sm.get("skin") if sm.get("skin") in SKINS_CONFIG else "default"
+                v_tr = sm.get("trail") if sm.get("trail") in TRAILS_CONFIG else "default"
+                v_pl = sm.get("pilot") if sm.get("pilot") in PILOTS_CONFIG else "pilot_nova"
+                v_pt = sm.get("pet") if sm.get("pet") in PETS_CONFIG else "none"
+                v_ch = [c for c in (sm.get("chips") or []) if c in CHIPS_CONFIG][:4]
+                shp = Spaceship(ships_assets, sx, sy, v_sh, sd, v_up, v_sk, v_tr, v_pl, v_pt, pets_assets, v_ch, 0, vfx_assets, proj_assets)
             players_map[sl] = shp
         p1, p2 = players_map.get(1) or next(iter(players_map.values())), players_map.get(2); me_ship = players_map.get(my_slot, p1)
         opp_ship = next((s for s in players_map.values() if s.side != me_ship.side), None) if not is_coop else None
@@ -257,7 +268,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                 for ev_fx in lan_sess.pop_events(): apply_lan_fx(ev_fx, fx, sfx)
                 if lan_sess.latest_match_over:
                     ov = lan_sess.latest_match_over; lan_bonus = int(ov.get("sh", 0)); wave_num = int(ov.get("w", wave_num))
-                    won = (ov.get("winner") == "coop") if is_coop else ((ov.get("winner_side") == me_ship.side) if is_tdm else (ov.get("winner_slot") == my_slot or (ov.get("winner") == "p2" and my_slot == 2)))
+                    won = (ov.get("winner") == "coop") if is_coop else ((ov.get("winner_side") == me_ship.side) if is_tdm else (ov.get("winner_slot") == my_slot if "winner_slot" in ov else (ov.get("winner") == "p2" and my_slot == 2)))
                     return _finish_match(won), int(ov.get("next_sec", sector_idx))
                 if not lan_sess.connected: return "MENU", sector_idx
                 t_act["thrust"] = max(1.0 if keys[c1["thrust"]] else 0.0, t_act["thrust"]); t_act["turn"] = trn_val

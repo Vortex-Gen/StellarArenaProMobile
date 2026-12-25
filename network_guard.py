@@ -9,7 +9,7 @@ from paths import is_android
 
 # Apna Cloudflare Worker HTTPS URL yahan daalo deploy karne ke baad:
 AD_GUARD_URL = "https://stellar-guard.syedmohammedali1412.workers.dev"
-ALLOW_BYPASS_IN_RELEASE = True
+ALLOW_BYPASS_IN_RELEASE = False
 # Optional: Apna 16-char DEV ID (Settings ke bottom me dikhega) yahan bhi daal sakte ho:
 OWNER_DEVICE_IDS = set()
 CHECK_INTERVAL_SEC = 30.0

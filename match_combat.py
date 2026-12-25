@@ -42,6 +42,7 @@ def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, f
                 bounced = True
             if bounced:
                 b["bounce"] -= 1
+                b["angle"] = math.degrees(math.atan2(-b["vy"], b["vx"])) % 360
         elif b["x"] < 0 or b["x"] > ARENA_W or b["y"] < 72 or b["y"] > ARENA_H:
             if b.get("shape") == "flak":
                 _burst_flak(b, bullets)
@@ -173,7 +174,7 @@ def step_coop_revive_and_orbs(allies, fx, sfx, arena_mode, on_shard_cb, shard_si
 def pack_lan_state(p1, p2, enemies, bullets, asteroids, missiles, powerups, fx, hazards, wave_num, score, players_map=None):
     def _ps(s):
         return {"x": round(s.x, 1), "y": round(s.y, 1), "a": round(s.angle, 1), "vx": round(s.vx, 2), "vy": round(s.vy, 2),
-                "hp": round(s.health, 1), "mhp": round(s.max_hp, 1), "sh": round(s.shield, 1), "od": s.overdrive_timer,
+                "hp": round(s.health, 1), "mhp": round(s.max_hp, 1), "sh": round(s.shield, 1), "msh": round(s.max_shield, 1), "od": s.overdrive_timer,
                 "odc": round(s.overdrive_charge, 1), "ur": bool(s.ult_ready), "rf": s.reflect_timer, "msl": s.missiles,
                 "acd": s.ability_cd, "thr": s.thrusting, "inv": s.invuln_timer, "hf": s.hit_flash, "dn": s.downed_timer,
                 "rp": s.revive_prog, "dmg": int(s.damage_dealt), "dr": 1 if s.drone else 0,

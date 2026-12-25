@@ -65,43 +65,31 @@ def _try_pop_frame(buf):
     return fin, op, data
 
 
-def _open_tls_sock(host, port, timeout=6.0):
-    raw = socket.create_connection((host, port), timeout=timeout)
+def _ssl_context():
     try:
-        raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
     except Exception:
         pass
-    try:
-        return ssl.create_default_context().wrap_socket(raw, server_hostname=host)
-    except ssl.SSLCertVerificationError:
-        try:
-            raw.close()
-        except Exception:
-            pass
-        raw = socket.create_connection((host, port), timeout=timeout)
-        try:
-            raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        except Exception:
-            pass
-        return ssl._create_unverified_context().wrap_socket(raw, server_hostname=host)
+    for cap in ("/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts"):
+        if os.path.isdir(cap):
+            try: return ssl.create_default_context(capath=cap)
+            except Exception: pass
+    return ssl.create_default_context()
+
+def _open_tls_sock(host, port, timeout=6.0):
+    raw = socket.create_connection((host, port), timeout=timeout)
+    try: raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    except Exception: pass
+    return _ssl_context().wrap_socket(raw, server_hostname=host)
 
 
 def _http_post_json(path, payload, timeout=5.5):
     url = ONLINE_WORKER_URL.rstrip("/") + path
     body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
-    req = urllib.request.Request(
-        url, data=body, method="POST",
-        headers={"Content-Type": "application/json", "User-Agent": _UA},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
-    except urllib.error.URLError as exc:
-        if isinstance(getattr(exc, "reason", None), ssl.SSLCertVerificationError):
-            ctx = ssl._create_unverified_context()
-            with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
-                return json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
-        raise
+    req = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": "application/json", "User-Agent": _UA})
+    with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:
+        return json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
 
 
 class _MiniWS:
@@ -310,6 +298,7 @@ class WorldLobby:
         self._cb_fails = 0
         self._cb_until = 0.0
         self._act_ts = {}
+        self._tok = ''
 
     def start(self):
         if self._started:
@@ -383,7 +372,7 @@ class WorldLobby:
         def _work():
             try:
                 res = _http_post_json("/lobby/invite", {
-                    "from_dev": prof["dev"], "from_name": prof["name"],
+                    "from_dev": prof["dev"], "tok": self._tok, "from_name": prof["name"],
                     "from_rank": prof["rank"], "to_dev": str(to_dev),
                     "mode": str(mode), "arena": str(arena), "room_id": str(room_id or ""), "meta": meta or {},
                 })
@@ -438,7 +427,7 @@ class WorldLobby:
             prof = dict(self._profile); self.mm_waiting = not cancel
         def _work():
             try:
-                res = _http_post_json("/lobby/matchmake", {"dev": prof["dev"], "mode": str(mode), "arena": str(arena), "meta": meta or {}, "cancel": bool(cancel)})
+                res = _http_post_json("/lobby/matchmake", {"dev": prof["dev"], "tok": self._tok, "mode": str(mode), "arena": str(arena), "meta": meta or {}, "cancel": bool(cancel)})
                 if res.get("state") == "MATCHED" and res.get("room_id"):
                     with self._lock:
                         self.mm_waiting = False
@@ -459,7 +448,7 @@ class WorldLobby:
         with self._lock: prof = dict(self._profile)
         def _work():
             try:
-                _http_post_json("/lobby/room_open", {"room_id": str(room_id), "host_name": prof["name"], "mode": str(mode), "arena": str(arena), "cnt": int(cnt), "close": bool(close)})
+                _http_post_json("/lobby/room_open", {"room_id": str(room_id), "dev": prof["dev"], "tok": self._tok, "host_name": prof["name"], "mode": str(mode), "arena": str(arena), "cnt": int(cnt), "close": bool(close)})
             except Exception: pass
         threading.Thread(target=_work, daemon=True).start()
 
@@ -473,7 +462,7 @@ class WorldLobby:
                     res = _http_post_json("/lobby/ping", prof)
                     if res.get("ok"):
                         with self._lock:
-                            self._cb_fails = 0; self.rooms = list(res.get("rooms") or []); self.players = list(res.get("players") or [])
+                            self._cb_fails = 0; self._tok = str(res.get("tok") or self._tok); self.rooms = list(res.get("rooms") or []); self.players = list(res.get("players") or [])
                             self.count = int(res.get("count", len(self.players)))
                             self.incoming = res.get("incoming")
                             self.online_ok = True
@@ -646,6 +635,7 @@ class OnlineSession:
             if isinstance(pkt, dict): pkt.setdefault("slot", int(msg.get("_slot", 2))); self._audio.append(pkt)
             return
         src = int(msg.get("_slot", msg.get("slot", 2)))
+        if self.role == "client" and src != 1 and t in ("start", "over", "st", "lobby", "assign", "ev"): return
         if self.role == "host":
             self._handle_host_msg(src, msg)
         else:
