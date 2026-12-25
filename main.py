@@ -358,7 +358,6 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                 for shp in all_ships:
                     if shp.downed_timer == 0 and shp.hits_point(pu.x, pu.y, pu.radius, arena_mode):
                         apply_powerup_pickup(shp, pu, enemies, asteroids, bullets, fx, sfx, db, _on_enemy_kill, allow_meta); powerups.remove(pu); break
-            if is_lan_host: lan_sess.send_state(pack_lan_state(p1, p2, enemies, bullets, asteroids, missiles, powerups, fx, hazards, wave_num, score, players_map=players_map))
             fx.update()
             if is_lan_host and (is_tdm or is_ffa):
                 if is_tdm:
@@ -418,6 +417,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                     lan_sess.send_match_over({"winner": "coop" if is_coop else "p1", "next_sec": nxt_s, "sh": lan_bonus, "w": wave_num}); lan_sess.flush_tx_wait(0.4); return _finish_match(True), nxt_s
                 pending_end, end_delay_t, fx.slowmo_timer = True, 18, 54
         if accum >= step_dt: accum = 0.0
+        if is_lan_host and not is_lan_client: lan_sess.send_state(pack_lan_state(p1, p2, enemies, bullets, asteroids, missiles, powerups, fx, hazards, wave_num, score, players_map=players_map))
         cur_fps = clock.get_fps()
         if settings.get("gfx_quality") != "BATTERY" and cur_fps > 0:
             if cur_fps < 36: low_fps_t += 1; hi_fps_t = 0

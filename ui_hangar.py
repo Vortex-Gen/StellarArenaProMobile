@@ -95,7 +95,8 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
         card_rects = []
         if d_anim > 0.04:
             dx_d = int((1.0 - d_anim) * -460); dr_box = pygame.Rect(34 + dx_d, 104, 434, 510)
-            draw_aaa_card(canvas, dr_box, GOLD, True, 16, 240); canvas.blit(fonts["h2"].render("STARFLEET DRAWER", True, GOLD), (dr_box.x + 20, dr_box.y + 14))
+            dv = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA); dv.fill((4, 8, 18, 130)); canvas.blit(dv, (0, 0))
+            draw_aaa_card(canvas, dr_box, GOLD, True, 16, 252); canvas.blit(fonts["h2"].render("STARFLEET DRAWER", True, GOLD), (dr_box.x + 20, dr_box.y + 14))
             dr_cls = pygame.Rect(dr_box.right - 90, dr_box.y + 12, 74, 38); draw_aaa_btn(canvas, dr_cls, "CLOSE", fonts["tiny"], RED)
             hangar_sv.rect.x = dr_box.x + 12; canvas.set_clip(hangar_sv.rect)
             for idx, sk in enumerate(ship_keys):

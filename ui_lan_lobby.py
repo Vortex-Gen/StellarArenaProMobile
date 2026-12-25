@@ -139,7 +139,7 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
         room_btns, cls_d = [], None
         if d_anim > 0.04:
             dx_n = int((1.0 - d_anim) * -510); dbox = pygame.Rect(38 + dx_n, 160, 480, 536)
-            draw_aaa_card(canvas, dbox, CYAN, True, 16, 244)
+            canvas.blit(dim_veil, (0, 0)); draw_aaa_card(canvas, dbox, CYAN, True, 16, 252)
             cls_d = pygame.Rect(dbox.right - 98, dbox.y + 12, 82, 36); draw_aaa_btn(canvas, cls_d, "HIDE", fonts["tiny"], GRAY)
             if role != "host":
                 draw_aaa_btn(canvas, host_r.move(dx_n, 0), "CREATE 4P SQUAD ROOM", fonts["ui_bold"], GREEN, (16, 54, 42), icon="wifi", icon_surf=lan_ic)

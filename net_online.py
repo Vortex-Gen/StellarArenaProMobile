@@ -233,14 +233,12 @@ class _MiniWS:
                         pending = sock.pending() > 0
                     except Exception:
                         pending = False
-                if not pending:
-                    wait = 0.0 if has_tx else 0.015
-                    r, _, _ = select.select([sock], [], [], wait)
-                    if not r:
-                        continue
-                if len(rx_buf) > 0 and not has_tx:
-                    chunk = b''
-                else:
+                if len(rx_buf) == 0:
+                    if not pending:
+                        wait = 0.0 if has_tx else 0.015
+                        r, _, _ = select.select([sock], [], [], wait)
+                        if not r:
+                            continue
                     try:
                         chunk = sock.recv(8192)
                     except (socket.timeout, TimeoutError, BlockingIOError, ssl.SSLWantReadError, ssl.SSLWantWriteError):
@@ -599,7 +597,10 @@ class OnlineSession:
             return
         t = msg.get("type")
         if t == "peers":
-            if msg.get("you"): self.my_slot = int(msg["you"])
+            if msg.get("you"):
+                self.my_slot = int(msg["you"])
+                self.slots_meta.pop(0, None)
+                if self._my_meta: self.slots_meta[self.my_slot] = dict(self._my_meta)
             for s in msg.get("slots", []):
                 sl = int(s)
                 if sl != self.my_slot:
@@ -683,6 +684,7 @@ class OnlineSession:
             self.lan_mode = msg.get("mode", self.lan_mode)
             self.arena_mode = msg.get("arena", self.arena_mode)
             self.slots_meta = {int(k): v for k, v in msg.get("slots", {}).items()}
+            if self._my_meta and self.my_slot not in self.slots_meta: self.slots_meta[self.my_slot] = dict(self._my_meta)
         elif t == "start":
             self.match_started, self.start_payload = True, msg
         elif t == "st":

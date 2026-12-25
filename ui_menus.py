@@ -33,7 +33,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
     pulse, spin_ang, spin_vel, tracker, exit_warn_t = 0.0, 0.0, 0.0, UITapTracker(), 0
     cmd_open, mode_open, l_anim, r_anim = False, False, 0.0, 0.0
     tut_step = 0 if not settings.get("menu_tut_done", False) else -1
-    ex_parts = []; pygame.event.clear(); last_prof_k = None
+    ex_parts = []; pygame.event.clear(); last_prof_k = None; warm_a = 0
     ship_keys = [k for k in SHIP_CONFIG if k in ships] or list(ships.keys())
     unlocked_keys = [k for k in ship_keys if is_ship_unlocked(db, k)] or [ship_keys[0]]
     demo_key = db.get("last_ship", unlocked_keys[0]) if db.get("last_ship") in unlocked_keys else unlocked_keys[0]
@@ -118,6 +118,8 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
             if p[4] <= 0: ex_parts.remove(p)
             else: pygame.draw.circle(canvas, CYAN if p[4] > 8 else GOLD, (int(p[0]), int(p[1])), max(1, p[4] // 5))
         pack = get_tinted_ship_pack(ships, demo_key, db.get("equipped_skin", "default"))
+        for _ in range(2):
+            get_hero_rot(pack[0], warm_a, 1.32); warm_a = (warm_a + 4) % 360
         rot_demo = get_hero_rot(pack[0], show_ang, 1.32)
         canvas.blit(rot_demo, rot_demo.get_rect(center=(cx, int(cy - 22 + bob))).topleft)
         pet_pack = (assets.get("pets") or {}).get(eq_pet)
