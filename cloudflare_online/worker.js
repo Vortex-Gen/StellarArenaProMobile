@@ -40,14 +40,15 @@ export class LobbyDO extends DurableObject {
     this._prune(now);
     let body = {};
     if (req.method === "POST") { try { body = await req.json(); } catch { body = {}; } }
-    const rk = String(body.from_dev || body.dev || "");
+    if (body.from_dev && body.dev && String(body.from_dev) !== String(body.dev)) return J({ ok: false, err: "BAD_ID" }, 403);
+    const rk = String((u.pathname.endsWith("/respond") || u.pathname.endsWith("/matchmake")) ? (body.dev || "") : (body.from_dev || body.dev || ""));
     if (u.pathname.endsWith("/invite") || u.pathname.endsWith("/respond") || u.pathname.endsWith("/matchmake") || u.pathname.endsWith("/room_open")) {
       if (!(await this._checkTok(rk, body.tok))) return J({ ok: false, err: "UNAUTHORIZED" }, 403);
     }
-    if (rk && (u.pathname.endsWith("/invite") || u.pathname.endsWith("/matchmake") || u.pathname.endsWith("/room_open"))) {
+    if (rk && (u.pathname.endsWith("/ping") || u.pathname.endsWith("/invite") || u.pathname.endsWith("/matchmake") || u.pathname.endsWith("/room_open"))) {
       const r = this.rl.get(rk) || { n: 0, t: now };
       if (now - r.t > 15000) { r.n = 0; r.t = now; }
-      if (++r.n > 14) return J({ ok: false, err: "RATE LIMIT: SLOW DOWN" }, 429);
+      if (++r.n > (u.pathname.endsWith("/ping") ? 28 : 14)) return J({ ok: false, err: "RATE LIMIT: SLOW DOWN" }, 429);
       this.rl.set(rk, r);
     }
     if (u.pathname.endsWith("/ping")) {
@@ -64,7 +65,7 @@ export class LobbyDO extends DurableObject {
       const rebind = expired || rec.h !== secH;
       if (rebind || (now - rec.ts) > 180000) {
         rec = { h: secH, ts: now };
-        this.secrets.set(dev, rec); await this.ctx.storage.put("sec:" + dev, rec);
+        if (this.secrets.size > 500) this.secrets.clear(); if (this.tokens.size > 500) this.tokens.clear(); this.secrets.set(dev, rec); await this.ctx.storage.put("sec:" + dev, rec);
       }
       let tok = rebind ? null : (this.tokens.get(dev) || await this.ctx.storage.get("tok:" + dev));
       if (!tok) { tok = crypto.randomUUID().slice(0, 12); await this.ctx.storage.put("tok:" + dev, tok); }
@@ -90,7 +91,7 @@ export class LobbyDO extends DurableObject {
         id, from_dev: from, from_name: String(body.from_name || "PILOT").slice(0, 12),
         from_rank: String(body.from_rank || "BRONZE"), to_dev: to,
         room_id: String(body.room_id || ""), mode: String(body.mode || "DUEL"),
-        arena: String(body.arena || "walls"), meta: body.meta || {}, exp: now + 18000
+        arena: String(body.arena || "walls"), meta: (JSON.stringify(body.meta || {}).length <= 2048 ? (body.meta || {}) : {}), exp: now + 18000
       });
       return J({ ok: true, id });
     }
@@ -106,7 +107,7 @@ export class LobbyDO extends DurableObject {
         await this._initRoom(room_id, hk);
         this.outcomes.set(inv.from_dev, {
           id: inv.id, state: "ACCEPTED", room_id, hk, mode: inv.mode, arena: inv.arena,
-          peer_name: String(body.meta?.name || "ACE"), peer_meta: body.meta || {}, exp: now + 16000
+          peer_name: String(body.meta?.name || "ACE"), peer_meta: (JSON.stringify(body.meta || {}).length <= 2048 ? (body.meta || {}) : {}), exp: now + 16000
         });
         const rAcc = { ok: true, state: "ACCEPTED", room_id, mode: inv.mode, arena: inv.arena, host_meta: inv.meta };
         this.doneResp.set(iid, { res: rAcc, exp: now + 15000 }); return J(rAcc);
@@ -124,11 +125,11 @@ export class LobbyDO extends DurableObject {
           const room_id = "mm_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
           const hk = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
           await this._initRoom(room_id, hk);
-          this.outcomes.set(odeV, { state: "ACCEPTED", room_id, hk, mode, arena, peer_meta: body.meta || {}, exp: now + 16000 });
+          this.outcomes.set(odeV, { state: "ACCEPTED", room_id, hk, mode, arena, peer_meta: (JSON.stringify(body.meta || {}).length <= 2048 ? (body.meta || {}) : {}), exp: now + 16000 });
           return J({ ok: true, state: "MATCHED", room_id, role: "client", slot: 2, mode, arena, host_meta: o.meta || {} });
         }
       }
-      this.mmQueue.set(dev, { dev, mode, arena, meta: body.meta || {}, ts: now });
+      this.mmQueue.set(dev, { dev, mode, arena, meta: (JSON.stringify(body.meta || {}).length <= 2048 ? (body.meta || {}) : {}), ts: now });
       return J({ ok: true, state: "WAITING" });
     }
     if (u.pathname.endsWith("/room_open")) {
@@ -154,7 +155,9 @@ export class RoomDO extends DurableObject {
     const u = new URL(req.url);
     if (u.pathname.endsWith("/init")) {
       const hk = u.searchParams.get("hk") || "";
-      if (hk) await this.ctx.storage.put("hk", hk);
+      if (hk && !(await this.ctx.storage.get("hk"))) await this.ctx.storage.put("hk", hk);
+      const jk = u.searchParams.get("jk") || "";
+      if (jk && !(await this.ctx.storage.get("jk"))) await this.ctx.storage.put("jk", jk);
       return new Response("ok");
     }
     if (req.headers.get("Upgrade") !== "websocket") return new Response("Expected WebSocket", { status: 426 });
@@ -171,6 +174,9 @@ export class RoomDO extends DurableObject {
         await this.ctx.storage.put("hk", reqHk);
       }
     } else {
+      const savedJk = await this.ctx.storage.get("jk");
+      const reqJk = u.searchParams.get("jk") || "";
+      if (savedJk && savedJk !== reqJk) return new Response("Forbidden", { status: 403 });
       slot = [2, 3, 4].find(s => !used.has(s)) || 0;
     }
     if (!slot) return new Response("Room Full", { status: 409 });
@@ -189,12 +195,18 @@ export class RoomDO extends DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
   async webSocketMessage(ws, msg) {
+    const nowMs = Date.now(); this._rl = this._rl || new Map();
+    const rl = this._rl.get(ws) || { n: 0, t: nowMs };
+    if (nowMs - rl.t > 1000) { rl.n = 0; rl.t = nowMs; }
+    if (++rl.n > 65) return;
+    this._rl.set(ws, rl);
     const raw = String(msg || "");
     if (raw.length > 16384) return;
     const senderSlot = Number(this.ctx.getTags(ws)[0] || 0);
     let obj;
     try { obj = JSON.parse(raw); } catch { return; }
     if (!obj || typeof obj !== "object") return;
+    if (obj.type === "aud" && raw.length > 2048) return;
     if (senderSlot !== 1 && obj.type === "rematch") delete obj.all;
       if (senderSlot !== 1 && (obj.type === "start" || obj.type === "over" || obj.type === "st" || obj.type === "lobby" || obj.type === "assign" || obj.type === "ev")) return;
     obj._slot = senderSlot;
@@ -204,6 +216,7 @@ export class RoomDO extends DurableObject {
     }
   }
   async webSocketClose(ws) {
+    if (this._rl) this._rl.delete(ws);
     const slot = Number(this.ctx.getTags(ws)[0] || 0);
     for (const peer of this.ctx.getWebSockets()) {
       if (peer !== ws) { try { peer.send(JSON.stringify({ type: "left", slot })); } catch {} }
@@ -215,6 +228,7 @@ export default {
   async fetch(req, env) {
     const u = new URL(req.url);
     if (u.pathname.startsWith("/lobby/")) return env.LOBBY.get(env.LOBBY.idFromName("global")).fetch(req);
+    if (u.pathname.endsWith("/init")) return J({ ok: false }, 403);
     if (u.pathname.startsWith("/room/")) return env.ROOM.get(env.ROOM.idFromName(u.pathname.split("/")[2] || "default")).fetch(req);
     return J({ ok: true, service: "stellar-online" });
   }

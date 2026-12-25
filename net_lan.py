@@ -1,3 +1,4 @@
+import math
 import json, socket, threading, time
 from paths import is_android
 from platform_android import acquire_multicast_lock, release_multicast_lock
@@ -60,6 +61,21 @@ def _reuse_sock(sock):
         if hasattr(socket, name):
             try: sock.setsockopt(socket.SOL_SOCKET, getattr(socket, name), 1)
             except Exception: pass
+
+
+def _san_in(d):
+    if not isinstance(d, dict): return {}
+    def _cn(v, lo, hi, df=0.0):
+        try: f = float(v); return max(lo, min(hi, f)) if math.isfinite(f) else df
+        except Exception: return df
+    aa = d.get("aim_angle")
+    return {
+        "thrust": _cn(d.get("thrust", 0.0), 0.0, 1.3), "turn": _cn(d.get("turn", 0.0), -2.0, 2.0),
+        "aim_angle": _cn(aa, -360.0, 720.0) if aa is not None else None,
+        "brake": bool(d.get("brake", False)), "fire": bool(d.get("fire", False)),
+        "ability": bool(d.get("ability", False)), "missile": bool(d.get("missile", False)),
+        "ult": bool(d.get("ult", False)), "dash": bool(d.get("dash", False)),
+    }
 
 class LanSession:
     def __init__(self):
@@ -229,8 +245,8 @@ class LanSession:
             d = msg.get("d")
             if isinstance(d, dict): self.slots_meta[slot] = d; self.peer_meta = d; self._broadcast_lobby()
         elif t == "in":
-            self.client_inputs[slot] = msg.get("d", {})
-            if slot == 2: self.latest_input = msg.get("d", {})
+            self.client_inputs[slot] = _san_in(msg.get("d"))
+            if slot == 2: self.latest_input = self.client_inputs[slot]
         elif t == "ping":
             pkt = {"slot": slot, "txt": str(msg.get("txt", ""))[:18]}; self._pings.append(pkt); self.send_json({"type": "ping", **pkt})
         elif t == "chat":

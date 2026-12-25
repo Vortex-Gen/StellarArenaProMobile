@@ -15,6 +15,14 @@ from ui_kit import fit_surf, wrap_text, draw_aaa_btn, UITapTracker, hit_tap
 _STATE = {"checked": False, "info": None, "prompted": False, "dl_prog": 0.0, "dl_mb": (0.0, 0.0), "dl_status": "IDLE", "dl_err": ""}
 
 
+
+def _get_ssl_ctx():
+    try:
+        from net_online import _ssl_context
+        return _ssl_context()
+    except Exception:
+        import ssl; return ssl.create_default_context()
+
 def check_for_update_async(force=False):
     if _STATE["checked"] and not force:
         return
@@ -32,7 +40,7 @@ def check_for_update_async(force=False):
     def _worker():
         try:
             req = urllib.request.Request(url, headers={"User-Agent": f"StellarArena/{APP_VERSION}"})
-            with urllib.request.urlopen(req, timeout=3.0) as resp:
+            with urllib.request.urlopen(req, timeout=3.0, context=_get_ssl_ctx()) as resp:
                 data = json.loads(resp.read(4096).decode("utf-8", errors="ignore"))
                 if isinstance(data, dict) and int(data.get("latest_code", 0)) > int(VERSION_CODE):
                     dl = str(data.get("download_url", ""))
@@ -67,7 +75,7 @@ def _start_download(url, expected_sha=''):
         tmp = dest + ".part"
         try:
             req = urllib.request.Request(url, headers={"User-Agent": f"StellarArena/{APP_VERSION}"})
-            with urllib.request.urlopen(req, timeout=15.0) as resp:
+            with urllib.request.urlopen(req, timeout=15.0, context=_get_ssl_ctx()) as resp:
                 total = int(resp.headers.get("Content-Length") or 0)
                 done, h = 0, hashlib.sha256()
                 with open(tmp, "wb") as f:
@@ -102,6 +110,7 @@ def _trigger_install(url):
             if bridge.installApk(act, dest):
                 return True, "INSTALLER LAUNCHED!"
             err = str(bridge.getLastAdError() or "")
+            if err == "upd:sig_mismatch": return False, "SIGNATURE MISMATCH!"
             if err.startswith("upd:"):
                 open_external_url(url)
                 return False, "OPENED BROWSER FALLBACK"

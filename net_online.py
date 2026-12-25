@@ -1,3 +1,4 @@
+import math
 import base64, hashlib, json, os, select, socket, ssl, struct
 import threading, time, urllib.error, urllib.request
 from collections import deque
@@ -110,6 +111,21 @@ def _get_online_sec():
     except Exception:
         return os.urandom(16).hex()
 
+
+
+def _san_in(d):
+    if not isinstance(d, dict): return {}
+    def _cn(v, lo, hi, df=0.0):
+        try: f = float(v); return max(lo, min(hi, f)) if math.isfinite(f) else df
+        except Exception: return df
+    aa = d.get("aim_angle")
+    return {
+        "thrust": _cn(d.get("thrust", 0.0), 0.0, 1.3), "turn": _cn(d.get("turn", 0.0), -2.0, 2.0),
+        "aim_angle": _cn(aa, -360.0, 720.0) if aa is not None else None,
+        "brake": bool(d.get("brake", False)), "fire": bool(d.get("fire", False)),
+        "ability": bool(d.get("ability", False)), "missile": bool(d.get("missile", False)),
+        "ult": bool(d.get("ult", False)), "dash": bool(d.get("dash", False)),
+    }
 
 class _MiniWS:
     def __init__(self, path):
@@ -255,6 +271,7 @@ class _MiniWS:
                         raise
                     if not chunk: break
                     rx_buf.extend(chunk)
+                    if len(rx_buf) > 131072: raise RuntimeError("RX overflow")
                 while True:
                     fr = _try_pop_frame(rx_buf)
                     if fr is None:
@@ -671,9 +688,9 @@ class OnlineSession:
             self.peer_meta = msg.get("d")
             self._broadcast_lobby()
         elif t == "in":
-            self.client_inputs[slot] = msg.get("d", {})
+            self.client_inputs[slot] = _san_in(msg.get("d"))
             if slot == 2:
-                self.latest_input = msg.get("d", {})
+                self.latest_input = self.client_inputs[slot]
         elif t == "ping":
             pkt = {"slot": slot, "txt": str(msg.get("txt", ""))[:18]}
             self._pings.append(pkt); self.send_json({"type": "ping", **pkt})

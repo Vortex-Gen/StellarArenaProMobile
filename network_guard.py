@@ -18,6 +18,14 @@ PENDING_GRACE_SEC = 2.2
 NET_CACHE_SEC = 12.0
 
 
+
+def _get_ssl_ctx():
+    try:
+        from net_online import _ssl_context
+        return _ssl_context()
+    except Exception:
+        import ssl; return ssl.create_default_context()
+
 def _tcp_probe(host="8.8.8.8", port=53, timeout=1.2):
     try:
         with socket.create_connection((host, port), timeout=timeout):
@@ -236,7 +244,7 @@ class RemoteAdGuard:
             new_mode = "fallback_live"
             try:
                 req = urllib.request.Request(url_now, headers={"User-Agent": "StellarArenaOverdrive/1.0"})
-                with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_SEC) as resp:
+                with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_SEC, context=_get_ssl_ctx()) as resp:
                     data = json.loads(resp.read(4096).decode("utf-8", errors="ignore"))
                     if isinstance(data, dict) and "ads" in data:
                         new_ads = bool(data["ads"])

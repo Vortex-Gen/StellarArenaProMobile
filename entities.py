@@ -327,6 +327,7 @@ class Spaceship:
         if spd > max_s and self.invuln_timer < 15:
             self.vx *= max_s / spd; self.vy *= max_s / spd
         self.x += self.vx * slow; self.y += self.vy * slow
+        if not (math.isfinite(self.x) and math.isfinite(self.y)): self.x, self.y, self.vx, self.vy = ARENA_W * 0.5, ARENA_H * 0.5, 0.0, 0.0
         if arena_mode == "warp":
             wr = False
             if self.x < 0: self.x += ARENA_W; wr = True

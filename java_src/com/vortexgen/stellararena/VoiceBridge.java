@@ -114,7 +114,7 @@ public class VoiceBridge {
         }
     }
 
-    private static synchronized void ensureTrack() {
+    private static void ensureTrack() {
         if (track != null || Build.VERSION.SDK_INT < 21) return;
         int minOut = AudioTrack.getMinBufferSize(SR, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
         track = new AudioTrack.Builder()
@@ -128,12 +128,13 @@ public class VoiceBridge {
     public static void playFrame(String b64) {
         if (spkMuted || b64 == null || b64.isEmpty()) return;
         try {
-            ensureTrack();
-            if (track == null) return;
             byte[] u = Base64.decode(b64, Base64.NO_WRAP);
             short[] pcm = new short[u.length];
             for (int i = 0; i < u.length; i++) pcm[i] = ulaw2lin(u[i]);
-            track.write(pcm, 0, pcm.length, AudioTrack.WRITE_NON_BLOCKING);
+            synchronized (AUDIO_LOCK) {
+                ensureTrack();
+                if (track != null) track.write(pcm, 0, pcm.length, AudioTrack.WRITE_NON_BLOCKING);
+            }
         } catch (Throwable ignored) {}
     }
 }
