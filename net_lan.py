@@ -72,7 +72,7 @@ class LanSession:
         self.latest_input, self.latest_state, self.discovered_rooms = {}, {}, {}
         self.peer_wants_rematch = self.peer_perk_ready = self.host_wave_go = self._host_rematch = False
         self.rematch_slots = set()
-        self._rx_buf, self._tx_buf, self._events, self._pings = "", b"", [], []
+        self._rx_buf, self._tx_buf, self._events, self._pings, self._audio = "", b"", [], [], []
         self._last_bcast = self._last_state_ts = 0.0
         self._room_name, self._connect_state, self._connect_sock, self._connect_err = "STELLAR SQUAD", "IDLE", None, ""
 
@@ -229,6 +229,12 @@ class LanSession:
             if slot == 2: self.latest_input = msg.get("d", {})
         elif t == "ping":
             pkt = {"slot": slot, "txt": str(msg.get("txt", ""))[:18]}; self._pings.append(pkt); self.send_json({"type": "ping", **pkt})
+        elif t == "aud":
+            pkt = msg.get("d", {})
+            if isinstance(pkt, dict):
+                pkt["slot"] = slot; self._audio.append(pkt)
+                for o_sl in list(self.clients.keys()):
+                    if o_sl != slot: self.send_json({"type": "aud", "d": pkt}, slot=o_sl, droppable=True)
         elif t == "rematch":
             if msg.get("v", True): self.rematch_slots.add(slot)
             else: self.rematch_slots.discard(slot)
@@ -244,6 +250,9 @@ class LanSession:
         elif t == "ev": self._events.append(msg.get("d", {}))
         elif t == "over": self.latest_match_over = msg.get("d", {})
         elif t == "ping": self._pings.append({"slot": int(msg.get("slot", 1)), "txt": str(msg.get("txt", ""))[:18]})
+        elif t == "aud":
+            pkt = msg.get("d", {})
+            if isinstance(pkt, dict): self._audio.append(pkt)
         elif t == "rematch":
             if msg.get("all"): self.peer_wants_rematch = True
             elif not msg.get("v", True): self.peer_wants_rematch = False
@@ -262,6 +271,8 @@ class LanSession:
         if self.role == "host": self._pings.append({"slot": 1, "txt": str(txt)[:18]}); self.send_json({"type": "ping", "slot": 1, "txt": str(txt)[:18]})
         else: self.send_json({"type": "ping", "txt": str(txt)[:18]})
     def pop_pings(self): p = list(self._pings); self._pings.clear(); return p
+    def send_audio(self, pkt): self.send_json({"type": "aud", "d": pkt}, droppable=True)
+    def pop_audio(self): a = list(self._audio); self._audio.clear(); return a
     def send_match_over(self, payload): self.send_json({"type": "over", "d": payload})
     def flush_tx_wait(self, sec=0.4):
         t0 = time.monotonic()

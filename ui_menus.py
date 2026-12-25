@@ -11,7 +11,7 @@ from storage import save_settings, save_db
 from tutorial_ui import draw_spotlight_overlay
 from ui_armory import loadout_armory_screen
 from ui_hangar import hangar_select, _persist_bg
-from ui_kit import fit_surf, draw_aaa_btn, draw_aaa_card, draw_glass_panel, draw_rank_badge, ScrollView, UITapTracker, hit_tap, edit_callsign_modal
+from ui_kit import fit_surf, draw_aaa_btn, draw_aaa_card, draw_glass_panel, draw_rank_badge, draw_volumetric_rays, ScrollView, UITapTracker, hit_tap, edit_callsign_modal
 from ui_world_online import ONLINE_MODES, build_online_meta, draw_invite_popup, draw_world_drawer, sync_lobby_profile
 
 def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_diff=1, init_arena=0, init_bg=0):
@@ -53,11 +53,13 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
     prof_r, rank_r, cur_box = pygame.Rect(28, 12, 268, 72), pygame.Rect(302, 12, 72, 72), pygame.Rect(WIDTH - 378, 14, 344, 68)
     cmd_tab_r = pygame.Rect(28, 250, 44, 150)
     world_btn_r = pygame.Rect(WIDTH - 220, 108, 190, 44)
+    w_mm_r = pygame.Rect(WIDTH - 414, 108, 184, 44)
     w_panel = pygame.Rect(WIDTH - 410, 160, 386, 430)
     w_close = pygame.Rect(w_panel.right - 52, w_panel.y + 12, 38, 38)
     w_mode_r = pygame.Rect(w_panel.x + 14, w_panel.y + 58, w_panel.width - 28, 36)
     acc_r, dec_r = pygame.Rect(WIDTH // 2 - 210, HEIGHT // 2 + 42, 192, 50), pygame.Rect(WIDTH // 2 + 18, HEIGHT // 2 + 42, 192, 50)
-    world_open, world_sv, w_mode_idx, w_inv_rects = False, ScrollView(pygame.Rect(0, 0, 10, 10)), 0, []
+    world_open, world_sv, w_mode_idx, w_inv_rects, w_join_rects = False, ScrollView(pygame.Rect(0, 0, 10, 10)), 0, [], []
+    w_host_r = pygame.Rect(w_panel.x + 14, w_panel.bottom - 74, w_panel.width - 28, 36)
     dev_id = get_ad_guard().get_device_id()
     mode_card_r = pygame.Rect(838, 356, 412, 134)
     diff_r, arena_r, bg_r = pygame.Rect(838, 500, 130, 54), pygame.Rect(979, 500, 130, 54), pygame.Rect(1120, 500, 130, 54)
@@ -71,13 +73,13 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         if abs((1.0 if mode_open else 0.0) - r_anim) < 0.01: r_anim = 1.0 if mode_open else 0.0
         if int(pulse * 10) % 30 == 0: ad_mgr.poll_preload()
         lobby = sync_lobby_profile(db, demo_key, 'IDLE', dev_id)
-        lobby.set_fast_poll(world_open)
+        lobby.set_fast_poll(world_open or bool(lobby.get_snapshot().get('mm_waiting')))
         ready_m = lobby.pop_match_ready()
         if ready_m: return ('ONLINE_INVITE', ready_m, arenas[arena_idx], bg_idx)
         w_snap = lobby.get_snapshot()
         unlocked_keys = [k for k in ship_keys if is_ship_unlocked(db, k)] or [ship_keys[0]]
         if demo_key not in unlocked_keys: demo_key = unlocked_keys[0]
-        draw_screen_bg(canvas, assets, bg_idx, dim_alpha=68, use_lobby=True)
+        draw_screen_bg(canvas, assets, bg_idx, dim_alpha=68, use_lobby=True); draw_volumetric_rays(canvas, pulse)
         ppos, bg_name = tracker.pressed_pos(), (bgs[bg_idx % len(bgs)][0] if bgs else "DEEP SPACE")
 
         draw_glass_panel(canvas, pygame.Rect(0, 0, WIDTH, 94), CYAN, 190, cut=0); pygame.draw.line(canvas, CYAN, (0, 94), (WIDTH, 94), 2)
@@ -103,6 +105,8 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
 
         cx, cy = 465, 314
         if ped_im: canvas.blit(ped_im, ped_im.get_rect(center=(cx, cy + 92)).topleft)
+        h_col = SHIP_CONFIG.get(demo_key, {}).get('color', CYAN)
+        for k in range(3): pygame.draw.arc(canvas, h_col, (cx - 138, cy + 28, 276, 118), pulse * 0.7 + k * 2.09, pulse * 0.7 + k * 2.09 + 1.25, 2)
         if abs(spin_vel) > 0.03: spin_ang = (spin_ang + spin_vel) % 360.0; spin_vel *= 0.945
         else: spin_vel = 0.0
         bob = math.sin(pulse * 1.35) * 6.0; show_ang = (spin_ang + math.sin(pulse * 0.85) * 9.0) % 360.0
@@ -145,7 +149,8 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         draw_aaa_btn(canvas, play_r, "DEPLOY  >", fonts["h1"], GOLD, (20, 128, 74), WHITE, pressed=bool(ppos and play_r.collidepoint(*ppos)), icon="play", shimmer_t=pulse, bg_alpha=248)
         if not is_android(): draw_aaa_btn(canvas, quit_r, "QUIT", fonts["tiny"], RED)
         if tut_step < 0:
-            draw_aaa_btn(canvas, world_btn_r, f"WORLD ({w_snap['count']})", fonts['small'], GREEN, (16, 48, 44))
+            draw_aaa_btn(canvas, w_mm_r, 'FINDING...' if w_snap.get('mm_waiting') else 'QUICK MATCH', fonts['small'], GOLD if w_snap.get('mm_waiting') else CYAN, (24, 44, 72))
+            draw_aaa_btn(canvas, world_btn_r, f"WORLD ({w_snap['count']})", fonts['small'], GREEN, (16, 48, 44), shimmer_t=pulse if w_snap['count'] > 0 else 0.0)
 
         
         draw_aaa_btn(canvas, cmd_tab_r.move(int(l_anim * 316), 0), "<" if cmd_open else ">", fonts["h2"], CYAN, (18, 34, 64))
@@ -187,7 +192,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
                        (play_r, "CLICK THIS BUTTON TO START!", "Tap DEPLOY to enter Hangar & launch into your first galactic battle!")]
         if 0 <= tut_step < len(tut_targets): draw_spotlight_overlay(canvas, fonts, *tut_targets[tut_step], pulse, hand_ic, tut_skip_r, f"GUIDE {tut_step + 1}/4")
         if world_open:
-            draw_world_drawer(canvas, fonts, w_snap, world_sv, w_panel, w_close, w_mode_r, ONLINE_MODES[w_mode_idx], w_inv_rects)
+            draw_world_drawer(canvas, fonts, w_snap, world_sv, w_panel, w_close, w_mode_r, ONLINE_MODES[w_mode_idx], w_inv_rects, w_host_r, w_join_rects)
         if w_snap['incoming']:
             draw_invite_popup(canvas, fonts, w_snap['incoming'], acc_r, dec_r)
         if exit_warn_t > 0:
@@ -240,12 +245,19 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
             if world_open:
                 if hit_tap(w_close, tap) or not w_panel.collidepoint(*tap[1]): world_open = False; sfx.play('click'); continue
                 if hit_tap(w_mode_r, tap): w_mode_idx = (w_mode_idx + 1) % len(ONLINE_MODES); sfx.play('click'); continue
+                if hit_tap(w_host_r, tap):
+                    rid = f"pub_{dev_id[:4]}_{int(pulse*100)%9999}"
+                    sfx.play('win'); return ('ONLINE_INVITE', {'room_id': rid, 'role': 'host', 'my_slot': 1, 'mode': ONLINE_MODES[w_mode_idx], 'arena': arenas[arena_idx], 'public': True, 'auto_go': False}, arenas[arena_idx], bg_idx)
+                for jr, rm in w_join_rects:
+                    if hit_tap(jr, tap, slop=6, clip_rect=world_sv.rect):
+                        sfx.play('win'); return ('ONLINE_INVITE', {'room_id': rm['room_id'], 'role': 'client', 'my_slot': 0, 'mode': rm.get('mode', 'COOP_WAVE'), 'arena': rm.get('arena', 'walls'), 'auto_go': False}, rm.get('arena', 'walls'), bg_idx)
                 for br, td in w_inv_rects:
                     if hit_tap(br, tap, slop=6, clip_rect=world_sv.rect):
                         om = ONLINE_MODES[w_mode_idx]
                         lobby.send_invite(td, om, arenas[arena_idx], build_online_meta(db, demo_key, arenas[arena_idx], om, dev_id)); sfx.play('click'); break
                 continue
-            if hit_tap(world_btn_r, tap): world_open, mode_open, cmd_open = True, False, False; sfx.play('click')
+            if hit_tap(w_mm_r, tap): lobby.quick_match(ONLINE_MODES[w_mode_idx], arenas[arena_idx], build_online_meta(db, demo_key, arenas[arena_idx], ONLINE_MODES[w_mode_idx], dev_id), cancel=bool(w_snap.get('mm_waiting'))); sfx.play('click')
+            elif hit_tap(world_btn_r, tap): world_open, mode_open, cmd_open = True, False, False; sfx.play('click')
             elif hit_tap(cmd_tab_r, tap): cmd_open = True; sfx.play("click")
             elif hit_tap(prv_h_r, tap): demo_key = unlocked_keys[(unlocked_keys.index(demo_key) - 1) % len(unlocked_keys)]; db["last_ship"] = demo_key; save_db(db); sfx.play("click")
             elif hit_tap(nxt_h_r, tap): demo_key = unlocked_keys[(unlocked_keys.index(demo_key) + 1) % len(unlocked_keys)]; db["last_ship"] = demo_key; save_db(db); sfx.play("click")

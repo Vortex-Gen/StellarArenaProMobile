@@ -118,6 +118,7 @@ class _MiniWS:
         self._tx_norm = deque(maxlen=64)
         self._tx_st = None
         self._tx_in = None
+        self._tx_aud = deque(maxlen=6)
         self._rx = deque(maxlen=128)
         self._sock = None
         threading.Thread(target=self._run, daemon=True).start()
@@ -131,6 +132,8 @@ class _MiniWS:
                 self._tx_st = raw
             elif droppable_key == "in":
                 self._tx_in = raw
+            elif droppable_key == "aud":
+                self._tx_aud.append(raw)
             else:
                 self._tx_norm.append(raw)
 
@@ -196,6 +199,8 @@ class _MiniWS:
             if self._tx_st is not None:
                 batch.append(self._tx_st)
                 self._tx_st = None
+            for _ in range(4):
+                if self._tx_aud: batch.append(self._tx_aud.popleft())
         for payload in batch:
             sock.sendall(_encode_frame(payload, 0x1))
 
@@ -221,7 +226,7 @@ class _MiniWS:
                     sock.sendall(_encode_frame(b"", 0x9))
                     last_ping = now
                 with self._lock:
-                    has_tx = bool(self._tx_norm or self._tx_st is not None or self._tx_in is not None)
+                    has_tx = bool(self._tx_norm or self._tx_st is not None or self._tx_in is not None or self._tx_aud)
                 pending = False
                 if self.use_tls:
                     try:
@@ -297,6 +302,11 @@ class WorldLobby:
         self.toast = ""
         self._toast_until = 0.0
         self._match_ready = None
+        self.rooms = []
+        self.mm_waiting = False
+        self._cb_fails = 0
+        self._cb_until = 0.0
+        self._act_ts = {}
 
     def start(self):
         if self._started:
@@ -348,7 +358,8 @@ class WorldLobby:
                 self.toast = ""
             return {
                 "players": [p for p in self.players if p.get("dev") != my_dev],
-                "count": self.count,
+                "count": len([p for p in self.players if p.get("dev") != my_dev]),
+                "rooms": list(self.rooms), "mm_waiting": self.mm_waiting,
                 "incoming": dict(self.incoming) if self.incoming else None,
                 "pending_out": self.pending_out,
                 "online_ok": self.online_ok,
@@ -362,7 +373,7 @@ class WorldLobby:
             self._match_ready = None
             return m
 
-    def send_invite(self, to_dev, mode="ARCADE", arena="walls", meta=None):
+    def send_invite(self, to_dev, mode="ARCADE", arena="walls", meta=None, room_id=""):
         with self._lock:
             prof = dict(self._profile)
             self.pending_out = str(to_dev)
@@ -371,7 +382,7 @@ class WorldLobby:
                 res = _http_post_json("/lobby/invite", {
                     "from_dev": prof["dev"], "from_name": prof["name"],
                     "from_rank": prof["rank"], "to_dev": str(to_dev),
-                    "mode": str(mode), "arena": str(arena), "meta": meta or {},
+                    "mode": str(mode), "arena": str(arena), "room_id": str(room_id or ""), "meta": meta or {},
                 })
                 if res.get("ok"):
                     self._set_toast("INVITE SENT", 4.0)
@@ -416,17 +427,50 @@ class WorldLobby:
                 self._set_toast("NETWORK ERROR", 3.0)
         threading.Thread(target=_work, daemon=True).start()
 
+    def quick_match(self, mode="DUEL", arena="walls", meta=None, cancel=False):
+        now = time.monotonic()
+        if not cancel and now - self._act_ts.get("mm", 0.0) < 0.6: return
+        self._act_ts["mm"] = now
+        with self._lock:
+            prof = dict(self._profile); self.mm_waiting = not cancel
+        def _work():
+            try:
+                res = _http_post_json("/lobby/matchmake", {"dev": prof["dev"], "mode": str(mode), "arena": str(arena), "meta": meta or {}, "cancel": bool(cancel)})
+                if res.get("state") == "MATCHED" and res.get("room_id"):
+                    with self._lock:
+                        self.mm_waiting = False
+                        self._match_ready = {"room_id": str(res["room_id"]), "role": "client", "my_slot": int(res.get("slot", 2)), "mode": str(res.get("mode", mode)), "arena": str(res.get("arena", arena)), "peer_meta": res.get("host_meta") or {}}
+                elif cancel:
+                    with self._lock: self.mm_waiting = False
+                    self._set_toast("SEARCH CANCELLED", 2.0)
+                elif res.get("ok"): self._set_toast("FINDING RIVAL...", 3.0); self._wake.set()
+                else:
+                    with self._lock: self.mm_waiting = False
+                    self._set_toast(res.get("err", "MM ERROR"), 3.0)
+            except Exception:
+                with self._lock: self.mm_waiting = False
+                self._set_toast("NETWORK ERROR", 3.0)
+        threading.Thread(target=_work, daemon=True).start()
+
+    def open_public_room(self, room_id, mode="COOP_WAVE", arena="walls", cnt=1, close=False):
+        with self._lock: prof = dict(self._profile)
+        def _work():
+            try:
+                _http_post_json("/lobby/room_open", {"room_id": str(room_id), "host_name": prof["name"], "mode": str(mode), "arena": str(arena), "cnt": int(cnt), "close": bool(close)})
+            except Exception: pass
+        threading.Thread(target=_work, daemon=True).start()
+
     def _loop(self):
         while not self._stop.is_set():
             with self._lock:
                 prof = dict(self._profile)
                 fast = self._fast_poll or bool(self.pending_out) or bool(self.incoming)
-            if prof["dev"]:
+            if prof["dev"] and time.monotonic() >= self._cb_until:
                 try:
                     res = _http_post_json("/lobby/ping", prof)
                     if res.get("ok"):
                         with self._lock:
-                            self.players = list(res.get("players") or [])
+                            self._cb_fails = 0; self.rooms = list(res.get("rooms") or []); self.players = list(res.get("players") or [])
                             self.count = int(res.get("count", len(self.players)))
                             self.incoming = res.get("incoming")
                             self.online_ok = True
@@ -450,8 +494,9 @@ class WorldLobby:
                                 self._set_toast(f"{out.get('peer_name', 'PILOT')} DECLINED", 3.2)
                 except Exception as exc:
                     with self._lock:
-                        self.online_ok = False
-                        self.error = str(exc)[:60]
+                        self.online_ok = False; self._cb_fails += 1
+                        if self._cb_fails >= 3: self._cb_until = time.monotonic() + 12.0; self.error = "RECONNECTING (12S)..."
+                        else: self.error = str(exc)[:60]
             if prof["status"] == "IN MATCH":
                 delay = 10.0
             elif fast:
@@ -484,7 +529,7 @@ class OnlineSession:
         self.latest_input, self.latest_state = {}, {}
         self.peer_wants_rematch = self.peer_perk_ready = self.host_wave_go = self._host_rematch = False
         self.rematch_slots = set()
-        self._events, self._pings = [], []
+        self._events, self._pings, self._audio = [], [], []
         self._last_state_ts = self._last_input_ts = 0.0
         self._my_meta = {}
         self._meta_sent = False
@@ -523,7 +568,7 @@ class OnlineSession:
         if slot is not None:
             pkt["_to"] = int(slot)
         t = pkt.get("type")
-        dkey = t if (droppable and t in ("st", "in")) else None
+        dkey = t if (droppable and t in ("st", "in", "aud")) else None
         self.ws.send_json(pkt, droppable_key=dkey)
 
     def _broadcast_lobby(self):
@@ -549,6 +594,7 @@ class OnlineSession:
             return
         t = msg.get("type")
         if t == "peers":
+            if msg.get("you"): self.my_slot = int(msg["you"])
             for s in msg.get("slots", []):
                 sl = int(s)
                 if sl != self.my_slot:
@@ -588,6 +634,10 @@ class OnlineSession:
                     self.connected = False
             elif sl == 1:
                 self.connected = False
+            return
+        if t == "aud":
+            pkt = msg.get("d", {})
+            if isinstance(pkt, dict): pkt.setdefault("slot", int(msg.get("_slot", 2))); self._audio.append(pkt)
             return
         src = int(msg.get("_slot", msg.get("slot", 2)))
         if self.role == "host":
@@ -669,6 +719,8 @@ class OnlineSession:
     def send_event(self, ev):
         self.send_json({"type": "ev", "d": ev})
 
+    def send_audio(self, pkt): self.send_json({"type": "aud", "d": pkt}, droppable=True)
+    def pop_audio(self): a = list(self._audio); self._audio.clear(); return a
     def pop_events(self):
         evs = list(self._events)
         self._events.clear()

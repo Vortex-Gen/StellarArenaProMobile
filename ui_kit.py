@@ -40,27 +40,49 @@ def _chamfer_pts(r, cut=10):
     return [(r.x + c, r.y), (r.right - c, r.y), (r.right, r.y + c), (r.right, r.bottom - c),
             (r.right - c, r.bottom), (r.x + c, r.bottom), (r.x, r.bottom - c), (r.x, r.y + c)]
 
+def draw_volumetric_rays(surf, pulse=0.0):
+    k = ("vray", int(surf.get_width()), int(surf.get_height()))
+    ray = _GLASS_CACHE.get(k)
+    if ray is None:
+        w, h = surf.get_size()
+        ray = pygame.Surface((w, h), pygame.SRCALPHA)
+        for rx, rw, a in ((160, 210, 14), (480, 260, 18), (910, 220, 13)):
+            pygame.draw.polygon(ray, (110, 215, 255, a), [(rx, 0), (rx + rw, 0), (rx + rw + 280, h), (rx + 120, h)])
+        _GLASS_CACHE[k] = ray
+    off = int(math.sin(pulse * 0.45) * 18)
+    surf.blit(ray, (off, 0))
+
 def draw_glass_panel(surf, rect, border_col=CYAN, alpha=145, cut=12):
-    key = ("gp6", rect.width, rect.height, tuple(border_col[:3]), int(alpha), int(cut))
+    key = ("gp7", rect.width, rect.height, tuple(border_col[:3]), int(alpha), int(cut))
     panel = _GLASS_CACHE.get(key)
     if panel is None:
         if len(_GLASS_CACHE) > 96: _GLASS_CACHE.clear()
-        rw, rh = max(12, rect.width), max(12, rect.height)
-        panel = pygame.Surface((rw, rh + 5), pygame.SRCALPHA)
-        lr = pygame.Rect(0, 0, rw, rh); pts = _chamfer_pts(lr, cut)
-        pygame.draw.polygon(panel, (2, 4, 10, min(155, alpha)), _chamfer_pts(lr.move(0, 4), cut))
-        pygame.draw.polygon(panel, (8, 15, 32, alpha), pts)
-        pygame.draw.polygon(panel, (28, 50, 88, min(145, alpha)), [(cut, 2), (rw - cut, 2), (rw - 4, min(22, rh // 3)), (4, min(22, rh // 3))])
+        rw, rh = max(14, rect.width), max(14, rect.height)
+        panel = pygame.Surface((rw + 8, rh + 10), pygame.SRCALPHA)
+        lr = pygame.Rect(4, 2, rw, rh); pts = _chamfer_pts(lr, cut)
+        # Soft drop shadow + Ambient Occlusion rim
+        for sh_i, sh_a in ((4, 48), (2, 85)):
+            pygame.draw.polygon(panel, (2, 4, 10, min(sh_a, alpha)), _chamfer_pts(lr.move(0, sh_i), cut))
+        pygame.draw.polygon(panel, (7, 13, 28, alpha), pts)
+        # Procedural brushed scanlines + top specular glass reflection
+        for sy in range(4, rh - 4, 4):
+            pygame.draw.line(panel, (255, 255, 255, 5), (6, sy), (rw - 2, sy), 1)
+        pygame.draw.polygon(panel, (34, 62, 108, min(110, alpha)), [(4 + cut, 3), (rw + 4 - cut, 3), (rw, min(26, rh // 3)), (8, min(26, rh // 3))])
+        # Inner AO corner bevel + crisp neon reticle brackets
+        pygame.draw.polygon(panel, (4, 8, 18, min(190, alpha)), pts, 3)
         pygame.draw.polygon(panel, (*border_col[:3], 175), pts, 1)
         c = max(4, min(cut, rw // 4, rh // 3))
-        pygame.draw.line(panel, (*border_col[:3], 250), (c, 1), (min(rw - c, c + 40), 1), 2)
-        pygame.draw.line(panel, (*border_col[:3], 250), (max(c, rw - c - 40), rh - 2), (rw - c, rh - 2), 2)
+        bl = min(22, rw // 5)
+        for p1, p2 in (((4 + c, 2), (4 + c + bl, 2)), ((rw + 4 - c - bl, rh + 1), (rw + 4 - c, rh + 1))):
+            pygame.draw.line(panel, (*border_col[:3], 255), p1, p2, 2)
         _GLASS_CACHE[key] = panel
-    surf.blit(panel, rect.topleft)
+    surf.blit(panel, (rect.x - 4, rect.y - 2))
 
 def draw_aaa_card(surf, rect, accent_col=CYAN, active=False, cut=14, alpha=210):
     draw_glass_panel(surf, rect, accent_col, alpha, cut)
-    if active: pygame.draw.polygon(surf, accent_col, _chamfer_pts(rect, cut), 2)
+    if active:
+        pygame.draw.polygon(surf, accent_col, _chamfer_pts(rect, cut), 2)
+        pygame.draw.circle(surf, accent_col, (rect.right - 14, rect.y + 12), 3)
 
 def _get_sheen(w, h, col):
     k = (w, h, tuple(col[:3])); s = _SHEEN_CACHE.get(k)

@@ -16,6 +16,7 @@ from monetization import get_ad_manager
 from platform_android import init_android_platform, apply_immersive_mode, trigger_haptic
 from ai import update_ai_ship
 from camera import Camera2D, draw_tactical_minimap
+from voice_chat import get_voice_chat
 from lifecycle import handle_common_event, first_run_consent_modal, is_back_event, is_backgrounded, QUIT_TOKEN
 from paths import is_android, get_user_data_dir
 from tutorial_ui import run_combat_onboarding
@@ -29,6 +30,7 @@ from match_helpers import (
     spawn_wave_enemies, emit_lan_fx, apply_lan_fx, sync_lan_ship_visuals,
     draw_lan_asteroids, draw_lan_powerups, draw_lan_missiles, draw_lan_orbs,
     trigger_killstreak, draw_threat_arrows,
+    VOICE_MIC_RECT, VOICE_SPK_RECT, draw_voice_hud,
 )
 from match_combat import step_bullets_and_missiles, step_coop_revive_and_orbs, pack_lan_state, draw_lan_enemies
 from match_deep import spawn_test_targets, maybe_spawn_wave_event, step_deep_combat, draw_deep_hud
@@ -51,6 +53,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
     fx.quality = settings.get("gfx_quality", "HIGH")
     if mode == "LAN" and lan_info and lan_info[1] == "host": fx._lan_hook = lambda ev: emit_lan_fx(lan_info[0], ev)
     cam, haptics_on = Camera2D(WIDTH, HEIGHT, ARENA_W, ARENA_H), bool(settings.get("haptics", True))
+    voice = get_voice_chat() if mode == "LAN" else None
     is_lan_client = bool(mode == "LAN" and lan_info and lan_info[1] == "client")
     is_lan_host = bool(mode == "LAN" and lan_info and lan_info[1] == "host")
     lan_sess, pm = (lan_info[0] if lan_info else None), (lan_info[4] if lan_info else {})
@@ -200,8 +203,15 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                 if act != "RESUME": return act, sector_idx
             if mode == "LAN" and ev.type in (pygame.FINGERDOWN, pygame.MOUSEBUTTONDOWN) and lan_sess:
                 lp = viewport.norm_to_logical(ev.x, ev.y) if ev.type == pygame.FINGERDOWN else viewport.screen_to_logical(*ev.pos)
+                if VOICE_MIC_RECT.inflate(16, 12).collidepoint(*lp):
+                    voice.toggle_mic_quick(); sfx.play("click"); continue
+                if VOICE_SPK_RECT.inflate(16, 12).collidepoint(*lp):
+                    voice.toggle_speaker(); sfx.play("click"); continue
+                hit_q = False
                 for pi, pt in enumerate(("HELP!", "BOSS!", "ULT!", "NICE!")):
-                    if pygame.Rect(420 + pi * 112, HEIGHT - 48, 102, 34).collidepoint(*lp): lan_sess.send_ping(pt)
+                    if pygame.Rect(420 + pi * 112, HEIGHT - 48, 102, 34).collidepoint(*lp):
+                        lan_sess.send_ping(pt); sfx.play("click"); hit_q = True; break
+                if hit_q: continue
             touch_ctrl.handle_event(ev)
         if is_backgrounded(): accum = 0.0; continue
         if touch_ctrl.consume_pause():
@@ -237,6 +247,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
             aim_a = t_act.get("aim_angle")
             trn_val = kb_trn if abs(kb_trn) > 0.01 else (max(-1.5, min(1.5, ((aim_a - me_ship.angle + 180) % 360 - 180) / 14.0)) if aim_a is not None else t_act["turn"])
             if mode == "LAN" and lan_sess:
+                if voice: voice.update(lan_sess, my_slot, db.get("callsign") or "PILOT")
                 for pg in lan_sess.pop_pings(): lan_pings[int(pg["slot"])] = [pg["txt"], 150]
                 for ks_p in list(lan_pings):
                     lan_pings[ks_p][1] -= 1
@@ -447,6 +458,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
         draw_deep_hud(canvas, fonts, me_ship, enemies, eff_mode)
         if daily_timer > 0: dt_s = fonts["ui_bold"].render(f"DAILY: {daily_timer // 60 + 1}S | {daily_mod['name']}", True, PURPLE); canvas.blit(dt_s, (WIDTH // 2 - dt_s.get_width() // 2, 76))
         draw_tactical_minimap(canvas, me_ship, allies, (lan_en if is_coop else enemies) if is_lan_client else enemies, lan_pu if is_lan_client else powerups, hazards)
+        if mode == "LAN" and voice: draw_voice_hud(canvas, fonts, voice)
         draw_announcer_banner(canvas, fonts, ann_txt, ann_col, ann_timer, ui_icons=ui_icons); draw_tutorial_banner(canvas, fonts, tut_timer)
         if mode != "LOCAL2P": touch_ctrl.draw(canvas, fonts, me_ship, edit_mode=False)
         if mode == "LAN":
@@ -512,15 +524,15 @@ def _run_app():
                             o_sess.reset_match_flags()
                             act, o_sec = run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_ctrl, 'LAN', _sh, oi[2], 'NORMAL', o_ar, bg_idx, oi, o_sec)
                             bg_idx = int(settings.get('bg_idx', bg_idx))
-                            if act == QUIT_TOKEN: o_sess.close(); _slp(db, _sh, 'IDLE', _dev); pygame.quit(); return
+                            if act == QUIT_TOKEN: o_sess.close(); get_voice_chat().stop(); _slp(db, _sh, 'IDLE', _dev); pygame.quit(); return
                             if act in ('AGAIN', 'RESTART', 'NEXT_SECTOR'):
                                 rm = lan_rematch_wait(screen, canvas, viewport, clock, assets['fonts'], sfx, o_sess, assets, settings, bg_idx)
-                                if rm == QUIT_TOKEN: o_sess.close(); _slp(db, _sh, 'IDLE', _dev); pygame.quit(); return
+                                if rm == QUIT_TOKEN: o_sess.close(); get_voice_chat().stop(); _slp(db, _sh, 'IDLE', _dev); pygame.quit(); return
                                 if not rm: break
                                 continue
                             break
                     finally:
-                        o_sess.close(); _slp(db, _sh, 'IDLE', _dev); sfx.play_bgm('menu')
+                        o_sess.close(); get_voice_chat().stop(); _slp(db, _sh, 'IDLE', _dev); sfx.play_bgm('menu')
                 else:
                     _slp(db, _sh, 'IDLE', _dev)
                 continue
@@ -562,7 +574,7 @@ def _run_app():
                 act, sec = run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_ctrl, mode, p1_s, lan_info[2] if lan_info else p2_s, ai_diff or "NORMAL", ar, bg_idx, lan_info, sec)
                 bg_idx = int(settings.get("bg_idx", bg_idx))
                 if act == QUIT_TOKEN:
-                    if lan_info: lan_info[0].close()
+                    if lan_info: lan_info[0].close(); get_voice_chat().stop()
                     pygame.quit(); return
                 if act in ("AGAIN", "RESTART", "NEXT_SECTOR"):
                     if lan_info:
@@ -572,7 +584,7 @@ def _run_app():
                     continue
                 if mode not in ("LOCAL2P", "LAN") and ad_mgr.maybe_show_interstitial(screen, canvas, viewport, clock, assets["fonts"], sfx, db) == "QUIT": pygame.quit(); return
                 sfx.play_bgm("menu"); break
-            if lan_info: lan_info[0].close(); sfx.play_bgm("menu")
+            if lan_info: lan_info[0].close(); get_voice_chat().stop(); sfx.play_bgm("menu")
         except Exception as exc:
             if locals().get("lan_info"): lan_info[0].close()
             _log_crash(exc)

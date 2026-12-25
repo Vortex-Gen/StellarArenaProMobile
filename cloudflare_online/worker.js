@@ -8,11 +8,19 @@ export class LobbyDO extends DurableObject {
     this.players = new Map();
     this.invites = new Map();
     this.outcomes = new Map();
+    this.rooms = new Map();
+    this.mmQueue = new Map();
+    this.rl = new Map();
+    this.doneResp = new Map();
   }
   _prune(now) {
-    for (const [k, v] of this.players) if (now - v.ts > 15000) this.players.delete(k);
+    for (const [k, v] of this.players) if (now - v.ts > 16000) this.players.delete(k);
     for (const [k, v] of this.invites) if (now > v.exp) this.invites.delete(k);
     for (const [k, v] of this.outcomes) if (now > v.exp) this.outcomes.delete(k);
+    for (const [k, v] of this.rooms) if (now > v.exp) this.rooms.delete(k);
+    for (const [k, v] of this.mmQueue) if (now - v.ts > 15000) this.mmQueue.delete(k);
+    for (const [k, v] of this.rl) if (now - v.t > 15000) this.rl.delete(k);
+    for (const [k, v] of this.doneResp) if (now > v.exp) this.doneResp.delete(k);
   }
   async fetch(req) {
     const u = new URL(req.url), now = Date.now();
@@ -20,6 +28,13 @@ export class LobbyDO extends DurableObject {
     let body = {};
     if (req.method === "POST") { try { body = await req.json(); } catch { body = {}; } }
 
+        const rk = (body.from_dev || body.dev || "");
+    if (rk && (u.pathname.endsWith("/invite") || u.pathname.endsWith("/matchmake"))) {
+      const r = this.rl.get(rk) || { n: 0, t: now };
+      if (now - r.t > 15000) { r.n = 0; r.t = now; }
+      if (++r.n > 14) return J({ ok: false, err: "RATE LIMIT: SLOW DOWN" }, 429);
+      this.rl.set(rk, r);
+    }
     if (u.pathname.endsWith("/ping")) {
       const dev = String(body.dev || "").trim();
       if (!dev) return J({ ok: false, err: "no_dev" }, 400);
@@ -31,37 +46,66 @@ export class LobbyDO extends DurableObject {
       const list = Array.from(this.players.values()).sort((a, b) => b.ts - a.ts).slice(0, 40);
       const out = this.outcomes.get(dev) || null;
       if (out) this.outcomes.delete(dev);
-      return J({ ok: true, count: this.players.size, players: list, incoming: this.invites.get(dev) || null, outcome: out });
+      const openRooms = Array.from(this.rooms.values()).slice(0, 12);
+      return J({ ok: true, count: Math.max(0, this.players.size - 1), total: this.players.size, players: list, rooms: openRooms, incoming: this.invites.get(dev) || null, outcome: out });
     }
     if (u.pathname.endsWith("/invite")) {
       const from = String(body.from_dev || ""), to = String(body.to_dev || "");
       if (!from || !to || from === to) return J({ ok: false, err: "bad_target" });
       if (!this.players.has(to)) return J({ ok: false, err: "PLAYER OFFLINE" });
-      if (this.invites.has(to)) return J({ ok: false, err: "PLAYER BUSY (PENDING INVITE)" });
+      if (this.invites.has(to)) return J({ ok: false, err: "PLAYER BUSY" });
       const id = crypto.randomUUID().slice(0, 8);
       this.invites.set(to, {
         id, from_dev: from, from_name: String(body.from_name || "PILOT").slice(0, 12),
         from_rank: String(body.from_rank || "BRONZE"), to_dev: to,
-        mode: String(body.mode || "ARCADE"), arena: String(body.arena || "walls"),
-        meta: body.meta || {}, exp: now + 18000
+        room_id: String(body.room_id || ""), mode: String(body.mode || "DUEL"),
+        arena: String(body.arena || "walls"), meta: body.meta || {}, exp: now + 18000
       });
       return J({ ok: true, id });
     }
     if (u.pathname.endsWith("/respond")) {
       const dev = String(body.dev || ""), iid = String(body.invite_id || ""), act = String(body.action || "DECLINE").toUpperCase();
+      if (this.doneResp.has(iid)) return J(this.doneResp.get(iid).res);
       const inv = this.invites.get(dev);
       if (!inv || inv.id !== iid) return J({ ok: false, err: "INVITE EXPIRED" });
       this.invites.delete(dev);
       if (act === "ACCEPT") {
-        const room_id = "r_" + inv.id + "_" + (now % 10000);
+        const room_id = inv.room_id || ("r_" + inv.id + "_" + (now % 10000));
         this.outcomes.set(inv.from_dev, {
           id: inv.id, state: "ACCEPTED", room_id, mode: inv.mode, arena: inv.arena,
           peer_name: String(body.meta?.name || "ACE"), peer_meta: body.meta || {}, exp: now + 16000
         });
-        return J({ ok: true, state: "ACCEPTED", room_id, mode: inv.mode, arena: inv.arena, host_meta: inv.meta });
+        const rAcc = { ok: true, state: "ACCEPTED", room_id, mode: inv.mode, arena: inv.arena, host_meta: inv.meta };
+        this.doneResp.set(iid, { res: rAcc, exp: now + 15000 }); return J(rAcc);
       }
       this.outcomes.set(inv.from_dev, { id: inv.id, state: "DECLINED", peer_name: String(body.meta?.name || "PILOT"), exp: now + 10000 });
       return J({ ok: true, state: "DECLINED" });
+    }
+    if (u.pathname.endsWith("/matchmake")) {
+      const dev = String(body.dev || ""), mode = String(body.mode || "DUEL"), arena = String(body.arena || "walls");
+      if (!dev) return J({ ok: false, err: "no_dev" }, 400);
+      if (body.cancel) { this.mmQueue.delete(dev); return J({ ok: true, state: "CANCELLED" }); }
+      for (const [odeV, o] of this.mmQueue) {
+        if (odeV !== dev && o.mode === mode) {
+          this.mmQueue.delete(odeV);
+          const room_id = "mm_" + crypto.randomUUID().slice(0, 8);
+          this.outcomes.set(odeV, { state: "ACCEPTED", room_id, mode, arena, peer_meta: body.meta || {}, exp: now + 16000 });
+          return J({ ok: true, state: "MATCHED", room_id, role: "client", slot: 2, mode, arena, host_meta: o.meta || {} });
+        }
+      }
+      this.mmQueue.set(dev, { dev, mode, arena, meta: body.meta || {}, ts: now });
+      return J({ ok: true, state: "WAITING" });
+    }
+    if (u.pathname.endsWith("/room_open")) {
+      const rid = String(body.room_id || "").slice(0, 20);
+      if (!rid) return J({ ok: false }, 400);
+      if (body.close) { this.rooms.delete(rid); return J({ ok: true }); }
+      this.rooms.set(rid, {
+        room_id: rid, host_name: String(body.host_name || "PILOT").slice(0, 12),
+        mode: String(body.mode || "COOP_WAVE"), arena: String(body.arena || "walls"),
+        cnt: Number(body.cnt || 1), max: 4, exp: now + 20000
+      });
+      return J({ ok: true });
     }
     return J({ ok: true, online: this.players.size });
   }
@@ -71,19 +115,23 @@ export class RoomDO extends DurableObject {
   async fetch(req) {
     if (req.headers.get("Upgrade") !== "websocket") return new Response("Expected WebSocket", { status: 426 });
     const u = new URL(req.url);
-    const slot = String(u.searchParams.get("slot") || "1");
+    const used = new Set();
+    for (const ws of this.ctx.getWebSockets()) { const t = this.ctx.getTags(ws)[0]; if (t) used.add(Number(t)); }
+    let slot = Number(u.searchParams.get("slot") || "0");
+    if (slot <= 0 || used.has(slot)) { slot = [1, 2, 3, 4].find(s => !used.has(s)) || 0; }
+    if (!slot) return new Response("Room Full", { status: 409 });
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
-    this.ctx.acceptWebSocket(server, [slot]);
+    this.ctx.acceptWebSocket(server, [String(slot)]);
     const peers = [];
     for (const ws of this.ctx.getWebSockets()) {
       if (ws !== server) {
-        const tags = this.ctx.getTags(ws);
-        if (tags[0]) peers.push(Number(tags[0]));
-        try { ws.send(JSON.stringify({ type: "joined", slot: Number(slot) })); } catch {}
+        const tg = Number(this.ctx.getTags(ws)[0] || 0);
+        if (tg) peers.push(tg);
+        try { ws.send(JSON.stringify({ type: "joined", slot })); } catch {}
       }
     }
-    try { server.send(JSON.stringify({ type: "peers", slots: peers })); } catch {}
+    try { server.send(JSON.stringify({ type: "peers", slots: peers, you: slot })); } catch {}
     return new Response(null, { status: 101, webSocket: client });
   }
   async webSocketMessage(ws, msg) {
@@ -102,15 +150,8 @@ export class RoomDO extends DurableObject {
 export default {
   async fetch(req, env) {
     const u = new URL(req.url);
-    if (u.pathname.startsWith("/lobby/")) {
-      const stub = env.LOBBY.get(env.LOBBY.idFromName("global"));
-      return stub.fetch(req);
-    }
-    if (u.pathname.startsWith("/room/")) {
-      const rid = u.pathname.split("/")[2] || "default";
-      const stub = env.ROOM.get(env.ROOM.idFromName(rid));
-      return stub.fetch(req);
-    }
+    if (u.pathname.startsWith("/lobby/")) return env.LOBBY.get(env.LOBBY.idFromName("global")).fetch(req);
+    if (u.pathname.startsWith("/room/")) return env.ROOM.get(env.ROOM.idFromName(u.pathname.split("/")[2] || "default")).fetch(req);
     return J({ ok: true, service: "stellar-online" });
   }
 };

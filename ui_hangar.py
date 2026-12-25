@@ -5,7 +5,7 @@ from lifecycle import QUIT_TOKEN
 from progression import is_ship_unlocked, unlock_ship, get_ship_upgrades, get_upgrade_cost, upgrade_ship_stat, get_ship_evo_level
 from storage import save_settings, save_db, load_settings
 from ui_armory import loadout_armory_screen
-from ui_kit import fit_surf, wrap_text, draw_aaa_btn, draw_aaa_card, draw_glass_panel, draw_stat_bar, ScrollView, UITapTracker, hit_tap
+from ui_kit import fit_surf, wrap_text, draw_aaa_btn, draw_aaa_card, draw_glass_panel, draw_stat_bar, draw_volumetric_rays, ScrollView, UITapTracker, hit_tap
 
 def _persist_bg(settings, bg_idx):
     if settings is not None: settings["bg_idx"] = int(bg_idx); save_settings(settings); return
@@ -42,7 +42,7 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
         pulse += 0.065; slide_off *= 0.72
         if abs(slide_off) < 1.0: slide_off = 0.0
         d_anim += ((1.0 if drawer_open else 0.0) - d_anim) * 0.24
-        draw_screen_bg(canvas, assets, bg_idx, dim_alpha=82, use_lobby=True)
+        draw_screen_bg(canvas, assets, bg_idx, dim_alpha=82, use_lobby=True); draw_volumetric_rays(canvas, pulse)
         bg_name, ppos = (bgs[bg_idx % len(bgs)][0] if bgs else "DEFAULT"), tracker.pressed_pos()
 
         draw_glass_panel(canvas, pygame.Rect(0, 0, WIDTH, 90), CYAN, 185, cut=0); pygame.draw.line(canvas, CYAN, (0, 90), (WIDTH, 90), 2)

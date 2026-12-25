@@ -2,7 +2,7 @@ import math, random, pygame
 from config import WIDTH, ARENA_W, ARENA_H, ROT_STEP, BOSS_KEYS, CYAN, MAGENTA, GREEN, YELLOW, GOLD, ORANGE, RED, PURPLE, WHITE, GRAY
 from storage import unlock_achievement
 from progression import advance_daily_mission
-from fx import wrapped_delta, wrapped_dist, get_wrapped_positions
+from fx import wrapped_delta, wrapped_dist, get_wrapped_positions, _get_glow, _ADD_FLAG
 from entities import Spaceship, BossShip
 from entities_world import PowerUp, DefenseDrone, HomingMissile
 from campaign import CAMPAIGN_SECTORS
@@ -49,6 +49,7 @@ def handle_ship_pair_collision(s1, s2, fx, sfx, arena_mode="walls"):
 def draw_bullet_fx(surface, b, proj_assets=None):
     bx, by = int(b["x"]), int(b["y"])
     col, shape, r = tuple(b.get("color", CYAN)), b.get("shape", "bolt"), max(2, int(b.get("radius", 4)))
+    gl = _get_glow(col, max(6, r * 2)); surface.blit(gl, (bx - gl.get_width() // 2, by - gl.get_height() // 2), special_flags=_ADD_FLAG)
     if proj_assets:
         if shape == "flak" and proj_assets.get("flak"): im = proj_assets["flak"]; surface.blit(im, im.get_rect(center=(bx, by)).topleft); return
         if shape == "rail" and proj_assets.get("katana_rots"):
@@ -91,14 +92,48 @@ def trigger_killstreak(ship, streak, enemies, missiles, fx, sfx, arena_mode):
         fx.add_text(ship.x, ship.y - 44, "HYPERNOVA: 2X SHARDS!", MAGENTA); return f"{streak}-KILL: 2X SHARDS FEVER!"
     return None
 
+VOICE_MIC_RECT = pygame.Rect(24, 172, 92, 36)
+VOICE_SPK_RECT = pygame.Rect(24, 214, 92, 32)
+
+def draw_voice_hud(canvas, fonts, voice):
+    if not voice: return
+    tx = voice.is_transmitting()
+    mc = GREEN if tx else (GOLD if voice.mic_mode == "PTT" else GRAY)
+    pygame.draw.rect(canvas, (10, 18, 34), VOICE_MIC_RECT, border_radius=8)
+    pygame.draw.rect(canvas, mc, VOICE_MIC_RECT, 2, border_radius=8)
+    mt = _hud_txt(fonts["tiny"], f"MIC:{voice.mic_mode}", mc)
+    canvas.blit(mt, (VOICE_MIC_RECT.centerx - mt.get_width() // 2, VOICE_MIC_RECT.centery - mt.get_height() // 2))
+    sc = RED if voice.spk_muted else CYAN
+    pygame.draw.rect(canvas, (10, 18, 34), VOICE_SPK_RECT, border_radius=8)
+    pygame.draw.rect(canvas, sc, VOICE_SPK_RECT, 1, border_radius=8)
+    st = _hud_txt(fonts["tiny"], "SPK:OFF" if voice.spk_muted else "SPK:ON", sc)
+    canvas.blit(st, (VOICE_SPK_RECT.centerx - st.get_width() // 2, VOICE_SPK_RECT.centery - st.get_height() // 2))
+    yy = 252
+    for _, nm, lv in voice.get_active_speakers()[:3]:
+        pr = pygame.Rect(24, yy, 134, 24)
+        pygame.draw.rect(canvas, (12, 36, 28), pr, border_radius=6)
+        pygame.draw.rect(canvas, GREEN, pr, 1, border_radius=6)
+        canvas.blit(_hud_txt(fonts["tiny"], nm[:8], GREEN), (pr.x + 8, pr.y + 3))
+        for bi in range(4):
+            bh = 4 + int((lv / 100.0) * 12 * ((bi % 2) + 1))
+            pygame.draw.rect(canvas, GREEN, (pr.right - 28 + bi * 5, pr.bottom - 5 - bh, 3, bh))
+        yy += 27
+
 def draw_match_hud(canvas, fonts, me_ship, opp_ship, mode, wave_num, score, combo, sector_title, bg_name, kill_feed=None, fps_val=0):
-    pygame.draw.rect(canvas, (8, 12, 24), (0, 0, WIDTH, 72)); pygame.draw.line(canvas, CYAN, (0, 72), (WIDTH, 72), 2)
+    pygame.draw.rect(canvas, (7, 11, 22), (0, 0, WIDTH, 74))
+    pygame.draw.line(canvas, (20, 40, 75), (0, 72), (WIDTH, 72), 3); pygame.draw.line(canvas, CYAN, (0, 73), (WIDTH, 73), 1)
     hp_r, sh_r = max(0.0, me_ship.health / max(1.0, me_ship.max_hp)), max(0.0, me_ship.shield / max(1.0, me_ship.max_shield))
     od_r = 1.0 if (me_ship.overdrive_timer > 0 or getattr(me_ship, "ult_ready", False)) else (me_ship.overdrive_charge / 100.0)
-    canvas.blit(_hud_txt(fonts["small"], f"{'P1' if mode == 'LOCAL2P' else 'YOU'}: {me_ship.name.upper()}", CYAN), (22, 6))
-    pygame.draw.rect(canvas, (30, 16, 24), (22, 28, 270, 13), border_radius=4); pygame.draw.rect(canvas, GREEN if hp_r > 0.3 else RED, (22, 28, int(270 * hp_r), 13), border_radius=4)
-    pygame.draw.rect(canvas, (14, 26, 44), (22, 44, 270, 9), border_radius=3); pygame.draw.rect(canvas, CYAN, (22, 44, int(270 * sh_r), 9), border_radius=3)
-    pygame.draw.rect(canvas, (32, 26, 12), (22, 56, 270, 7), border_radius=3); pygame.draw.rect(canvas, GOLD, (22, 56, int(270 * od_r), 7), border_radius=3)
+    canvas.blit(_hud_txt(fonts["small"], f"{'P1' if mode == 'LOCAL2P' else 'YOU'}: {me_ship.name.upper()}", CYAN), (22, 5))
+    canvas.blit(_hud_txt(fonts["tiny"], f"{int(me_ship.health)}/{int(me_ship.max_hp)}  SH:{int(me_ship.shield)}", WHITE), (188, 6))
+    for bx, by, bw, bh, r, fg, bg in ((22, 28, 270, 13, hp_r, GREEN if hp_r > 0.3 else RED, (28, 14, 22)),
+                                      (22, 44, 270, 9, sh_r, CYAN, (12, 24, 42)), (22, 56, 270, 7, od_r, GOLD, (32, 24, 10))):
+        pygame.draw.rect(canvas, bg, (bx, by, bw, bh), border_radius=4)
+        if r > 0:
+            fw = max(4, int(bw * r))
+            pygame.draw.rect(canvas, fg, (bx, by, fw, bh), border_radius=4)
+            pygame.draw.line(canvas, WHITE, (bx + 2, by + 1), (bx + fw - 2, by + 1), 1)
+    for sx in range(76, 292, 54): pygame.draw.line(canvas, (7, 11, 22), (sx, 28), (sx, 41), 2)
     if getattr(me_ship, "fever_timer", 0) > 0: canvas.blit(_hud_txt(fonts["tiny"], "2X SHARDS FEVER!", MAGENTA), (116, 82))
     if mode in ("WAVE", "CAMPAIGN", "COOP_WAVE", "BOSS_RAID", "COOP_CAMP", "BOSS_RUSH", "TDM_2V2"):
         top_lbl = sector_title if mode in ("CAMPAIGN", "COOP_CAMP") else (f"BOSS RUSH {wave_num}" if mode == "BOSS_RUSH" else f"WAVE {wave_num}  |  SCORE {score}")

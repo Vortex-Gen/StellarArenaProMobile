@@ -1,16 +1,14 @@
-import time, pygame
-from assets_loader import draw_screen_bg
-from config import WIDTH, HEIGHT, PANEL_BG, CYAN, GOLD, GREEN, RED, WHITE, GRAY, SHIP_CONFIG
+import math, time, pygame
+from assets_loader import draw_screen_bg, get_tinted_ship_pack, get_hero_rot
+from config import WIDTH, HEIGHT, PANEL_BG, CYAN, GOLD, GREEN, MAGENTA, ORANGE, RED, WHITE, GRAY, SHIP_CONFIG
 from lifecycle import QUIT_TOKEN
 from net_online import OnlineSession, get_world_lobby
 from progression import get_rank_info, get_ship_upgrades
-from ui_kit import UITapTracker, draw_aaa_btn, draw_aaa_card, draw_glass_panel, fit_surf, hit_tap
+from ui_kit import UITapTracker, draw_aaa_btn, draw_aaa_card, draw_glass_panel, draw_safe_header, fit_surf, hit_tap
+from voice_chat import get_voice_chat
 
 ONLINE_MODES = ("DUEL", "COOP_WAVE", "BOSS_RAID", "COOP_CAMP", "TDM_2V2")
-_MODE_LBL = {
-    "DUEL": "1V1 DUEL", "COOP_WAVE": "CO-OP WAVES",
-    "BOSS_RAID": "BOSS RAID", "COOP_CAMP": "CO-OP CAMP", "TDM_2V2": "2V2 BRAWL",
-}
+_MODE_LBL = {"DUEL": "1V1 DUEL", "COOP_WAVE": "CO-OP WAVES", "BOSS_RAID": "BOSS RAID", "COOP_CAMP": "CO-OP CAMP", "TDM_2V2": "2V2 BRAWL"}
 _INV_SEEN = {}
 
 def map_online_mode(mode_id):
@@ -26,121 +24,133 @@ def _callsign(db, dev_id):
 
 def build_online_meta(db, ship, arena_mode, lan_mode, dev_id):
     return {
-        "name": _callsign(db, dev_id), "ship": ship, "arena": arena_mode,
-        "lan_mode": map_online_mode(lan_mode),
+        "name": _callsign(db, dev_id), "ship": ship, "arena": arena_mode, "lan_mode": map_online_mode(lan_mode),
         "skin": db.get("equipped_skin", "default"), "trail": db.get("equipped_trail", "default"),
         "pilot": db.get("equipped_pilot", "pilot_nova"), "pet": db.get("equipped_pet", "wingman"),
         "chips": db.get("equipped_chips", []), "upgrades": get_ship_upgrades(db, ship),
     }
 
 def sync_lobby_profile(db, ship, status="IDLE", dev_id=""):
-    lobby = get_world_lobby()
-    lobby.start()
+    lobby = get_world_lobby(); lobby.start()
     rp = int(db.get("rank_rp", 0) or 0)
-    rank = get_rank_info(rp)[0]
-    lobby.set_profile(dev_id, _callsign(db, dev_id), ship, rank, rp, status)
+    lobby.set_profile(dev_id, _callsign(db, dev_id), ship, get_rank_info(rp)[0], rp, status)
     return lobby
 
 def draw_invite_popup(canvas, fonts, incoming, acc_r, dec_r):
     if not incoming: return
-    iid = str(incoming.get("id", ""))
-    now = time.monotonic()
-    if iid not in _INV_SEEN:
-        _INV_SEEN.clear(); _INV_SEEN[iid] = now
+    iid, now = str(incoming.get("id", "")), time.monotonic()
+    if iid not in _INV_SEEN: _INV_SEEN.clear(); _INV_SEEN[iid] = now
     left = max(0, 15 - int(now - _INV_SEEN[iid]))
     box = pygame.Rect(WIDTH // 2 - 250, HEIGHT // 2 - 115, 500, 230)
     draw_aaa_card(canvas, box, GOLD, True, 16, 248)
     ml = _MODE_LBL.get(map_online_mode(incoming.get("mode")), "1V1 DUEL")
-    t1 = fit_surf("BATTLE INVITE", fonts["h2"], GOLD, 456)
-    t2 = fit_surf(f"FROM {str(incoming.get('from_name', 'PILOT')).upper()} ({incoming.get('from_rank', 'BRONZE')})", fonts["ui_bold"], WHITE, 456)
-    t3 = fit_surf(f"{ml}  •  {str(incoming.get('arena', 'walls')).upper()}  •  {left}s", fonts["small"], CYAN, 456)
-    canvas.blit(t1, (box.centerx - t1.get_width() // 2, box.y + 18))
-    canvas.blit(t2, (box.centerx - t2.get_width() // 2, box.y + 58))
-    canvas.blit(t3, (box.centerx - t3.get_width() // 2, box.y + 94))
+    for txt, fnt, col, yy in (("BATTLE INVITE", fonts["h2"], GOLD, 18),
+                              (f"FROM {str(incoming.get('from_name', 'PILOT')).upper()} ({incoming.get('from_rank', 'BRONZE')})", fonts["ui_bold"], WHITE, 58),
+                              (f"{ml}  |  {str(incoming.get('arena', 'walls')).upper()}  |  {left}s", fonts["small"], CYAN, 94)):
+        s = fit_surf(txt, fnt, col, 456); canvas.blit(s, (box.centerx - s.get_width() // 2, box.y + yy))
     draw_aaa_btn(canvas, acc_r, "ACCEPT", fonts["btn"], GREEN, (18, 76, 48))
     draw_aaa_btn(canvas, dec_r, "DECLINE", fonts["btn"], RED, (78, 22, 28))
 
-def draw_world_drawer(canvas, fonts, snap, sv, panel_r, close_r, mode_r, invite_mode, invite_rects):
+def draw_world_drawer(canvas, fonts, snap, sv, panel_r, close_r, mode_r, invite_mode, invite_rects, host_r=None, join_rects=None):
     draw_aaa_card(canvas, panel_r, CYAN, True, 16, 244)
-    hdr = f"WORLD PLAYERS ({snap['count']})" if snap["online_ok"] else "WORLD OFFLINE"
+    hdr = f"WORLD PILOTS ({snap['count']})" if snap["online_ok"] else "WORLD OFFLINE"
     canvas.blit(fit_surf(hdr, fonts["h2"], GOLD if snap["online_ok"] else RED, 310), (panel_r.x + 18, panel_r.y + 14))
     draw_aaa_btn(canvas, close_r, "X", fonts["small"], RED)
-    draw_aaa_btn(canvas, mode_r, f"INVITE MODE: {_MODE_LBL.get(invite_mode, invite_mode)}", fonts["tiny"], GOLD, (28, 38, 66))
-    players = snap["players"]
-    sv.rect = pygame.Rect(panel_r.x + 14, mode_r.bottom + 8, panel_r.width - 28, panel_r.bottom - mode_r.bottom - 52)
-    sv.set_content_height(max(1, len(players) * 74))
-    canvas.set_clip(sv.rect)
-    invite_rects.clear()
+    draw_aaa_btn(canvas, mode_r, f"MODE: {_MODE_LBL.get(invite_mode, invite_mode)}", fonts["tiny"], GOLD, (28, 38, 66))
+    players, rooms = snap["players"], snap.get("rooms", [])
+    sv.rect = pygame.Rect(panel_r.x + 14, mode_r.bottom + 8, panel_r.width - 28, panel_r.bottom - mode_r.bottom - (94 if host_r else 52))
+    sv.set_content_height(max(1, (len(rooms) + len(players)) * 74)); canvas.set_clip(sv.rect); invite_rects.clear()
+    if join_rects is not None: join_rects.clear()
+    y_off = 0
+    for rm in rooms:
+        row = pygame.Rect(sv.rect.x, int(sv.rect.y + y_off - sv.scroll_y), sv.rect.width, 66); y_off += 74
+        draw_glass_panel(canvas, row, GOLD, 205, 8)
+        canvas.blit(fit_surf(f"ROOM: {rm.get('host_name', 'SQUAD')} [{rm.get('cnt', 1)}/4]", fonts["ui_bold"], GOLD, row.width - 128), (row.x + 12, row.y + 10))
+        canvas.blit(fit_surf(f"{_MODE_LBL.get(rm.get('mode'), 'CO-OP')} | {str(rm.get('arena', 'walls')).upper()}", fonts["tiny"], CYAN, row.width - 128), (row.x + 12, row.y + 38))
+        jb = pygame.Rect(row.right - 108, row.y + 14, 96, 38); draw_aaa_btn(canvas, jb, "JOIN", fonts["tiny"], GOLD, (46, 36, 16))
+        if join_rects is not None: join_rects.append((jb, rm))
     for i, p in enumerate(players):
-        row = pygame.Rect(sv.rect.x, int(sv.rect.y + i * 74 - sv.scroll_y), sv.rect.width, 66)
+        row = pygame.Rect(sv.rect.x, int(sv.rect.y + y_off + i * 74 - sv.scroll_y), sv.rect.width, 66)
         draw_glass_panel(canvas, row, CYAN, 195, 8)
         sh_nm = SHIP_CONFIG.get(p.get("ship"), {}).get("name", str(p.get("ship", "")).replace(".png", ""))[:10].upper()
-        nm = fit_surf(f"{p.get('name', 'PILOT')}  [{p.get('rank', 'BRONZE')}]", fonts["ui_bold"], WHITE, row.width - 128)
         st = str(p.get("status", "IDLE"))
-        sub = fit_surf(f"{st} • {sh_nm} • {p.get('rp', 0)} RP", fonts["tiny"], GREEN if st == "IDLE" else GOLD, row.width - 128)
-        canvas.blit(nm, (row.x + 12, row.y + 10)); canvas.blit(sub, (row.x + 12, row.y + 38))
-        dev = str(p.get("dev", ""))
-        btn = pygame.Rect(row.right - 108, row.y + 14, 96, 38)
+        canvas.blit(fit_surf(f"{p.get('name', 'PILOT')} [{p.get('rank', 'BRONZE')}]", fonts["ui_bold"], WHITE, row.width - 128), (row.x + 12, row.y + 10))
+        canvas.blit(fit_surf(f"{st} | {sh_nm} | {p.get('rp', 0)} RP", fonts["tiny"], GREEN if st == "IDLE" else GOLD, row.width - 128), (row.x + 12, row.y + 38))
+        dev, btn = str(p.get("dev", "")), pygame.Rect(row.right - 108, row.y + 14, 96, 38)
         if snap["pending_out"] == dev: draw_aaa_btn(canvas, btn, "SENT", fonts["tiny"], GOLD, PANEL_BG)
-        elif st == "IDLE":
-            draw_aaa_btn(canvas, btn, "INVITE", fonts["tiny"], GREEN, (18, 68, 44)); invite_rects.append((btn, dev))
+        elif st == "IDLE": draw_aaa_btn(canvas, btn, "INVITE", fonts["tiny"], GREEN, (18, 68, 44)); invite_rects.append((btn, dev))
         else: draw_aaa_btn(canvas, btn, "BUSY", fonts["tiny"], GRAY, PANEL_BG)
-    canvas.set_clip(None)
-    sv.draw_scrollbar(canvas, CYAN)
-    if not players:
-        msg = "NO OTHER PILOTS ONLINE" if snap["online_ok"] else "CHECK INTERNET CONNECTION"
-        em = fit_surf(msg, fonts["small"], GRAY, sv.rect.width - 12)
-        canvas.blit(em, (sv.rect.centerx - em.get_width() // 2, sv.rect.centery - 10))
-    foot = snap["toast"] or snap["error"] or "AUTO-REFRESH 2.8S"
+    canvas.set_clip(None); sv.draw_scrollbar(canvas, CYAN)
+    if host_r is not None: draw_aaa_btn(canvas, host_r, "HOST 4P ONLINE ROOM", fonts["small"], GOLD, (36, 32, 16))
+    if not players and not rooms:
+        msg = "NO OTHER PILOTS ONLINE RIGHT NOW" if snap["online_ok"] else "CONNECT TO INTERNET FOR WORLD PVP"
+        em = fit_surf(msg, fonts["small"], GRAY, sv.rect.width - 12); canvas.blit(em, (sv.rect.centerx - em.get_width() // 2, sv.rect.centery - 10))
+    foot = snap["toast"] or snap["error"] or ("SEARCHING QUICK MATCH..." if snap.get("mm_waiting") else "TAP INVITE OR QUICK MATCH")
     canvas.blit(fit_surf(foot, fonts["tiny"], GOLD if snap["toast"] else GRAY, panel_r.width - 28), (panel_r.x + 16, panel_r.bottom - 34))
 
 def world_invite_connect_screen(screen, canvas, viewport, clock, assets, db, sfx, info, ship, bg_idx, dev_id):
-    fonts, tracker = assets["fonts"], UITapTracker()
-    eff_mode = map_online_mode(info.get("mode"))
-    arena = str(info.get("arena", "walls"))
-    sess = OnlineSession()
-    my_meta = build_online_meta(db, ship, arena, eff_mode, dev_id)
+    fonts, ships, tracker, voice = assets["fonts"], assets["ships"], UITapTracker(), get_voice_chat()
+    eff_mode, arena = map_online_mode(info.get("mode")), str(info.get("arena", "walls"))
+    sess, my_meta = OnlineSession(), build_online_meta(db, ship, arena, eff_mode, dev_id)
     sess.open_room(info["room_id"], info["role"], info["my_slot"], my_meta, eff_mode, arena)
     sync_lobby_profile(db, ship, "IN MATCH", dev_id)
-    deadline, conn_at = time.monotonic() + 20.0, None
-    cancel_r = pygame.Rect(WIDTH // 2 - 110, HEIGHT // 2 + 78, 220, 48)
+    mic_r, spk_r = pygame.Rect(44, HEIGHT - 76, 178, 52), pygame.Rect(234, HEIGHT - 76, 162, 52)
+    go_r, cancel_r = pygame.Rect(WIDTH - 414, HEIGHT - 76, 224, 52), pygame.Rect(WIDTH - 178, HEIGHT - 76, 134, 52)
+    deadline, pulse, auto_go, last_pub = time.monotonic() + 90.0, 0.0, bool(info.get("auto_go", eff_mode == "DUEL")), 0.0
+    lobby = get_world_lobby()
     while time.monotonic() < deadline:
-        sess.poll()
-        st = sess.poll_connect()
+        pulse += 0.08; sess.poll(); st = sess.poll_connect()
+        voice.update(sess, sess.my_slot, my_meta["name"])
         if st == "FAILED": break
-        if st == "CONNECTED" and info["role"] == "host" and sess.connected:
-            if conn_at is None: conn_at = time.monotonic()
-            if 2 in sess.slots_meta or (time.monotonic() - conn_at > 1.8):
-                sess.slots_meta[1] = my_meta
-                if 2 not in sess.slots_meta:
-                    sess.slots_meta[2] = dict(info.get("peer_meta") or {"ship": ship})
+        if info.get("public") and info["role"] == "host" and time.monotonic() - last_pub > 6.0:
+            last_pub = time.monotonic(); lobby.open_public_room(info["room_id"], eff_mode, arena, 1 + len(sess.clients))
+        if info["role"] == "host" and sess.connected:
+            sess.slots_meta[1] = my_meta
+            if auto_go and 2 in sess.slots_meta:
                 sess.send_start_match(eff_mode, arena); sess.flush_tx_wait(0.08)
                 p2_s = next((v.get("ship", ship) for k, v in sess.slots_meta.items() if k != 1), ship)
-                pm = dict(sess.slots_meta.get(2, {"ship": p2_s}))
-                pm["eff_lan_mode"], pm["slots"], pm["my_slot"] = eff_mode, dict(sess.slots_meta), 1
+                pm = dict(sess.slots_meta.get(2, {"ship": p2_s})); pm["eff_lan_mode"], pm["slots"], pm["my_slot"] = eff_mode, dict(sess.slots_meta), 1
                 return sess, "host", p2_s, arena, pm
         if info["role"] == "client" and sess.match_started and sess.start_payload:
-            sp = sess.start_payload
-            slots = {int(k): v for k, v in sp.get("slots", {}).items()}
+            sp = sess.start_payload; slots = {int(k): v for k, v in sp.get("slots", {}).items()}
             if sess.my_slot not in slots: slots[sess.my_slot] = my_meta
             p2_fb = next((v.get("ship", ship) for k, v in slots.items() if k != sess.my_slot), ship)
-            pm = dict(slots.get(1, {"ship": p2_fb}))
-            pm["eff_lan_mode"] = map_online_mode(sp.get("mode", eff_mode))
-            pm["slots"], pm["my_slot"] = slots, sess.my_slot
+            pm = dict(slots.get(1, {"ship": p2_fb})); pm["eff_lan_mode"], pm["slots"], pm["my_slot"] = map_online_mode(sp.get("mode", eff_mode)), slots, sess.my_slot
             return sess, "client", p2_fb, sp.get("arena", arena), pm
-        msg = "CONNECTING..." if st != "CONNECTED" else ("SYNCING LOADOUT..." if conn_at else ("WAITING FOR RIVAL..." if info["role"] == "host" else "WAITING FOR HOST..."))
-        draw_screen_bg(canvas, assets, bg_idx, dim_alpha=125, use_lobby=True)
-        box = pygame.Rect(WIDTH // 2 - 240, HEIGHT // 2 - 110, 480, 248)
-        draw_aaa_card(canvas, box, CYAN, True, 16, 240)
-        t1 = fit_surf("CONNECTING WORLD ROOM", fonts["h2"], GOLD, 436)
-        t2 = fit_surf(f"{_MODE_LBL.get(eff_mode, eff_mode)}  •  {msg}", fonts["small"], WHITE, 436)
-        canvas.blit(t1, (box.centerx - t1.get_width() // 2, box.y + 34))
-        canvas.blit(t2, (box.centerx - t2.get_width() // 2, box.y + 84))
-        draw_aaa_btn(canvas, cancel_r, "CANCEL", fonts["btn"], RED)
+        draw_screen_bg(canvas, assets, bg_idx, dim_alpha=110, use_lobby=True)
+        draw_safe_header(canvas, fonts, f"ONLINE SQUAD ROOM • {_MODE_LBL.get(eff_mode, eff_mode)}", "< BACK", f"ROOM: {info['room_id'][:8].upper()}", GOLD)
+        spk_map = {sl: lv for sl, _, lv in voice.get_active_speakers()}
+        for sl in range(1, 5):
+            sr = pygame.Rect(44 + (sl - 1) * 304, 126, 286, 460); smeta = sess.slots_meta.get(sl)
+            scol = GREEN if sl in spk_map else ((CYAN, ORANGE, GOLD, MAGENTA)[sl - 1] if smeta else GRAY)
+            draw_aaa_card(canvas, sr, scol, bool(smeta), 16, 220 if smeta else 135)
+            draw_aaa_btn(canvas, pygame.Rect(sr.x + 14, sr.y + 12, sr.width - 28, 34), f"P{sl} • {'SPEAKING' if sl in spk_map else ('READY' if smeta else 'OPEN')}", fonts["small"], scol)
+            if smeta:
+                sk = smeta.get("ship", ship) if smeta.get("ship", ship) in ships else next(iter(ships))
+                rot = get_hero_rot(get_tinted_ship_pack(ships, sk, smeta.get("skin", "default"))[0], math.sin(pulse + sl) * 12.0, 0.9)
+                canvas.blit(rot, rot.get_rect(center=(sr.centerx, sr.y + 210)).topleft)
+                canvas.blit(fit_surf(str(smeta.get("name", "PILOT")).upper(), fonts["h2"], scol, 240), (sr.x + 22, sr.bottom - 90))
+                canvas.blit(fit_surf(SHIP_CONFIG.get(sk, {}).get("name", "FIGHTER"), fonts["small"], WHITE, 240), (sr.x + 22, sr.bottom - 54))
+                if sl in spk_map:
+                    for bi in range(5): bh = 8 + int((spk_map[sl] / 100.0) * 18 * ((bi % 2) + 1)); pygame.draw.rect(canvas, GREEN, (sr.right - 54 + bi * 7, sr.y + 62 - bh // 2, 4, bh), border_radius=2)
+        draw_aaa_btn(canvas, mic_r, f"MIC: {voice.mic_mode}", fonts["ui_bold"], GREEN if voice.mic_mode != "OFF" else GRAY)
+        draw_aaa_btn(canvas, spk_r, "SPK: MUTED" if voice.spk_muted else "SPK: ON", fonts["ui_bold"], RED if voice.spk_muted else CYAN)
+        if info["role"] == "host" and sess.connected and not auto_go:
+            draw_aaa_btn(canvas, go_r, "LAUNCH >", fonts["ui_bold"], GREEN, (16, 68, 44))
+        else:
+            draw_aaa_btn(canvas, go_r, "CONNECTING..." if st != "CONNECTED" else "SYNCING...", fonts["small"], CYAN)
+        draw_aaa_btn(canvas, cancel_r, "LEAVE", fonts["ui_bold"], RED)
         viewport.present(screen, canvas)
-        quit_req, back_req, tap = tracker.process(viewport, sfx)
-        if quit_req: sess.close(); return QUIT_TOKEN
-        if back_req or (tap and hit_tap(cancel_r, tap)): sess.close(); return None
+        q, b, tap = tracker.process(viewport, sfx)
+        if q:
+            if info.get("public") and info["role"] == "host": lobby.open_public_room(info["room_id"], close=True)
+            voice.stop(); sess.close(); return QUIT_TOKEN
+        if b or (tap and hit_tap(cancel_r, tap)):
+            if info.get("public") and info["role"] == "host": lobby.open_public_room(info["room_id"], close=True)
+            voice.stop(); sess.close(); return None
+        if tap:
+            if hit_tap(mic_r, tap): voice.toggle_mic_quick(); sfx.play("click")
+            elif hit_tap(spk_r, tap): voice.toggle_speaker(); sfx.play("click")
+            elif info["role"] == "host" and sess.connected and hit_tap(go_r, tap): auto_go = True; sfx.play("win")
         clock.tick(60)
-    sess.close()
-    return None
+    voice.stop(); sess.close(); return None

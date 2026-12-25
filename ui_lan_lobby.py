@@ -3,6 +3,7 @@ from assets_loader import draw_screen_bg, get_tinted_ship_pack, get_ui_icon, get
 from config import WIDTH, HEIGHT, PANEL_BG, CYAN, MAGENTA, GREEN, YELLOW, GOLD, ORANGE, RED, WHITE, GRAY, PURPLE, SHIP_CONFIG
 from lifecycle import QUIT_TOKEN
 from net_lan import LanSession
+from voice_chat import get_voice_chat
 from network_guard import get_ad_guard
 from progression import get_ship_upgrades
 from storage import load_settings, save_settings
@@ -43,12 +44,13 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
     lan_modes = [("COOP_WAVE", "4P CO-OP WAVES"), ("BOSS_RAID", "4P BOSS RAID"), ("TDM_2V2", "2V2 SQUAD BRAWL"), ("DUEL", "4P FFA / 1V1"), ("COOP_CAMP", "4P CAMPAIGN")]
     arenas = ["walls", "warp"]
     ar_idx, lm_idx = (arenas.index(arena_mode) if arena_mode in arenas else 0), 0
-    drawer_open, d_anim, pulse, tracker, lobby_pings = True, 1.0, 0.0, UITapTracker(), {}
+    drawer_open, d_anim, pulse, tracker, lobby_pings, voice = True, 1.0, 0.0, UITapTracker(), {}, get_voice_chat()
 
     mode_btn, map_btn, bg_btn = pygame.Rect(44, 98, 326, 48), pygame.Rect(382, 98, 178, 48), pygame.Rect(572, 98, 210, 48)
     name_btn, net_tog_btn = pygame.Rect(794, 98, 206, 48), pygame.Rect(1012, 98, 224, 48)
     launch_r = pygame.Rect(790, 628, 446, 62)
-    ping_btns = [(pygame.Rect(44 + i * 178, 636, 166, 48), pt) for i, pt in enumerate(("READY!", "GO BOSS!", "NICE SHIP!", "WAIT!"))]
+    ping_btns = [(pygame.Rect(44 + i * 116, 636, 108, 48), pt) for i, pt in enumerate(("READY!", "BOSS!", "NICE!", "WAIT!"))]
+    mic_btn, spk_btn = pygame.Rect(512, 636, 134, 48), pygame.Rect(654, 636, 126, 48)
     host_r, join_r = pygame.Rect(58, 174, 440, 52), pygame.Rect(58, 294, 440, 46)
     keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "DEL"]
     key_rects = [pygame.Rect(58 + (i % 3) * 150, 352 + (i // 3) * 50, 140, 42) for i in range(len(keys))]
@@ -58,6 +60,7 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
         d_anim += ((1.0 if drawer_open else 0.0) - d_anim) * 0.45
         if abs((1.0 if drawer_open else 0.0) - d_anim) < 0.01: d_anim = 1.0 if drawer_open else 0.0
         sess.poll_discovery()
+        voice.update(sess, sess.my_slot if role == "client" else 1, db.get("callsign") or "PILOT")
         if connecting:
             cst = sess.poll_connect()
             if cst == "CONNECTED": connecting, role, drawer_open, status = False, "client", False, "CONNECTED TO SQUAD!"
@@ -89,10 +92,11 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
         draw_aaa_btn(canvas, name_btn, f"NAME: {str(db.get('callsign') or 'PILOT')[:8].upper()}", fonts["small"], GREEN)
         draw_aaa_btn(canvas, net_tog_btn, "CLOSE DRAWER" if drawer_open else "HOST / JOIN IP", fonts["small"], ORANGE if drawer_open else CYAN, icon_surf=lan_ic)
 
+        spk_map = {sl_s: lv for sl_s, _, lv in voice.get_active_speakers()}
         for sl in range(1, 5):
             sr = pygame.Rect(44 + (sl - 1) * 304, 162, 286, 450)
             smeta = sess.slots_meta.get(sl) if (role is not None) else (_build_local_meta(db, p1_ship, arenas[ar_idx], lan_modes[lm_idx][0]) if sl == 1 else None)
-            scol = (CYAN, GREEN, GOLD, MAGENTA)[sl - 1]
+            scol = GREEN if sl in spk_map else (CYAN, GREEN, GOLD, MAGENTA)[sl - 1]
             draw_aaa_card(canvas, sr, scol if smeta else GRAY, bool(smeta), 16, 210 if smeta else 135)
             tag = "HOST" if sl == 1 else ("YOU" if (role == "client" and sl == sess.my_slot) else ("READY" if smeta else "OPEN SLOT"))
             draw_aaa_btn(canvas, pygame.Rect(sr.x + 14, sr.y + 12, sr.width - 28, 34), f"P{sl} • {tag}", fonts["small"], scol if smeta else GRAY, (18, 28, 52))
@@ -115,11 +119,17 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
                 canvas.blit(fit_surf(f"{SHIP_CONFIG.get(sk, {}).get('weapon', '').upper()} • {SHIP_CONFIG.get(sk, {}).get('ability', '')}", fonts["tiny"], GOLD, nc_r.width - 20), (nc_r.x + 10, nc_r.bottom - 30))
             else:
                 wt = fit_surf("WAITING FOR SQUADMATE...", fonts["small"], GRAY, sr.width - 28); canvas.blit(wt, (sr.centerx - wt.get_width() // 2, sr.bottom - 76))
+            if sl in spk_map:
+                for bi in range(5):
+                    bh = 6 + int((spk_map[sl] / 100.0) * 18 * ((bi % 2) + 1))
+                    pygame.draw.rect(canvas, GREEN, (sr.right - 52 + bi * 7, sr.y + 62 - bh // 2, 4, bh), border_radius=2)
             if sl in lobby_pings:
                 pb_r = pygame.Rect(sr.x + 28, sr.y + 54, sr.width - 56, 36); draw_glass_panel(canvas, pb_r, GOLD, 235, 8)
                 pt = fit_surf(lobby_pings[sl][0], fonts["small"], GOLD, pb_r.width - 12); canvas.blit(pt, (pb_r.centerx - pt.get_width() // 2, pb_r.centery - pt.get_height() // 2))
 
-        for pr, pt in ping_btns: draw_aaa_btn(canvas, pr, pt, fonts["small"], GOLD)
+        for pr, pt in ping_btns: draw_aaa_btn(canvas, pr, pt, fonts["tiny"], GOLD)
+        draw_aaa_btn(canvas, mic_btn, f"MIC:{voice.mic_mode}", fonts["tiny"], GREEN if voice.mic_mode != "OFF" else GRAY)
+        draw_aaa_btn(canvas, spk_btn, "SPK:OFF" if voice.spk_muted else "SPK:ON", fonts["tiny"], RED if voice.spk_muted else CYAN)
         if role == "host":
             can_go = len(sess.clients) >= 1
             draw_aaa_btn(canvas, launch_r, f"START {1 + len(sess.clients)}P SQUAD MATCH >" if can_go else "WAITING FOR 1+ SQUADMATE...", fonts["h2"], GREEN if can_go else GRAY, (20, 128, 74) if can_go else PANEL_BG, shimmer_t=pulse if can_go else 0.0)
@@ -150,16 +160,16 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
 
         viewport.present(screen, canvas)
         quit_req, back_req, tap = tracker.process(viewport, sfx)
-        if quit_req: sess.close(); return QUIT_TOKEN
+        if quit_req: voice.stop(); sess.close(); return QUIT_TOKEN
         if back_req:
             if drawer_open and role is not None: drawer_open = False; sfx.play("click")
-            else: sess.close(); return None
+            else: voice.stop(); sess.close(); return None
         if tap:
-            if hit_tap(back_r, tap): sfx.play("click"); sess.close(); return None
+            if hit_tap(back_r, tap): sfx.play("click"); voice.stop(); sess.close(); return None
             if hit_tap(net_tog_btn, tap): drawer_open = not drawer_open; sfx.play("click"); continue
             if hit_tap(name_btn, tap):
                 sfx.play("click")
-                if edit_callsign_modal(screen, canvas, viewport, clock, fonts, sfx, db) == QUIT_TOKEN: sess.close(); return QUIT_TOKEN
+                if edit_callsign_modal(screen, canvas, viewport, clock, fonts, sfx, db) == QUIT_TOKEN: voice.stop(); sess.close(); return QUIT_TOKEN
                 hm = _build_local_meta(db, p1_ship, arenas[ar_idx], lan_modes[lm_idx][0])
                 if role == "host": sess.slots_meta[1] = hm; sess._broadcast_lobby()
                 elif role == "client" and sess.connected: sess.send_meta(hm)
@@ -193,6 +203,8 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
                     if hit_tap(rr, tap) and not connecting: ip_str, connecting, status = rip, True, f"CONNECTING TO {rip}..."; sess.connect_async(rip); sfx.play("click")
                 for kr, k in zip(key_rects, keys):
                     if role is None and hit_tap(kr, tap) and not connecting: ip_str = ip_str[:-1] if k == "DEL" else (ip_str + k if len(ip_str) < 15 else ip_str); sfx.play("click")
+            elif hit_tap(mic_btn, tap): voice.toggle_mic_quick(); sfx.play("click")
+            elif hit_tap(spk_btn, tap): voice.toggle_speaker(); sfx.play("click")
             else:
                 for pr, pt in ping_btns:
                     if hit_tap(pr, tap) and sess.connected: sess.send_ping(pt); sfx.play("click"); break

@@ -5,7 +5,7 @@ from lifecycle import QUIT_TOKEN
 from monetization import STORE_BUNDLES, purchase_store_bundle, can_claim_free_crate, mark_free_crate_claimed, can_claim_free_spin, can_claim_ad_pack, get_ad_manager
 from progression import unlock_or_equip_skin, unlock_or_equip_trail, unlock_or_equip_kill_fx, get_flash_deal, buy_flash_deal, get_daily_login_status, claim_daily_login, open_supply_crate, luck_royale_spin, claim_pass_tier, redeem_gift_code
 from storage import load_settings
-from ui_kit import fit_surf, wrap_text, draw_aaa_btn, draw_aaa_card, draw_glass_panel, draw_safe_header, ScrollView, UITapTracker, hit_tap
+from ui_kit import fit_surf, wrap_text, draw_aaa_btn, draw_aaa_card, draw_glass_panel, draw_safe_header, draw_volumetric_rays, ScrollView, UITapTracker, hit_tap
 
 def _redeem_code_modal(screen, canvas, viewport, clock, fonts, sfx, db):
     code_str, msg, msg_col, tracker = "", "TYPE CODE (E.G. VORTEX17, STELLAR100)", CYAN, UITapTracker()
@@ -65,7 +65,7 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
             wheel_ang = (wheel_ang + spin_vel) % (math.pi * 2); spin_vel *= 0.93
             if int(wheel_ang * 4) != int((wheel_ang - spin_vel) * 4): sfx.play("click", min_gap=0.05)
             if spin_vel <= 0.04 and spin_cb: spin_vel = 0.0; fn = spin_cb; spin_cb = None; fn()
-        draw_screen_bg(canvas, assets, use_bg, dim_alpha=105, use_lobby=True); ppos = tracker.pressed_pos()
+        draw_screen_bg(canvas, assets, use_bg, dim_alpha=105, use_lobby=True); draw_volumetric_rays(canvas, pulse); ppos = tracker.pressed_pos()
         back_r = draw_safe_header(canvas, fonts, "GALACTIC EXCHANGE", "< BACK", f"SHARDS: {db.get('shards', 0)} | CORES: {db.get('gems', 0)}", YELLOW, ppos)
         for tr, tname in zip(tab_rects, tabs):
             act = (tname == active_tab)
