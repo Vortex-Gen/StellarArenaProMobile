@@ -173,7 +173,7 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
             if hit_tap(net_tog_btn, tap): drawer_open = not drawer_open; sfx.play("click"); continue
             if hit_tap(name_btn, tap):
                 sfx.play("click")
-                if edit_callsign_modal, chat_keyboard_modal(screen, canvas, viewport, clock, fonts, sfx, db) == QUIT_TOKEN: voice.stop(); sess.close(); return QUIT_TOKEN
+                if edit_callsign_modal(screen, canvas, viewport, clock, fonts, sfx, db) == QUIT_TOKEN: voice.stop(); sess.close(); return QUIT_TOKEN
                 hm = _build_local_meta(db, p1_ship, arenas[ar_idx], lan_modes[lm_idx][0])
                 if role == "host": sess.slots_meta[1] = hm; sess._broadcast_lobby()
                 elif role == "client" and sess.connected: sess.send_meta(hm)
