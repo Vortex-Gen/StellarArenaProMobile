@@ -111,9 +111,9 @@ def world_invite_connect_screen(screen, canvas, viewport, clock, assets, db, sfx
     mic_r, spk_r, chat_r = pygame.Rect(44, HEIGHT - 72, 160, 50), pygame.Rect(216, HEIGHT - 72, 148, 50), pygame.Rect(376, HEIGHT - 72, 170, 50)
     go_r, cancel_r = pygame.Rect(WIDTH - 414, HEIGHT - 72, 224, 50), pygame.Rect(WIDTH - 178, HEIGHT - 72, 134, 50)
     deadline, wait_host_by, pulse, last_pub, last_sync, chat_log, saw_host = time.monotonic() + 300.0, time.monotonic() + 45.0, 0.0, 0.0, 0.0, [], (1 in sess.clients)
-    lobby = get_world_lobby()
+    lobby = get_world_lobby(); lobby.pop_match_ready()
     while time.monotonic() < deadline:
-        pulse += 0.08; sess.poll(); st = sess.poll_connect()
+        lobby.pop_match_ready(); pulse += 0.08; sess.poll(); st = sess.poll_connect()
         voice.update(sess, sess.my_slot, my_meta["name"])
         for ch in sess.pop_chat(): chat_log.append((ch["slot"], ch["name"], ch["txt"])); chat_log = chat_log[-3:]
         if 1 in sess.clients: saw_host = True

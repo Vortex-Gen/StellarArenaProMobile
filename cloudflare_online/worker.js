@@ -16,6 +16,8 @@ export class LobbyDO extends DurableObject {
     this.doneResp = new Map();
     this.tokens = new Map();
     this.secrets = new Map();
+    this.top20 = null;
+    this._topSave = 0;
   }
   _prune(now) {
     for (const [k, v] of this.players) if (now - v.ts > 22000) this.players.delete(k);
@@ -79,6 +81,13 @@ export class LobbyDO extends DurableObject {
       const out = this.outcomes.get(dev) || null;
       if (out) this.outcomes.delete(dev);
       const openRooms = Array.from(this.rooms.values()).map(({ owner, ...pub }) => pub).slice(0, 12);
+      if (!this.top20) this.top20 = (await this.ctx.storage.get('top20')) || [];
+      const meP = this.players.get(dev);
+      const recT = { dev, name: meP.name, rank: meP.rank, rp: rpVal, ship: meP.ship };
+      const ti = this.top20.findIndex(x => x.dev === dev);
+      if (ti >= 0) this.top20[ti] = recT; else this.top20.push(recT);
+      this.top20.sort((a, b) => b.rp - a.rp); this.top20 = this.top20.slice(0, 20);
+      if (now - this._topSave > 10000) { this._topSave = now; await this.ctx.storage.put('top20', this.top20); }
       const mmRec = this.mmQueue.get(dev); if (mmRec) mmRec.ts = now;
       return J({ ok: true, tok, mm_active: Boolean(mmRec), count: Math.max(0, this.players.size - 1), total: this.players.size, players: list, rooms: openRooms, incoming: this.invites.get(dev) || null, outcome: out });
     }
@@ -146,6 +155,10 @@ export class LobbyDO extends DurableObject {
         cnt: Math.max(1, Math.min(4, Number(body.cnt || 1))), max: 4, exp: now + 30000
       });
       return J({ ok: true });
+    }
+    if (u.pathname.endsWith('/top')) {
+      if (!this.top20) this.top20 = (await this.ctx.storage.get('top20')) || [];
+      return J({ ok: true, top: this.top20 });
     }
     return J({ ok: true, online: this.players.size });
   }

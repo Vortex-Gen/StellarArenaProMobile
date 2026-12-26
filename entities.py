@@ -356,6 +356,8 @@ class Spaceship:
                 self.drone = None
         if self.shield < self.max_shield and self.jam_timer <= 0:
             self.shield = min(self.max_shield, self.shield + 0.05 * self.pilot_bonus.get("shield_regen", 1.0))
+        if 0 < self.health < self.max_hp * 0.35 and random.random() < 0.18:
+            fx.add_particles(self.x + random.uniform(-10, 10), self.y + random.uniform(-10, 10), RED if self.health < self.max_hp * 0.18 else ORANGE, 1, (0.3, 1.4), 14, 2.2)
 
     def _dmg_mult(self):
         crit_p = 0.22 * self.perks.get("crit_core", 0) + self.pilot_bonus.get("crit", 0.0)
@@ -427,6 +429,7 @@ class Spaceship:
                 cd = 12
         elif wm == "flak":
             bx, by, c = self._spawn_bullet(bullets, self.angle, 0.88, 17.0, 6.8, 30, 0, "flak")
+            rad = math.radians(self.angle); self.vx -= math.cos(rad) * 0.45; self.vy += math.sin(rad) * 0.45
             fx.add_muzzle(bx, by, c, 10)
             sfx.play("flak")
             cd = 18
@@ -449,7 +452,7 @@ class Spaceship:
             for i, (fwd, side_o, sc) in enumerate(mz):
                 for a_off in angs:
                     sp = a_off if len(mz) < 3 else (-9 if side_o < -5 else (9 if side_o > 5 else 0))
-                    bx, by, c = self._spawn_bullet(bullets, self.angle + sp, 0.96, 7.8 * sc, 3.8, fwd, side_o, "tri")
+                    bx, by, c = self._spawn_bullet(bullets, self.angle + sp, 0.96, (6.4 if len(mz) == 2 else 7.8) * sc, 3.8, fwd, side_o, "tri")
                 if i < 2:
                     fx.add_muzzle(bx, by, c, 8)
             cd = 14
@@ -467,6 +470,7 @@ class Spaceship:
                                                5.6 if i == 0 else 3.4, fwd, side_o, "orb" if i == 0 else "bolt")
                 if i < 2:
                     fx.add_muzzle(bx, by, c, 10 if i == 0 else 6)
+            rad = math.radians(self.angle); self.vx -= math.cos(rad) * 0.55; self.vy += math.sin(rad) * 0.55
             cd = 16
             sfx.play("heavy")
         for sp in range(1, min(3, self.perks.get("split_shot", 0)) + 1):
@@ -534,7 +538,7 @@ class BossShip(Spaceship):
         self.max_hp, self.max_shield = float(320 + wave_num * 55), float(130 + wave_num * 24)
         self.health, self.shield, self.radius, self.team_color = self.max_hp, self.max_shield, 54, RED
         self.turret_l_hp, self.turret_r_hp = 90.0 + wave_num * 10, 90.0 + wave_num * 10
-        self.phase_timer, self.spiral_ang, self.boss_phase, self.stagger_timer = 0, 0.0, 1, 0
+        self.phase_timer, self.spiral_ang, self.boss_phase, self.stagger_timer, self.stagger_cd = 0, 0.0, 1, 0, 0
         self.boss_rot_hi, self.boss_rot_fl = _boss_rots(self.high_img, self.flash_img)
         self._boss_sh = pygame.transform.smoothscale(self.vfx_assets["shield"], (132, 132)) if self.vfx_assets.get("shield") else None
 
@@ -554,11 +558,12 @@ class BossShip(Spaceship):
         had_sh = self.shield > 0
         if self.stagger_timer > 0: amount *= 2.0; is_crit = True
         res = super().take_damage(amount, fx, sfx, source_ship, grant_invuln, is_crit, show_text)
-        if had_sh and self.shield <= 0 and self.health > 0 and self.stagger_timer <= 0:
-            self.stagger_timer = 150; fx.add_shockwave(self.x, self.y, GOLD, 190); fx.add_text(self.x, self.y - 54, "STAGGERED! 2X DMG!", GOLD); sfx.play("shield_break")
+        if had_sh and self.shield <= 0 and self.health > 0 and self.stagger_timer <= 0 and self.stagger_cd <= 0:
+            self.stagger_timer = 150; self.stagger_cd = 540; fx.trigger_shake(12, 3); fx.add_shockwave(self.x, self.y, GOLD, 190); fx.add_text(self.x, self.y - 54, "STAGGERED! 2X DMG!", GOLD); sfx.play("shield_break")
         return res
 
     def update_boss(self, players, bullets, fx, sfx):
+        if self.stagger_cd > 0: self.stagger_cd -= 1
         if self.stagger_timer > 0: self.stagger_timer -= 1; return
         hp_pct = self.health / max(1.0, self.max_hp)
         if hp_pct <= 0.30 and self.boss_phase < 3:
@@ -587,7 +592,7 @@ class BossShip(Spaceship):
             v = getattr(self, attr)
             if v > 0:
                 setattr(self, attr, v - 1)
-        if self.shield < self.max_shield:
+        if self.shield < self.max_shield and self.stagger_cd < 300:
             self.shield = min(self.max_shield, self.shield + 0.08)
         turrets_alive = (1 if self.turret_l_hp > 0 else 0) + (1 if self.turret_r_hp > 0 else 0)
         if self.phase_timer % max(12, int((22 - self.boss_phase * 3) / slow)) == 0:

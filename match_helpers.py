@@ -136,6 +136,7 @@ def draw_match_hud(canvas, fonts, me_ship, opp_ship, mode, wave_num, score, comb
             pygame.draw.line(canvas, WHITE, (bx + 2, by + 1), (bx + fw - 2, by + 1), 1)
     for sx in range(76, 292, 54): pygame.draw.line(canvas, (7, 11, 22), (sx, 28), (sx, 41), 2)
     if getattr(me_ship, "fever_timer", 0) > 0: canvas.blit(_hud_txt(fonts["tiny"], "2X SHARDS FEVER!", MAGENTA), (116, 82))
+    elif getattr(me_ship, "graze_count", 0) > 0: canvas.blit(_hud_txt(fonts["tiny"], f"GRAZE x{me_ship.graze_count}", CYAN), (116, 82))
     if mode in ("WAVE", "CAMPAIGN", "COOP_WAVE", "BOSS_RAID", "COOP_CAMP", "BOSS_RUSH", "TDM_2V2"):
         top_lbl = sector_title if mode in ("CAMPAIGN", "COOP_CAMP") else (f"BOSS RUSH {wave_num}" if mode == "BOSS_RUSH" else f"WAVE {wave_num}  |  SCORE {score}")
         t_c = _hud_txt(fonts["ui_bold"], top_lbl, GOLD); canvas.blit(t_c, (WIDTH // 2 - t_c.get_width() // 2, 10))
@@ -147,7 +148,9 @@ def draw_match_hud(canvas, fonts, me_ship, opp_ship, mode, wave_num, score, comb
     if opp_ship and opp_ship.health > 0:
         rx = WIDTH - 292; hp2_r, sh2_r = max(0.0, opp_ship.health / max(1.0, opp_ship.max_hp)), max(0.0, opp_ship.shield / max(1.0, opp_ship.max_shield))
         is_b = isinstance(opp_ship, BossShip) or opp_ship.__class__.__name__ == "BossShip" or getattr(opp_ship, "is_boss", False)
-        nm2 = _hud_txt(fonts["small"], opp_ship.name.upper(), RED if is_b else MAGENTA); canvas.blit(nm2, (WIDTH - 22 - nm2.get_width(), 6))
+        b_lbl = opp_ship.name.upper()
+        if is_b: b_lbl = "STAGGERED! 2X DMG" if getattr(opp_ship, "stagger_timer", 0) > 0 else f"{b_lbl} [P{getattr(opp_ship, 'boss_phase', 1)}]"
+        nm2 = _hud_txt(fonts["small"], b_lbl, GOLD if (is_b and getattr(opp_ship, "stagger_timer", 0) > 0) else (RED if is_b else MAGENTA)); canvas.blit(nm2, (WIDTH - 22 - nm2.get_width(), 6))
         pygame.draw.rect(canvas, (30, 16, 24), (rx, 28, 270, 13), border_radius=4); pygame.draw.rect(canvas, RED if is_b else MAGENTA, (rx, 28, int(270 * hp2_r), 13), border_radius=4)
         if is_b:
             for mk in (0.30, 0.65): pygame.draw.line(canvas, GOLD, (rx + int(270 * mk), 28), (rx + int(270 * mk), 41), 2)

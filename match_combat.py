@@ -68,8 +68,10 @@ def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, f
                     break
                 atk = b.get("owner") or (p1_ref if (p1_ref and b["side"] == p1_ref.side) else (p2_ref if (p2_ref and b["side"] == p2_ref.side) else None))
                 shp.take_damage(b["damage"], fx, sfx, source_ship=atk, grant_invuln=False, is_crit=b.get("crit", False))
-                fx.add_particles(b["x"], b["y"], b["color"], 5, (1, 4), 10)
-                fx.add_hitmarker(b["x"], b["y"], b.get("crit", False))
+                is_c = b.get("crit", False)
+                fx.add_particles(b["x"], b["y"], GOLD if is_c else b["color"], 8 if is_c else 5, (1, 5 if is_c else 4), 12 if is_c else 10)
+                if is_c: fx.trigger_shake(4, 1)
+                fx.add_hitmarker(b["x"], b["y"], is_c)
                 sfx.play("hitmarker", min_gap=0.045)
                 if atk and "lightning" in getattr(atk, "chips", ()) and random.random() < 0.25:
                     other = next((o for o in all_ships if o is not shp and o.side != atk.side and o.health > 0 and getattr(o, "downed_timer", 0) == 0
@@ -93,6 +95,7 @@ def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, f
                 shp.shield = min(shp.max_shield, shp.shield + 1.5)
                 fx.add_particles(b["x"], b["y"], CYAN, 3, (1, 3), 8)
                 fx.add_text(shp.x, shp.y - 34, "GRAZE +ULT", CYAN)
+                if shp is p1_ref: fx.trigger_edge_flash(CYAN, 4); trigger_haptic(haptics_on, 8)
                 sfx.play("click", min_gap=0.14)
                 if shp is p1_ref and allow_meta:
                     on_shard_cb(2)
@@ -108,6 +111,7 @@ def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, f
                     bullets.remove(b)
                 if ast.hp <= 0:
                     asteroids.remove(ast)
+                    fx.add_explosion_sprite(ast.x, ast.y, 115 if ast.size_tier == "large" else 76)
                     fx.add_particles(ast.x, ast.y, GRAY, 12, (1.5, 5))
                     sfx.play("explosion")
                     fx.spawn_orbs(ast.x, ast.y, 1, 0)
@@ -131,7 +135,10 @@ def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, f
         for shp in all_ships:
             if shp.side != m.side and getattr(shp, "downed_timer", 0) == 0 and shp.hits_point(m.x, m.y, m.radius, arena_mode):
                 shp.take_damage(m.damage, fx, sfx, source_ship=m.owner, grant_invuln=False)
-                fx.add_shockwave(m.x, m.y, ORANGE, 80)
+                fx.add_explosion_sprite(m.x, m.y, 108)
+                fx.add_shockwave(m.x, m.y, ORANGE, 85)
+                fx.trigger_shake(7, 2)
+                if shp is p1_ref: fx.trigger_edge_flash(RED, 8); trigger_haptic(haptics_on, 24)
                 sfx.play("explosion")
                 if is_lan_host:
                     emit_lan_fx(lan_sess, {"t": "exp", "x": round(m.x, 1), "y": round(m.y, 1), "c": list(ORANGE), "r": 80, "sh": 7})

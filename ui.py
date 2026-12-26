@@ -1,6 +1,7 @@
 import pygame
 from assets_loader import draw_screen_bg, get_ui_icon
-from config import WIDTH, HEIGHT, PANEL_BG, CYAN, GREEN, YELLOW, RED, WHITE, GRAY, GOLD, ACHIEVEMENTS, MANUAL_SECTIONS
+from config import WIDTH, HEIGHT, PANEL_BG, CYAN, GREEN, YELLOW, RED, WHITE, GRAY, GOLD, ACHIEVEMENTS, MANUAL_SECTIONS, SHIP_CONFIG
+from net_online import get_world_lobby
 from lifecycle import QUIT_TOKEN
 from progression import ensure_daily_missions, claim_daily_mission, get_rank_info
 from storage import load_settings
@@ -55,12 +56,13 @@ def records_and_manual_screen(screen, canvas, viewport, clock, assets, db, sfx, 
     fonts, use_bg, tab, tracker, ui_icons = assets["fonts"], _resolve_bg_idx(settings, bg_idx), "RECORDS", UITapTracker(), assets.get("ui_icons")
     rec_ic = get_ui_icon(assets, "nav_records", 52)
     sv = ScrollView(pygame.Rect(44, 106, WIDTH - 88, HEIGHT - 128))
-    t1_r, t2_r = pygame.Rect(WIDTH // 2 - 220, 18, 210, 52), pygame.Rect(WIDTH // 2 + 10, 18, 210, 52)
+    t1_r, t2_r, t3_r = pygame.Rect(WIDTH // 2 - 268, 18, 172, 52), pygame.Rect(WIDTH // 2 - 86, 18, 172, 52), pygame.Rect(WIDTH // 2 + 96, 18, 172, 52)
     while True:
         draw_screen_bg(canvas, assets, use_bg, dim_alpha=115, use_lobby=True); ppos = tracker.pressed_pos()
         back_r = draw_safe_header(canvas, fonts, "", "< BACK", None, GOLD, ppos)
-        draw_aaa_btn(canvas, t1_r, "PILOT RECORDS", fonts["btn"], CYAN if tab == "RECORDS" else GRAY, (24, 42, 76) if tab == "RECORDS" else PANEL_BG)
-        draw_aaa_btn(canvas, t2_r, "FLIGHT MANUAL", fonts["btn"], GOLD if tab == "MANUAL" else GRAY, (24, 42, 76) if tab == "MANUAL" else PANEL_BG)
+        draw_aaa_btn(canvas, t1_r, "RECORDS", fonts["btn"], CYAN if tab == "RECORDS" else GRAY, (24, 42, 76) if tab == "RECORDS" else PANEL_BG)
+        draw_aaa_btn(canvas, t2_r, "GLOBAL TOP", fonts["btn"], GREEN if tab == "GLOBAL" else GRAY, (24, 42, 76) if tab == "GLOBAL" else PANEL_BG)
+        draw_aaa_btn(canvas, t3_r, "MANUAL", fonts["btn"], GOLD if tab == "MANUAL" else GRAY, (24, 42, 76) if tab == "MANUAL" else PANEL_BG)
         canvas.set_clip(sv.rect); y0 = int(112 - sv.scroll_y)
         if tab == "RECORDS":
             s_box = pygame.Rect(52, y0, WIDTH - 124, 198); draw_aaa_card(canvas, s_box, CYAN, True, 14, 215)
@@ -79,6 +81,19 @@ def records_and_manual_screen(screen, canvas, viewport, clock, assets, db, sfx, 
                 canvas.blit(fit_surf(f"{'[UNLOCKED] ' if has_it else '[LOCKED] '}{info['title']}", fonts["ui_bold"], info["color"] if has_it else GRAY, abox.width - 36), (abox.x + 18, abox.y + 14))
                 canvas.blit(fit_surf(info["desc"], fonts["small"], WHITE if has_it else GRAY, abox.width - 36), (abox.x + 18, abox.y + 52))
             sv.set_content_height(226 + ((len(ach_items) + 1) // 2) * 114)
+        elif tab == "GLOBAL":
+            lb = get_world_lobby(); lb.fetch_top_async(); tlist = lb.get_top_players()
+            sv.set_content_height(max(220, len(tlist) * 74 + 24))
+            if not tlist:
+                em = fit_surf("FETCHING GLOBAL TOP 20 PILOTS...", fonts["h2"], CYAN, WIDTH - 140); canvas.blit(em, (WIDTH // 2 - em.get_width() // 2, y0 + 110))
+            for idx, tp in enumerate(tlist):
+                row = pygame.Rect(52, y0 + idx * 74, WIDTH - 124, 62); col_t = GOLD if idx == 0 else (CYAN if idx < 3 else GRAY)
+                draw_aaa_card(canvas, row, col_t, idx < 3, 12, 220 if idx < 3 else 190)
+                draw_rank_badge(canvas, row.x + 112, row.centery, str(tp.get("rank", "BRONZE")), col_t, 20, ui_icons=ui_icons)
+                canvas.blit(fit_surf(f"#{idx + 1}", fonts["h2"], col_t, 64), (row.x + 22, row.centery - 14))
+                snm = SHIP_CONFIG.get(tp.get("ship"), {}).get("name", "FIGHTER").upper()
+                canvas.blit(fit_surf(f"{str(tp.get('name', 'PILOT')).upper()}  •  {snm}", fonts["ui_bold"], WHITE, row.width - 360), (row.x + 156, row.centery - 12))
+                rps = fit_surf(f"{tp.get('rank', 'BRONZE')}  |  {int(tp.get('rp', 0))} RP", fonts["hud"], col_t, 260); canvas.blit(rps, (row.right - rps.get_width() - 22, row.centery - 11))
         else:
             for idx, (sec_title, col, lines) in enumerate(MANUAL_SECTIONS):
                 mbox = pygame.Rect(52, y0 + idx * 246, WIDTH - 124, 228); draw_aaa_card(canvas, mbox, col, True, 14, 210)
@@ -92,7 +107,8 @@ def records_and_manual_screen(screen, canvas, viewport, clock, assets, db, sfx, 
         if tap:
             if hit_tap(back_r, tap): sfx.play("click"); return None
             if hit_tap(t1_r, tap): tab = "RECORDS"; sv.scroll_y = 0.0; sfx.play("click")
-            elif hit_tap(t2_r, tap): tab = "MANUAL"; sv.scroll_y = 0.0; sfx.play("click")
+            elif hit_tap(t2_r, tap): tab = "GLOBAL"; sv.scroll_y = 0.0; sfx.play("click")
+            elif hit_tap(t3_r, tap): tab = "MANUAL"; sv.scroll_y = 0.0; sfx.play("click")
         clock.tick(60)
 
 def campaign_select_screen(screen, canvas, viewport, clock, assets, db, sfx, settings=None, bg_idx=None):

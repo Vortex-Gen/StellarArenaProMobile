@@ -86,8 +86,8 @@ def get_hero_rot(hi_img, angle_deg, scale=1.0):
     ck = (id(hi_img), aq, sq)
     hit = _HERO_ROT_CACHE.get(ck)
     if hit is None:
-        if len(_HERO_ROT_CACHE) > 900:
-            for dk in list(_HERO_ROT_CACHE.keys())[:250]: _HERO_ROT_CACHE.pop(dk, None)
+        if len(_HERO_ROT_CACHE) > 120:
+            for dk in list(_HERO_ROT_CACHE.keys())[:36]: _HERO_ROT_CACHE.pop(dk, None)
         hit = pygame.transform.rotate(base, aq)
         _HERO_ROT_CACHE[ck] = hit
     return hit

@@ -14,6 +14,7 @@ import android.os.Build;
 import android.util.Base64;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -22,7 +23,7 @@ public class VoiceBridge {
     private static final AtomicBoolean running = new AtomicBoolean(false);
     private static final ConcurrentLinkedQueue<String> txQ = new ConcurrentLinkedQueue<>();
     private static volatile boolean spkMuted = false;
-    private static volatile AudioTrack track = null;
+    private static final ConcurrentHashMap<Integer, AudioTrack> tracks = new ConcurrentHashMap<>();
     private static Thread capThread = null;
     private static final Object AUDIO_LOCK = new Object();
 
@@ -69,7 +70,7 @@ public class VoiceBridge {
     }
 
     public static void setSpeakerMuted(boolean muted) { spkMuted = muted; }
-    public static void stopAll() { running.set(false); synchronized (AUDIO_LOCK) { if (track != null) { try { track.stop(); track.release(); } catch (Throwable ignored) {} track = null; } } txQ.clear(); }
+    public static void stopAll() { running.set(false); synchronized (AUDIO_LOCK) { for (AudioTrack t : tracks.values()) { try { t.stop(); t.release(); } catch (Throwable ignored) {} } tracks.clear(); } txQ.clear(); }
     public static String pollFrame() { return txQ.poll(); }
 
     private static void captureLoop() {
@@ -114,26 +115,29 @@ public class VoiceBridge {
         }
     }
 
-    private static void ensureTrack() {
-        if (track != null || Build.VERSION.SDK_INT < 21) return;
+    private static AudioTrack ensureTrack(int slot) {
+        AudioTrack t = tracks.get(slot);
+        if (t != null || Build.VERSION.SDK_INT < 21) return t;
+        if (tracks.size() >= 4) return null;
         int minOut = AudioTrack.getMinBufferSize(SR, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
-        track = new AudioTrack.Builder()
+        t = new AudioTrack.Builder()
             .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(SR).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-            .setBufferSizeInBytes(Math.max(minOut, FRAME * 8))
-            .setTransferMode(AudioTrack.MODE_STREAM).build();
-        track.play();
+            .setBufferSizeInBytes(Math.max(minOut, FRAME * 8)).setTransferMode(AudioTrack.MODE_STREAM).build();
+        t.play(); tracks.put(slot, t); return t;
     }
 
-    public static void playFrame(String b64) {
+    public static void playFrame(String b64) { playFrameSlot(0, b64); }
+
+    public static void playFrameSlot(int slot, String b64) {
         if (spkMuted || b64 == null || b64.isEmpty()) return;
         try {
             byte[] u = Base64.decode(b64, Base64.NO_WRAP);
             short[] pcm = new short[u.length];
             for (int i = 0; i < u.length; i++) pcm[i] = ulaw2lin(u[i]);
             synchronized (AUDIO_LOCK) {
-                ensureTrack();
-                if (track != null) track.write(pcm, 0, pcm.length, AudioTrack.WRITE_NON_BLOCKING);
+                AudioTrack t = ensureTrack(slot);
+                if (t != null) t.write(pcm, 0, pcm.length, AudioTrack.WRITE_NON_BLOCKING);
             }
         } catch (Throwable ignored) {}
     }

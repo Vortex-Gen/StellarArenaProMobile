@@ -92,7 +92,7 @@ class VoiceChatManager:
                     nm, lv, d = str(pkt.get("name", f"P{sl}"))[:10], int(pkt.get("lv", 20)), pkt.get("d", "")
                     self.speakers[sl] = (nm, lv, now)
                     if not self.spk_muted and d and self._ensure_bridge():
-                        try: self._bridge.playFrame(d)
+                        try: self._bridge.playFrameSlot(sl, d)
                         except Exception: pass
         for sl in [k for k, v in self.speakers.items() if now - v[2] > 0.45]:
             del self.speakers[sl]

@@ -116,7 +116,7 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
             draw_aaa_btn(canvas, unlock_btn, f"UNLOCK ({c_val} {'CORES' if sel_cfg.get('unlock_currency') == 'gems' else 'SHARDS'})", fonts["ui_bold"], GOLD, (35, 30, 52), GOLD)
         else: draw_aaa_btn(canvas, unlock_btn, "SHIP READY", fonts["ui_bold"], GREEN, (16, 48, 42))
         draw_aaa_btn(canvas, skin_btn, f"SKIN: {SKINS_CONFIG.get(eq_skin, {}).get('name', 'DEFAULT')[:12]}", fonts["small"], MAGENTA)
-        draw_aaa_btn(canvas, test_btn, "TEST FLY", fonts["ui_bold"], CYAN, icon="play")
+        draw_aaa_btn(canvas, test_btn, "TEST FLY" if unlocked else "TRY FREE", fonts["ui_bold"], CYAN if unlocked else GOLD, icon="play")
         p1_ok, p2_ok = is_ship_unlocked(db, ship_keys[p1_idx]), (not two_player) or is_ship_unlocked(db, ship_keys[p2_idx])
         draw_aaa_btn(canvas, launch_rect, "LAUNCH BATTLE >" if (p1_ok and p2_ok) else "UNLOCK SHIP FIRST", fonts["h2"], GREEN if (p1_ok and p2_ok) else GRAY, (18, 62, 48) if (p1_ok and p2_ok) else PANEL_BG, shimmer_t=pulse if (p1_ok and p2_ok) else 0.0)
         viewport.present(screen, canvas)

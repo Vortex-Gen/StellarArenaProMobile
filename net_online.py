@@ -117,6 +117,17 @@ def _http_post_json(path, payload, timeout=5.5):
     with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:
         return json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
 
+def _http_get_json(path, timeout=5.0):
+    u = urlparse(ONLINE_WORKER_URL.rstrip("/") + path)
+    if u.scheme == "https":
+        conn = _V4HTTPS(u.hostname, u.port or 443, timeout=timeout, context=_ssl_context())
+        try:
+            conn.request("GET", u.path + (f"?{u.query}" if u.query else ""), headers={"User-Agent": _UA})
+            return json.loads(conn.getresponse().read().decode("utf-8", errors="ignore") or "{}")
+        finally: conn.close()
+    with urllib.request.urlopen(urllib.request.Request(u.geturl(), headers={"User-Agent": _UA}), timeout=timeout, context=_ssl_context()) as resp:
+        return json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
+
 _ONLINE_UID = ""
 def get_online_dev_id(base_dev=""):
     global _ONLINE_UID
@@ -374,6 +385,25 @@ class WorldLobby:
         self._act_ts = {}
         self._tok = ''
         self.room_pub_ok = False
+        self.top_players = []
+        self._top_ts = 0.0
+        self._top_busy = False
+
+    def fetch_top_async(self, force=False):
+        now = time.monotonic()
+        if self._top_busy or (not force and now - self._top_ts < 15.0): return
+        self._top_busy = True
+        def _w():
+            try:
+                res = _http_get_json('/lobby/top')
+                if res.get('ok'):
+                    with self._lock: self.top_players = list(res.get('top') or [])[:20]; self._top_ts = time.monotonic()
+            except Exception: pass
+            finally: self._top_busy = False
+        threading.Thread(target=_w, daemon=True).start()
+
+    def get_top_players(self):
+        with self._lock: return list(self.top_players)
 
     def start(self):
         if self._started:
@@ -677,8 +707,10 @@ class OnlineSession:
         t = msg.get("type")
         if t == "peers":
             if msg.get("you"):
+                old_sl = self.my_slot
                 self.my_slot = int(msg["you"])
                 self.slots_meta.pop(0, None)
+                if old_sl != self.my_slot: self.slots_meta.pop(old_sl, None)
                 if self._my_meta: self.slots_meta[self.my_slot] = dict(self._my_meta)
             for s in msg.get("slots", []):
                 sl = int(s)
