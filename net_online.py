@@ -75,7 +75,8 @@ def _ssl_context():
     for cap in ("/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts"):
         if os.path.isdir(cap):
             try: return ssl.create_default_context(capath=cap)
-            except Exception: pass
+            else: self.top_status = 'ERROR'
+            except Exception: self.top_status = 'ERROR'
     return ssl.create_default_context()
 
 def _open_tls_sock(host, port, timeout=6.0):
@@ -305,48 +306,37 @@ class _MiniWS:
                         pending = sock.pending() > 0
                     except Exception:
                         pending = False
-                if len(rx_buf) == 0:
-                    if not pending:
-                        wait = 0.0 if has_tx else 0.015
-                        r, _, _ = select.select([sock], [], [], wait)
-                        if not r:
-                            continue
-                    try:
-                        chunk = sock.recv(8192)
-                    except (socket.timeout, TimeoutError, BlockingIOError, ssl.SSLWantReadError, ssl.SSLWantWriteError):
-                        continue
-                    except ssl.SSLError as se:
-                        if 'timed out' in str(se).lower(): continue
-                        raise
-                    if not chunk: break
-                    rx_buf.extend(chunk)
-                    if len(rx_buf) > 131072: raise RuntimeError("RX overflow")
                 while True:
                     fr = _try_pop_frame(rx_buf)
-                    if fr is None:
-                        break
+                    if fr is None: break
                     fin, op, data = fr
-                    if op == 0x8:
-                        self._stop.set()
-                        break
+                    if op == 0x8: self._stop.set(); break
                     elif op == 0x9:
                         sock.sendall(_encode_frame(data[:125], 0xA))
                     elif op in (0x0, 0x1, 0x2):
                         if op != 0x0:
-                            frag_buf = bytearray(data)
-                            frag_op = op
-                        else:
-                            frag_buf.extend(data)
+                            frag_buf = bytearray(data); frag_op = op
+                        else: frag_buf.extend(data)
                         if fin and frag_op == 0x1:
                             try:
-                                msg = json.loads(frag_buf.decode("utf-8", errors="ignore"))
-                                if isinstance(msg, dict):
-                                    with self._lock:
-                                        self._rx.append(msg)
-                            except Exception:
-                                pass
-                            frag_buf = bytearray()
-                            frag_op = 0
+                                m = json.loads(frag_buf.decode('utf-8', 'ignore'))
+                                if isinstance(m, dict):
+                                    with self._lock: self._rx.append(m)
+                            except Exception: pass
+                            frag_buf = bytearray(); frag_op = 0
+                if self._stop.is_set(): break
+                if not pending:
+                    r, _, _ = select.select([sock], [], [], 0.0 if has_tx else 0.015)
+                    if not r: continue
+                try: chunk = sock.recv(8192)
+                except (socket.timeout, TimeoutError, BlockingIOError,
+                        ssl.SSLWantReadError, ssl.SSLWantWriteError): continue
+                except ssl.SSLError as se:
+                    if 'timed out' in str(se).lower(): continue
+                    raise
+                if not chunk: break
+                rx_buf.extend(chunk)
+                if len(rx_buf) > 131072: raise RuntimeError('RX overflow')
         except Exception as exc:
             if not self._stop.is_set():
                 self.error = str(exc)[:80]
@@ -388,6 +378,7 @@ class WorldLobby:
         self.top_players = []
         self._top_ts = 0.0
         self._top_busy = False
+        self.top_status = 'LOADING'
 
     def fetch_top_async(self, force=False):
         now = time.monotonic()
@@ -397,7 +388,7 @@ class WorldLobby:
             try:
                 res = _http_get_json('/lobby/top')
                 if res.get('ok'):
-                    with self._lock: self.top_players = list(res.get('top') or [])[:20]; self._top_ts = time.monotonic()
+                    with self._lock: self.top_players = list(res.get('top') or [])[:20]; self._top_ts = time.monotonic(); self.top_status = 'OK'
             except Exception: pass
             finally: self._top_busy = False
         threading.Thread(target=_w, daemon=True).start()
@@ -484,7 +475,7 @@ class WorldLobby:
         with self._lock:
             prof, tok = dict(self._profile), self._tok
             self.pending_out = str(to_dev)
-        def _work():
+        def _work(tok=tok):
             try:
                 tok = self._ensure_tok(prof, tok)
                 res = _http_post_json("/lobby/invite", {
@@ -510,7 +501,7 @@ class WorldLobby:
         with self._lock:
             prof, tok = dict(self._profile), self._tok
             self.incoming = None
-        def _work():
+        def _work(tok=tok):
             try:
                 tok = self._ensure_tok(prof, tok)
                 res = _http_post_json("/lobby/respond", {
@@ -542,7 +533,7 @@ class WorldLobby:
         self._act_ts["mm"] = now
         with self._lock:
             prof, tok = dict(self._profile), self._tok; self.mm_waiting = not cancel
-        def _work():
+        def _work(tok=tok):
             try:
                 tok = self._ensure_tok(prof, tok)
                 res = _http_post_json("/lobby/matchmake", {"dev": prof["dev"], "tok": tok, "mode": str(mode), "arena": str(arena), "meta": meta or {}, "cancel": bool(cancel)})

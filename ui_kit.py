@@ -47,7 +47,7 @@ def draw_glass_panel(surf, rect, border_col=CYAN, alpha=145, cut=12):
     key = ("gp8", rect.width, rect.height, tuple(border_col[:3]), int(alpha), int(cut))
     panel = _GLASS_CACHE.get(key)
     if panel is None:
-        if len(_GLASS_CACHE) > 96:
+        if len(_GLASS_CACHE) > 220:
             for dk in list(_GLASS_CACHE.keys())[:32]: _GLASS_CACHE.pop(dk, None)
         rw, rh = max(14, rect.width), max(14, rect.height)
         lr = pygame.Rect(4, 2, rw, rh); pts = _chamfer_pts(lr, cut)
@@ -147,7 +147,7 @@ def draw_aaa_btn(surf, rect, text, font, border_col, bg_col=(16, 26, 50), text_c
     bk = (rw, rh, tuple(base[:3]), tuple(border_col[:3]), int(bg_alpha), bool(pressed), bool(accent_bar))
     gp = _BTN_CACHE.get(bk)
     if gp is None:
-        if len(_BTN_CACHE) > 180:
+        if len(_BTN_CACHE) > 420:
             for dk in list(_BTN_CACHE.keys())[:60]: _BTN_CACHE.pop(dk, None)
         gp = _BTN_CACHE[bk] = _bake_btn_surf(rw, rh, base, border_col, int(bg_alpha), pressed, accent_bar)
     surf.blit(gp, (r.x - 5, r.y - 3))

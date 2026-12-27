@@ -141,6 +141,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
     pu_timer, accum, step_dt, slow_div, lock_pulse, low_fps_t, hi_fps_t, last_lan_st = 300, 0.0, 1.0 / 60.0, 0, 0.0, 0, 0, None
     lan_st_age = 0
     tut_timer = 0
+    lan_q_btns = [(pygame.Rect(420 + pi * 112, HEIGHT - 48, 102, 34), fonts['tiny'].render(pt, True, WHITE)) for pi, pt in enumerate(('HELP!', 'BOSS!', 'ULT!', 'NICE!'))]
     if mode not in ("LOCAL2P", "LAN") and not settings.get("tutorial_done", False):
         def _bg_onb():
             canvas.blit(get_arena_bg(bgs[bg_idx % len(bgs)][1], (WIDTH, HEIGHT)), (0, 0)) if bgs else canvas.fill((6, 10, 22))
@@ -406,7 +407,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                 if eff_mode in ("WAVE", "CAMPAIGN", "BOSS_RUSH") and not revive_used:
                     revive_used = True; touch_ctrl.reset(); rev_res = second_wind_revive_modal(screen, canvas, viewport, clock, assets, sfx, db)
                     if rev_res == QUIT_TOKEN: return QUIT_TOKEN, sector_idx
-                    if rev_res: me_ship.health, me_ship.shield, me_ship.invuln_timer = me_ship.max_hp * 0.75, me_ship.max_shield, 150; touch_ctrl.reset(); continue
+                    if rev_res: me_ship.health, me_ship.shield, me_ship.invuln_timer = me_ship.max_hp * 0.75, me_ship.max_shield, 150; me_ship._bled_out = False; touch_ctrl.reset(); continue
                 return _finish_match(False), sector_idx
             if daily_timer > 0:
                 daily_timer -= 1
@@ -468,7 +469,8 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
             for ast in asteroids: ast.draw(canvas, arena_mode, cx, cy)
             for bc in beacons: bc.draw(canvas, cx, cy)
             for pu in powerups: pu.draw(canvas, cx, cy)
-        for b in bullets: draw_bullet_fx(canvas, b, proj_assets)
+        fast_b = (fx.quality == 'BATTERY') or (is_android() and len(bullets) > 40)
+        for b in bullets: draw_bullet_fx(canvas, b, proj_assets, fast_b)
         if is_lan_client: draw_lan_missiles(canvas, lan_msl, fx, proj_assets=proj_assets)
         else:
             for m in missiles: m.draw(canvas, cx, cy)
@@ -498,10 +500,11 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
         if mode == "LAN" and voice: draw_voice_hud(canvas, fonts, voice)
         draw_announcer_banner(canvas, fonts, ann_txt, ann_col, ann_timer, ui_icons=ui_icons); draw_tutorial_banner(canvas, fonts, tut_timer)
         if mode != "LOCAL2P": touch_ctrl.draw(canvas, fonts, me_ship, edit_mode=False)
-        if mode == "LAN":
-            for pi, pt in enumerate(("HELP!", "BOSS!", "ULT!", "NICE!")):
-                pr = pygame.Rect(420 + pi * 112, HEIGHT - 48, 102, 34); pygame.draw.rect(canvas, (14, 22, 42), pr, border_radius=8); pygame.draw.rect(canvas, GOLD, pr, 1, border_radius=8)
-                ps_t = fonts["tiny"].render(pt, True, WHITE); canvas.blit(ps_t, (pr.centerx - ps_t.get_width() // 2, pr.centery - ps_t.get_height() // 2))
+        if mode == 'LAN':
+            for pr, ps_t in lan_q_btns:
+                pygame.draw.rect(canvas, (14, 22, 42), pr, border_radius=8)
+                pygame.draw.rect(canvas, GOLD, pr, 1, border_radius=8)
+                canvas.blit(ps_t, (pr.centerx - ps_t.get_width() // 2, pr.centery - ps_t.get_height() // 2))
         fx.draw_toast(canvas); viewport.present(screen, canvas)
 
 def _log_crash(exc):

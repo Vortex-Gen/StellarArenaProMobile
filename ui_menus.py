@@ -157,7 +157,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         if tut_step < 0:
             draw_aaa_btn(canvas, w_mm_r, 'FINDING...' if w_snap.get('mm_waiting') else 'QUICK MATCH', fonts['small'], GOLD if w_snap.get('mm_waiting') else CYAN, (24, 44, 72))
             r_cnt = len(w_snap.get("rooms", []))
-            w_lbl = f"WORLD ({w_snap['count']}P/{r_cnt}R)" if w_snap.get("online_ok") else "WORLD (SYNC...)"
+            w_lbl = f"WORLD ({w_snap['count']}P/{r_cnt}R)" if w_snap.get("online_ok") else ("WORLD (OFFLINE)" if w_snap.get("error") else "WORLD (SYNC...)")
             draw_aaa_btn(canvas, world_btn_r, w_lbl, fonts["small"], GREEN if w_snap.get("online_ok") else ORANGE, (16, 48, 44), shimmer_t=pulse if (w_snap["count"] + r_cnt) > 0 else 0.0)
 
         
