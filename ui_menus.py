@@ -119,8 +119,9 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
             if p[4] <= 0: ex_parts.remove(p)
             else: pygame.draw.circle(canvas, CYAN if p[4] > 8 else GOLD, (int(p[0]), int(p[1])), max(1, p[4] // 5))
         pack = get_tinted_ship_pack(ships, demo_key, db.get("equipped_skin", "default"))
-        for _ in range(2):
-            get_hero_rot(pack[0], warm_a, 1.32); warm_a = (warm_a + 4) % 360
+        if not is_android():
+            for _ in range(2):
+                get_hero_rot(pack[0], warm_a, 1.32); warm_a = (warm_a + 4) % 360
         rot_demo = get_hero_rot(pack[0], show_ang, 1.32)
         canvas.blit(rot_demo, rot_demo.get_rect(center=(cx, int(cy - 22 + bob))).topleft)
         pet_pack = (assets.get("pets") or {}).get(eq_pet)
@@ -281,7 +282,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
                 sfx.play("click")
                 if store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, demo_key, "STORE", settings=settings, bg_idx=bg_idx) == QUIT_TOKEN: return QUIT_TOKEN, 0, 0, 0
             elif hit_tap(mode_card_r, tap): mode_open = True; sfx.play("click")
-            elif hit_tap(play_r, tap): sfx.play("win"); return cur_m_id, ai_diffs[diff_idx], arenas[arena_idx], bg_idx
+            elif hit_tap(play_r, tap) or hit_tap(pygame.Rect(245, 488, 440, 74), tap): sfx.play("win"); return cur_m_id, ai_diffs[diff_idx], arenas[arena_idx], bg_idx
             elif hit_tap(diff_r, tap): diff_idx = (diff_idx + 1) % len(ai_diffs); sfx.play("click")
             elif hit_tap(arena_r, tap): arena_idx = (arena_idx + 1) % len(arenas); sfx.play("click")
             elif hit_tap(bg_r, tap) and bgs: bg_idx = (bg_idx + 1) % len(bgs); _persist_bg(settings, bg_idx); sfx.play("click")

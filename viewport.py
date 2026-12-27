@@ -60,6 +60,11 @@ class Viewport:
             else:
                 if not self.fill_screen and self._bars_dirty > 0:
                     screen.fill((4, 7, 16)); pygame.draw.rect(screen, (0, 120, 175), self.dst_rect.inflate(2, 2), 1); self._bars_dirty -= 1
+                if self._fast_scale and self.offset_x == 0 and self.offset_y == 0 and self.dst_rect.size == (sw, sh):
+                    try:
+                        pygame.transform.scale(canvas, (sw, sh), screen)
+                        pygame.display.flip(); return
+                    except Exception: pass
                 if self._cached_size != self.dst_rect.size or self._scaled_cache is None:
                     try: self._scaled_cache = pygame.Surface(self.dst_rect.size).convert(screen)
                     except Exception: self._scaled_cache = pygame.Surface(self.dst_rect.size).convert()

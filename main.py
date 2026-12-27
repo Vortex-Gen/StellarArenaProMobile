@@ -43,6 +43,7 @@ class _HudEnemyProxy:
         self.shield, self.max_shield, self.is_boss = float(e.get("sh", 0)), max(50.0, float(e.get("sh", 0))), bool(e.get("b"))
 
 def _warm_list(ships):
+    if is_android(): return
     for s in ships:
         if s: prewarm_ship_rot((s.high_img, s.flash_img, s.prev_img, s.hud_img, s.rot_hi, s.rot_fl))
 
@@ -239,7 +240,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
             bg_idx = int(settings.get("bg_idx", bg_idx)); touch_ctrl.reset()
             if act != "RESUME": return act, sector_idx
         if touch_ctrl.consume_autofire(): sfx.play("click")
-        for _sim_step in range(1 if clock.get_fps() and clock.get_fps() < 36 else 2):
+        for _sim_step in range(1 if clock.get_fps() and clock.get_fps() < 48 else 2):
             if accum < step_dt: break
             accum -= step_dt; lock_pulse += 0.12
             if getattr(me_ship, "fever_timer", 0) > 0: me_ship.fever_timer -= 1
@@ -453,9 +454,9 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
         if is_lan_host and not is_lan_client: lan_sess.send_state(pack_lan_state(p1, p2, enemies, bullets, asteroids, missiles, powerups, fx, hazards, wave_num, score, players_map=players_map))
         cur_fps = clock.get_fps()
         if settings.get("gfx_quality") != "BATTERY" and cur_fps > 0:
-            if cur_fps < 36: low_fps_t += 1; hi_fps_t = 0
+            if cur_fps < 44: low_fps_t += 1; hi_fps_t = 0
             elif cur_fps >= 48: hi_fps_t += 1; low_fps_t = 0
-            if low_fps_t >= 30: fx.quality = "BATTERY"
+            if low_fps_t >= 12: fx.quality = "BATTERY"
             elif hi_fps_t >= 90: fx.quality = settings.get("gfx_quality", "HIGH")
         cx, cy, _ = cam.update(allies, "FOLLOW", fx.shake)
         canvas.blit(get_arena_bg(bgs[bg_idx % len(bgs)][1], (WIDTH, HEIGHT)), (0, 0)) if bgs else canvas.fill((6, 10, 22))

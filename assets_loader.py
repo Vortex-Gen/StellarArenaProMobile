@@ -86,7 +86,7 @@ def get_hero_rot(hi_img, angle_deg, scale=1.0):
     ck = (id(hi_img), aq, sq)
     hit = _HERO_ROT_CACHE.get(ck)
     if hit is None:
-        if len(_HERO_ROT_CACHE) > 120:
+        if len(_HERO_ROT_CACHE) > 180:
             for dk in list(_HERO_ROT_CACHE.keys())[:36]: _HERO_ROT_CACHE.pop(dk, None)
         hit = pygame.transform.rotate(base, aq)
         _HERO_ROT_CACHE[ck] = hit
@@ -113,10 +113,13 @@ def draw_screen_bg(canvas, assets, bg_idx=0, dim_alpha=95, use_lobby=False):
     canvas.blit(cached, (0, 0))
 
 class _LazyRotDict(dict):
-    def __init__(self, src_surf, scale=0.34): super().__init__(); self._src, self._sc = src_surf, scale
+    def __init__(self, src_surf, scale=0.34):
+        super().__init__()
+        w, h = src_surf.get_size()
+        self._base = src_surf if abs(scale - 1.0) < 0.02 else pygame.transform.smoothscale(src_surf, (max(8, int(w * scale)), max(8, int(h * scale))))
     def __missing__(self, d):
         if len(self) > 200: self.clear()
-        v = pygame.transform.rotozoom(self._src, d - 90, self._sc); self[d] = v; return v
+        v = pygame.transform.rotate(self._base, d - 90); self[d] = v; return v
 
 def ensure_ship_rot_cache(pack):
     hi_pg, fl_pg, p112, p40, rot_hi, rot_fl = pack
