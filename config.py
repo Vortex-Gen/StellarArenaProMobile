@@ -27,7 +27,7 @@ DEFAULT_SETTINGS = {
     "control_mode": "JOYSTICK", "joystick_type": "FLOATING", "dynamic_joy": True,
     "auto_fire": True, "aim_assist": True, "camera_mode": "FOLLOW", "haptics": True,
     "hud_scale": 1.0, "hud_opacity": 0.80, "hud_layout": {}, "custom_hud": {},
-    "bg_idx": 0, "privacy_accepted": False, "ad_consent": "personalized", "tutorial_done": False,
+    "bg_idx": 0, "privacy_accepted": False, "ad_consent": "personalized", "admob_test_ids": "", "tutorial_done": False,
     "controls": {"p1": dict(DEFAULT_CONTROLS["p1"]), "p2": dict(DEFAULT_CONTROLS["p2"])},
 }
 UPGRADE_CONFIG = {"max_level": 5, "base_cost": 100, "cost_step": 120, "bonuses": {"hp": 14, "shield": 10, "speed": 0.035, "cd": 18}}

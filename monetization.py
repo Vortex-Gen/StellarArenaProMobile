@@ -1,3 +1,4 @@
+import os
 import time
 import pygame
 from config import WIDTH, HEIGHT, PANEL_BG, CYAN, GOLD, GREEN, MAGENTA, WHITE, RED
@@ -108,6 +109,23 @@ class AdMobManager:
         self._bridge = self._activity = None
         self._fg_registered = self._preloaded_once = False
 
+    def _get_test_ids(self, settings=None):
+        if settings is None:
+            try: settings = load_settings()
+            except Exception: settings = {}
+        return (os.environ.get('ADMOB_TEST_DEVICE_IDS', '') or str(settings.get('admob_test_ids', '') or '') or ADMOB_TEST_DEVICE_IDS).strip()
+
+    def is_privacy_options_required(self):
+        if not (self.initialized and self._bridge): return False
+        try: return bool(self._bridge.isPrivacyOptionsRequired())
+        except Exception: return False
+
+    def show_privacy_options(self):
+        if self.initialized and self._bridge and self._activity:
+            try: self._bridge.showPrivacyOptionsForm(self._activity); return True
+            except Exception: pass
+        return False
+
     def _get_npa(self, settings=None):
         if settings is None:
             try: settings = load_settings()
@@ -121,6 +139,10 @@ class AdMobManager:
         if self._preloaded_once or not self.initialized: return
         guard = get_ad_guard()
         if guard.settled and guard.is_ads_allowed():
+            if self._bridge:
+                try:
+                    if not self._bridge.canRequestAds(): return
+                except Exception: return
             self._preloaded_once = True; self.preload_rewarded(); self.preload_interstitial()
 
     def init(self, settings=None):
@@ -137,7 +159,7 @@ class AdMobManager:
             from jnius import autoclass
             self._activity = autoclass("org.kivy.android.PythonActivity").mActivity
             self._bridge = autoclass("com.vortexgen.stellararena.AdMobBridge")
-            self._bridge.init(self._activity, npa, ADMOB_TEST_DEVICE_IDS)
+            self._bridge.init(self._activity, npa, self._get_test_ids(settings))
             self.initialized = True; self.poll_preload()
         except Exception: self.initialized = False
 

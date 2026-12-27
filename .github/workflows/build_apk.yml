@@ -47,7 +47,7 @@ jobs:
         run: |
           python -m py_compile *.py
           pip install --quiet ruff
-          ruff check --select F821 *.py
+          ruff check --select F821,F823 *.py
           python generate_assets.py
           python - << 'PY'
           import ast, os, sys
@@ -75,16 +75,30 @@ jobs:
           path: |
             .buildozer
             ~/.buildozer
-          key: buildozer-android36-ndk28c-simd2-${{ hashFiles('buildozer.spec', '.github/patch_p4a_pygame.py') }}
+          key: buildozer-android36-ndk28c-simd3-${{ hashFiles('buildozer.spec', '.github/patch_p4a_pygame.py', '.github/workflows/build_apk.yml') }}
       - name: Clone and Patch p4a Pygame SIMD
         run: |
           rm -rf /tmp/p4a
-          git clone --depth 1 -b develop https://github.com/kivy/python-for-android.git /tmp/p4a
+          git init /tmp/p4a
+          git -C /tmp/p4a fetch --depth 1 https://github.com/kivy/python-for-android.git bb42398b3eb7cf4d8c156b0612d98dd46e76e43b
+          git -C /tmp/p4a checkout FETCH_HEAD
           python .github/patch_p4a_pygame.py
           sed -i 's|^p4a\.branch\s*=.*|p4a.source_dir = /tmp/p4a|' buildozer.spec
       - name: Build Debug APK
         if: github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'apk'
         run: yes | buildozer -v android debug
+      - name: Verify FileProvider in Debug APK
+        if: github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'apk'
+        run: |
+          python3 - << 'PY'
+          import glob, sys, zipfile
+          apk = sorted(glob.glob('bin/*debug*.apk'))[-1]
+          with zipfile.ZipFile(apk) as zf:
+              assert 'res/xml/file_paths.xml' in zf.namelist(), 'Missing file_paths.xml in APK'
+              am = zf.read('AndroidManifest.xml')
+              assert b'fileprovider' in am or 'fileprovider'.encode('utf-16le') in am, 'Missing fileprovider in Manifest'
+          print('[OK] FileProvider verified inside', apk)
+          PY
       - name: Verify Pygame Surface Symbols
         if: github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'apk'
         run: |
@@ -172,10 +186,14 @@ jobs:
             cp "$REL_APK" bin/stellararena-release-signed.apk
           fi
           sha256sum bin/stellararena-release-signed.apk | tee bin/release-sha256.txt
+          python -c "import json,re; sp=open('buildozer.spec').read(); v=re.search(r'^version\s*=\s*(\S+)',sp,re.M).group(1); c=int(re.search(r'^android\.numeric_version\s*=\s*(\d+)',sp,re.M).group(1)); h=open('bin/release-sha256.txt').read().split()[0]; open('bin/version.json','w').write(json.dumps({'latest_version':v,'latest_code':c,'sha256':h}))"
       - uses: actions/upload-artifact@v4
         if: (github.event_name == 'push' || inputs.build_type == 'both') && env.SIGN_MODE == 'signed'
         with:
           name: StellarArenaOverdrive-Release-APK
-          path: bin/stellararena-release-signed.apk
+          path: |
+            bin/stellararena-release-signed.apk
+            bin/release-sha256.txt
+            bin/version.json
       - if: always()
         run: rm -f /tmp/release.keystore

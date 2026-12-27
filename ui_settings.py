@@ -114,7 +114,10 @@ def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, s
                     elif key == "screen_fit": settings[key] = "SAFE_FIT" if settings.get(key, "FULLSCREEN") != "SAFE_FIT" else "FULLSCREEN"; viewport.set_fill(settings[key] != "SAFE_FIT")
                     elif key == "gfx_quality":
                         order = ["HIGH", "ULTRA", "BATTERY"]; cur = settings.get(key, "HIGH"); settings[key] = order[(order.index(cur) + 1) % len(order)] if cur in order else "HIGH"
-                    elif key == "ad_consent": settings[key] = "non_personalized" if settings.get(key) != "non_personalized" else "personalized"; get_ad_manager().apply_consent(settings)
+                    elif key == "ad_consent":
+                        am = get_ad_manager()
+                        if am.is_privacy_options_required(): am.show_privacy_options()
+                        else: settings[key] = "non_personalized" if settings.get(key) != "non_personalized" else "personalized"; am.apply_consent(settings)
                     touch_ctrl.sync_from_settings(); save_settings(settings); sfx.play("click"); break
         clock.tick(60)
 

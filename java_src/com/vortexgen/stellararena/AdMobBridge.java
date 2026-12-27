@@ -13,6 +13,12 @@ import com.google.android.gms.ads.AdRequest;
 import com.google.android.gms.ads.FullScreenContentCallback;
 import com.google.android.gms.ads.LoadAdError;
 import com.google.android.gms.ads.MobileAds;
+import com.google.android.ump.ConsentDebugSettings;
+import com.google.android.ump.ConsentForm;
+import com.google.android.ump.ConsentInformation;
+import com.google.android.ump.ConsentRequestParameters;
+import com.google.android.ump.FormError;
+import com.google.android.ump.UserMessagingPlatform;
 import com.google.android.gms.ads.OnUserEarnedRewardListener;
 import com.google.android.gms.ads.RequestConfiguration;
 import com.google.android.gms.ads.initialization.InitializationStatus;
@@ -42,6 +48,7 @@ public class AdMobBridge {
     private static final AtomicReference<RewardedAd> rewardedAd = new AtomicReference<>(null);
     private static final AtomicReference<InterstitialAd> interstitialAd = new AtomicReference<>(null);
     private static volatile boolean rewardEarned = false, rewardedClosed = true, interstitialClosed = true;
+    private static volatile ConsentInformation consentInfo = null;
     private static volatile String lastAdError = "", pendingRewardedId = null, pendingInterstitialId = null;
 
     private static boolean isActivityAlive(Activity a) { return a != null && !a.isFinishing() && !a.isDestroyed(); }
@@ -75,29 +82,81 @@ public class AdMobBridge {
     public static void setTestDevices(final String csvIds) { MAIN.post(new Runnable() { @Override public void run() { applyTestDevices(csvIds); } }); }
     public static void init(final Activity activity, final boolean npa) { init(activity, npa, ""); }
 
+    private static void startMobileAds(final Context appCtx, final String testCsv) {
+        if (initialized.get() || !initializing.compareAndSet(false, true)) return;
+        try {
+            applyTestDevices(testCsv);
+            MobileAds.initialize(appCtx, new OnInitializationCompleteListener() {
+                @Override public void onInitializationComplete(@NonNull InitializationStatus s) {
+                    initialized.set(true); initializing.set(false);
+                    String r = pendingRewardedId; pendingRewardedId = null;
+                    if (r != null) loadRewardedCtx(appCtx, r);
+                    String i = pendingInterstitialId; pendingInterstitialId = null;
+                    if (i != null) loadInterstitialCtx(appCtx, i);
+                }
+            });
+        } catch (Throwable t) { initializing.set(false); lastAdError = "init:" + t.getMessage(); }
+    }
+
     public static void init(final Activity activity, final boolean npa, final String testCsv) {
         nonPersonalized = npa;
         if (activity == null) return;
         debugBuild = (activity.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
-        if (initialized.get() || !initializing.compareAndSet(false, true)) {
-            if (testCsv != null && !testCsv.trim().isEmpty()) setTestDevices(testCsv);
-            return;
-        }
+        if (testCsv != null && !testCsv.trim().isEmpty()) setTestDevices(testCsv);
+        if (initialized.get() || initializing.get()) return;
         final Context appCtx = activity.getApplicationContext();
         MAIN.post(new Runnable() {
             @Override public void run() {
                 try {
-                    applyTestDevices(testCsv);
-                    MobileAds.initialize(appCtx, new OnInitializationCompleteListener() {
-                        @Override public void onInitializationComplete(@NonNull InitializationStatus s) {
-                            initialized.set(true); initializing.set(false);
-                            String r = pendingRewardedId; pendingRewardedId = null; if (r != null) loadRewardedCtx(appCtx, r);
-                            String i = pendingInterstitialId; pendingInterstitialId = null; if (i != null) loadInterstitialCtx(appCtx, i);
+                    ConsentRequestParameters.Builder pb = new ConsentRequestParameters.Builder().setTagForUnderAgeOfConsent(false);
+                    if (testCsv != null && !testCsv.trim().isEmpty()) {
+                        ConsentDebugSettings.Builder db = new ConsentDebugSettings.Builder(activity);
+                        for (String pt : testCsv.split(",")) {
+                            String c = pt.trim();
+                            if (!c.isEmpty()) db.addTestDeviceHashedId(c);
                         }
-                    });
-                } catch (Throwable t) { initializing.set(false); lastAdError = "init:" + t.getMessage(); }
+                        pb.setConsentDebugSettings(db.build());
+                    }
+                    consentInfo = UserMessagingPlatform.getConsentInformation(activity);
+                    consentInfo.requestConsentInfoUpdate(activity, pb.build(),
+                        new ConsentInformation.OnConsentInfoUpdateSuccessListener() {
+                            @Override public void onConsentInfoUpdateSuccess() {
+                                UserMessagingPlatform.loadAndShowConsentFormIfRequired(
+                                    activity, new ConsentForm.OnConsentFormDismissedListener() {
+                                        @Override public void onConsentFormDismissed(FormError e) {
+                                            if (consentInfo != null && consentInfo.canRequestAds())
+                                                startMobileAds(appCtx, testCsv);
+                                        }
+                                    });
+                            }
+                        },
+                        new ConsentInformation.OnConsentInfoUpdateFailureListener() {
+                            @Override public void onConsentInfoUpdateFailure(@NonNull FormError e) {
+                                lastAdError = "ump:" + e.getMessage();
+                                if (consentInfo != null && consentInfo.canRequestAds())
+                                    startMobileAds(appCtx, testCsv);
+                            }
+                        });
+                } catch (Throwable t) { lastAdError = "ump_exc:" + t.getMessage(); }
             }
         });
+    }
+
+    public static boolean canRequestAds() {
+        return consentInfo != null && consentInfo.canRequestAds();
+    }
+    public static boolean isPrivacyOptionsRequired() {
+        return consentInfo != null && consentInfo.getPrivacyOptionsRequirementStatus()
+            == ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED;
+    }
+    public static void showPrivacyOptionsForm(final Activity activity) {
+        if (!isActivityAlive(activity)) return;
+        MAIN.post(new Runnable() { @Override public void run() {
+            UserMessagingPlatform.showPrivacyOptionsForm(activity,
+                new ConsentForm.OnConsentFormDismissedListener() {
+                    @Override public void onConsentFormDismissed(FormError e) {}
+                });
+        }});
     }
 
     public static void setNonPersonalized(final boolean npa) { nonPersonalized = npa; }
@@ -122,6 +181,7 @@ public class AdMobBridge {
         if (appCtx == null || rewardedAd.get() != null) return;
         if ((System.currentTimeMillis() - lastRwdFailMs) < 6000L) return;
         final String safeId = (unitId == null) ? "" : unitId;
+        if (consentInfo != null && !consentInfo.canRequestAds()) { lastAdError = "ump_no_consent"; return; }
         if (!initialized.get()) { pendingRewardedId = safeId; return; }
         if (!loadingRewarded.compareAndSet(false, true)) return;
         final String resolved = resolveUnitId(safeId, TEST_REWARDED_ID);
@@ -176,6 +236,7 @@ public class AdMobBridge {
         if (appCtx == null || interstitialAd.get() != null) return;
         if ((System.currentTimeMillis() - lastIntFailMs) < 6000L) return;
         final String safeId = (unitId == null) ? "" : unitId;
+        if (consentInfo != null && !consentInfo.canRequestAds()) { lastAdError = "ump_no_consent"; return; }
         if (!initialized.get()) { pendingInterstitialId = safeId; return; }
         if (!loadingInterstitial.compareAndSet(false, true)) return;
         final String resolved = resolveUnitId(safeId, TEST_INTERSTITIAL_ID);

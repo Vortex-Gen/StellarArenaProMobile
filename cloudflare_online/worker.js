@@ -62,14 +62,15 @@ export class LobbyDO extends DurableObject {
       if (!secH) return J({ ok: false, err: "NO_SECRET" }, 403);
       let rec = this.secrets.get(dev) || await this.ctx.storage.get("sec:" + dev);
       if (rec && typeof rec === "string") rec = { h: rec, ts: now };
-      const expired = !rec || (now - rec.ts) >= 259200000;
-      if (!expired && rec.h !== secH && this.players.has(dev)) return J({ ok: false, err: "UNAUTHORIZED" }, 403);
-      const rebind = expired || rec.h !== secH;
-      if (rebind || (now - rec.ts) > 180000) {
+      if (rec && rec.h !== secH) return J({ ok: false, err: "UNAUTHORIZED" }, 403);
+      if (!rec || (now - rec.ts) > 180000) {
         rec = { h: secH, ts: now };
-        if (this.secrets.size > 500) this.secrets.clear(); if (this.tokens.size > 500) this.tokens.clear(); this.secrets.set(dev, rec); await this.ctx.storage.put("sec:" + dev, rec);
+        if (this.secrets.size > 500) this.secrets.clear();
+        if (this.tokens.size > 500) this.tokens.clear();
+        this.secrets.set(dev, rec);
+        await this.ctx.storage.put("sec:" + dev, rec);
       }
-      let tok = rebind ? null : (this.tokens.get(dev) || await this.ctx.storage.get("tok:" + dev));
+      let tok = this.tokens.get(dev) || await this.ctx.storage.get("tok:" + dev);
       if (!tok) { tok = crypto.randomUUID().slice(0, 12); await this.ctx.storage.put("tok:" + dev, tok); }
       this.tokens.set(dev, tok);
       this.players.set(dev, {
@@ -221,6 +222,7 @@ export class RoomDO extends DurableObject {
     try { obj = JSON.parse(raw); } catch { return; }
     if (!obj || typeof obj !== "object") return;
     if (obj.type === "aud" && raw.length > 2048) return;
+    if (obj.type === "peers" || obj.type === "joined" || obj.type === "left") return;
     if (senderSlot !== 1 && obj.type === "rematch") delete obj.all;
       if (senderSlot !== 1 && (obj.type === "start" || obj.type === "over" || obj.type === "st" || obj.type === "lobby" || obj.type === "assign" || obj.type === "ev")) return;
     obj._slot = senderSlot;
