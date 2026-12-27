@@ -202,6 +202,11 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
             canvas.blit(dim_veil, (0, 0)); draw_world_drawer(canvas, fonts, w_snap, world_sv, w_panel, w_close, w_mode_r, ONLINE_MODES[w_mode_idx], w_inv_rects, w_host_r, w_join_rects)
         if w_snap['incoming']:
             draw_invite_popup(canvas, fonts, w_snap['incoming'], acc_r, dec_r)
+        if w_snap.get('toast') and not world_open:
+            tw = fit_surf(w_snap['toast'], fonts['ui_bold'], GOLD, 440)
+            tp = pygame.Rect(WIDTH // 2 - tw.get_width() // 2 - 22, 102, tw.get_width() + 44, 38)
+            draw_glass_panel(canvas, tp, GOLD, 230, cut=10)
+            canvas.blit(tw, (tp.centerx - tw.get_width() // 2, tp.centery - tw.get_height() // 2))
         if exit_warn_t > 0:
             exit_warn_t -= 1; ew = fit_surf("PRESS BACK AGAIN TO EXIT", fonts["ui_bold"], GOLD, 420); ep = pygame.Rect(WIDTH // 2 - ew.get_width() // 2 - 24, HEIGHT - 122, ew.get_width() + 48, 42)
             draw_glass_panel(canvas, ep, GOLD, 225, cut=10); canvas.blit(ew, (ep.centerx - ew.get_width() // 2, ep.centery - ew.get_height() // 2))

@@ -39,7 +39,7 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
         slide_off = 110.0 if step > 0 else -110.0; status_msg = ""; sfx.play("click")
 
     while True:
-        pulse += 0.065; slide_off *= 0.72
+        pulse += 0.065; h_ang = (h_ang + 0.35) % 360.0; slide_off *= 0.72
         if abs(slide_off) < 1.0: slide_off = 0.0
         d_anim += ((1.0 if drawer_open else 0.0) - d_anim) * 0.24
         draw_screen_bg(canvas, assets, bg_idx, dim_alpha=82, use_lobby=True); draw_volumetric_rays(canvas, pulse)
@@ -61,6 +61,9 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
         bob = math.sin(pulse * 1.4) * 5.0; show_ang = (h_ang + math.sin(pulse * 0.75) * 9.0) % 360.0
         scx, scy = int(stage_box.centerx + slide_off), stage_box.y + 236
         if ped_im: canvas.blit(ped_im, ped_im.get_rect(center=(scx, scy + 92)).topleft)
+        for k in range(3):
+            a0 = pulse * 0.8 + k * 2.09
+            pygame.draw.arc(canvas, scol, (scx - 140, scy + 24, 280, 114), a0, a0 + 1.2, 2)
         rot_s = get_hero_rot(pack[0], show_ang, 1.32)
         canvas.blit(rot_s, rot_s.get_rect(center=(scx, int(scy - 24 + bob))).topleft)
         draw_aaa_btn(canvas, prev_ship_r, "<", fonts["h1"], CYAN, (18, 30, 56))

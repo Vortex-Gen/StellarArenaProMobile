@@ -94,7 +94,7 @@ def get_hero_rot(hi_img, angle_deg, scale=1.0):
 
 def draw_screen_bg(canvas, assets, bg_idx=0, dim_alpha=95, use_lobby=False):
     bgs, cw, ch = (assets.get("bgs") or []), *canvas.get_size()
-    bg_surf = assets.get("lobby_bg") if (use_lobby and assets.get("lobby_bg") is not None) else None
+    bg_surf = assets.get("lobby_bg") if (use_lobby and int(bg_idx) == 0 and assets.get("lobby_bg") is not None) else None
     if bg_surf is None:
         if not bgs: canvas.fill((6, 10, 22)); return
         _, bg_surf = bgs[int(bg_idx) % len(bgs)]

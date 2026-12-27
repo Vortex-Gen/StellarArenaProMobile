@@ -135,6 +135,9 @@ def draw_match_hud(canvas, fonts, me_ship, opp_ship, mode, wave_num, score, comb
             pygame.draw.rect(canvas, fg, (bx, by, fw, bh), border_radius=4)
             pygame.draw.line(canvas, WHITE, (bx + 2, by + 1), (bx + fw - 2, by + 1), 1)
     for sx in range(76, 292, 54): pygame.draw.line(canvas, (7, 11, 22), (sx, 28), (sx, 41), 2)
+    if getattr(me_ship, 'ult_ready', False) or me_ship.overdrive_timer > 0:
+        ut = 'OVERDRIVE!' if me_ship.overdrive_timer > 0 else 'ULT READY!'
+        canvas.blit(_hud_txt(fonts['tiny'], ut, GOLD), (302, 46))
     if getattr(me_ship, "fever_timer", 0) > 0: canvas.blit(_hud_txt(fonts["tiny"], "2X SHARDS FEVER!", MAGENTA), (116, 82))
     elif getattr(me_ship, "graze_count", 0) > 0: canvas.blit(_hud_txt(fonts["tiny"], f"GRAZE x{me_ship.graze_count}", CYAN), (116, 82))
     if mode in ("WAVE", "CAMPAIGN", "COOP_WAVE", "BOSS_RAID", "COOP_CAMP", "BOSS_RUSH", "TDM_2V2"):

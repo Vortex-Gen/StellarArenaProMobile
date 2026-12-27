@@ -157,7 +157,15 @@ class TouchControls:
             active_roles = {info[2] for info in self.fingers.values()}
             role = self._hit_role(lx, ly, 1.24, exclude=tuple(r for r in ("joy", "fire") if r in active_roles))
             if role is None and "joy" not in active_roles and lx < WIDTH * 0.44 and ly > 95: role = "joy"
-            if role:
+            if role in ("pause", "autofire"):
+                if role == "pause":
+                    self._pause_trig = True
+                else:
+                    self.settings["auto_fire"] = not bool(
+                        self.settings.get("auto_fire", True))
+                    save_settings(self.settings)
+                    self._af_trig = True
+            elif role:
                 self.fingers[fid] = [lx, ly, role]
                 if role == "joy":
                     self._joy_origin = (max(118.0, min(WIDTH * 0.40, lx)), max(185.0, min(HEIGHT - 105.0, ly))) if self.settings.get("dynamic_joy", True) else (lay["joy"][0], lay["joy"][1])
@@ -167,8 +175,6 @@ class TouchControls:
                 elif role == "missile": self._buf_msl = 8
                 elif role == "ult": self._buf_ult = 8
                 elif role == "dash": self._buf_dash = 8
-                elif role == "pause": self._pause_trig = True
-                elif role == "autofire": self.settings["auto_fire"] = not bool(self.settings.get("auto_fire", True)); save_settings(self.settings); self._af_trig = True
         elif ev.type in (pygame.FINGERMOTION, pygame.MOUSEMOTION) and fid in self.fingers:
             info = self.fingers[fid]; info[0], info[1] = lx, ly
             if info[2] == "joy": self._update_joy(lx, ly)

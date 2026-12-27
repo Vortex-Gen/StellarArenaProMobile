@@ -132,6 +132,9 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
     sfx.play_bgm("boss" if has_boss else "battle")
     if daily_mod: ann_txt, ann_col, ann_timer = f"DAILY: {daily_mod['name']} ({daily_mod['desc']})", PURPLE, 110
     elif has_boss: ann_txt, ann_col, ann_timer = "WARNING: OVERLORD INBOUND!", RED, 100
+    if has_boss:
+        fx.trigger_edge_flash(RED, 24)
+        fx.trigger_shake(10, 2); sfx.play("boss")
     bullets, missiles, powerups, lan_ast, lan_msl, lan_pu, lan_en, lan_orbs, lan_pu_c = [], [], [], [], [], [], [], [], {}
     asteroids = [AnimatedAsteroid(assets["ast_large"], assets["ast_small"]) for _ in range(3)]
     pu_timer, accum, step_dt, slow_div, lock_pulse, low_fps_t, hi_fps_t, last_lan_st = 300, 0.0, 1.0 / 60.0, 0, 0.0, 0, 0, None
@@ -161,6 +164,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
         kill_feed.append([f"DESTROYED {en.name.upper()}", GOLD if is_b else CYAN, 200])
         ks_msg = trigger_killstreak(me_ship, kill_streak, enemies, missiles, fx, sfx, arena_mode)
         if ks_msg: kill_feed.append([ks_msg, GOLD, 210])
+        if ks_msg or is_b: fx.trigger_edge_flash(GOLD, 12)
         ann_txt, ann_col = ("BOSS OBLITERATED!", GOLD) if is_b else {1: ("FIRST BLOOD!", CYAN), 2: ("DOUBLE KILL!", GREEN), 3: ("TRIPLE KILL!", GOLD)}.get(kill_streak, ("GODLIKE!", MAGENTA))
         ann_timer = 75
         if is_lan_host: emit_lan_fx(lan_sess, {"t": "exp", "x": round(en.x, 1), "y": round(en.y, 1), "c": list(ORANGE), "r": 120, "sh": 10}); emit_lan_fx(lan_sess, {"t": "sfx", "k": "explosion"})
@@ -177,10 +181,14 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
         if is_lan_client or is_lan_host:
             earned = ((SHARD_REWARDS["match_win"] if won else SHARD_REWARDS["match_loss"]) + lan_bonus) * (2 if db.get("vip_pass") else 1)
             db["matches"] = db.get("matches", 0) + 1; db["total_damage"] = db.get("total_damage", 0) + int(me_ship.damage_dealt)
-            if won: db["p1_wins"] = db.get("p1_wins", 0) + 1
+            is_onl = bool(getattr(lan_sess, 'is_online', False))
+            rp_info = apply_ranked_result(db, won) if (is_onl and eff_mode in ('DUEL', 'TDM_2V2')) else None
+            if won:
+                db["p1_wins"] = db.get("p1_wins", 0) + 1
+                db.setdefault("ship_wins", {})[p1_ship] = db.get("ship_wins", {}).get(p1_ship, 0) + 1
             db["shards"] = db.get("shards", 0) + earned; add_pilot_xp(db, 180 if won else 90); save_db(db)
             is_cc = (eff_mode == "COOP_CAMP"); is_cf = (is_cc and sector_idx == len(CAMPAIGN_SECTORS) - 1)
-            return round_or_match_overlay(screen, canvas, viewport, clock, assets, sfx, db, "VICTORY!" if won else "DEFEAT", sec_title if is_cc else f"{len(players_map)}P LAN {eff_mode}", GREEN if won else RED, [f"REWARD: +{earned} SHARDS", f"DAMAGE: {int(me_ship.damage_dealt)} | WAVE: {wave_num}"], is_campaign=is_cc, campaign_won=won, is_final_sector=is_cf, allow_ad_double=True, shards_earned=earned)
+            return round_or_match_overlay(screen, canvas, viewport, clock, assets, sfx, db, "VICTORY!" if won else "DEFEAT", sec_title if is_cc else f"{len(players_map)}P LAN {eff_mode}", GREEN if won else RED, [f"REWARD: +{earned} SHARDS", f"DAMAGE: {int(me_ship.damage_dealt)} | WAVE: {wave_num}"], is_campaign=is_cc, campaign_won=won, is_final_sector=is_cf, allow_ad_double=True, shards_earned=earned, rp_info=rp_info)
         rp_info = apply_ranked_result(db, won) if mode == "RANKED" else None
         db["matches"] = db.get("matches", 0) + 1; db["total_damage"] = db.get("total_damage", 0) + me_ship.damage_dealt
         if won:
@@ -302,7 +310,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                     if bool(keys[c1["ability"]]) or t_act["ability"]: p1.activate_ability(bullets, p1_tgts, fx, sfx, arena_mode, missiles=missiles)
                     if bool(keys[c1["missile"]]) or t_act["missile"]: p1.shoot_missile(missiles, p1_tgts, fx, sfx, arena_mode)
                     if bool(keys[pygame.K_r]) or t_act.get("ult"): p1.activate_ultimate(bullets, missiles, p1_tgts, fx, sfx, arena_mode)
-                    if bool(keys[pygame.K_LSHIFT]) or t_act.get("dash"): p1.activate_dash(fx, sfx, t_act.get("aim_angle") or (touch_ctrl.joy_angle if touch_ctrl.joy_mag > 0.1 else None))
+                    if bool(keys[pygame.K_LSHIFT]) or t_act.get("dash"): p1.activate_dash(fx, sfx, (aim_a if aim_a is not None else (touch_ctrl.joy_angle if touch_ctrl.joy_mag > 0.1 else None)))
                 if p1.drone: p1.drone.update(p1_tgts, bullets, arena_mode, sfx, fx, missiles)
             if is_lan_host:
                 lan_sess.poll()
@@ -403,6 +411,10 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                         if wave_num >= 3: shards_run += 300; db["gems"] = db.get("gems", 0) + 4; save_db(db); ann_txt, ann_col, ann_timer = "ALL 3 OVERLORDS OBLITERATED!", GOLD, 90; pending_end, end_delay_t, fx.slowmo_timer = True, 18, 54; continue
                     else: db["best_wave"] = max(db.get("best_wave", 0), wave_num)
                     save_db(db); wave_num += 1
+                    for ps_w in allies:
+                        if ps_w and ps_w.health > 0 and ps_w.downed_timer == 0:
+                            ps_w.health = min(ps_w.max_hp, ps_w.health + ps_w.max_hp * 0.18)
+                            ps_w.shield = min(ps_w.max_shield, ps_w.shield + ps_w.max_shield * 0.50)
                     if is_coop:
                         pk = pick_random_perks(1)[0]
                         for a in allies:
@@ -464,6 +476,9 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
         if hud_opp and getattr(hud_opp, "health", 0) > 0 and not is_lan_client and settings.get("aim_assist", True) and mode != "LOCAL2P":
             lr = int(34 + math.sin(lock_pulse) * 4); lx_t, ly_t = int(hud_opp.x - cx), int(hud_opp.y - cy)
             pygame.draw.polygon(canvas, GOLD, [(lx_t, ly_t - lr), (lx_t + lr, ly_t), (lx_t, ly_t + lr), (lx_t - lr, ly_t)], 2)
+            if hasattr(hud_opp, 'vx'):
+                lt = min(18.0, wrapped_dist(me_ship.x, me_ship.y, hud_opp.x, hud_opp.y, arena_mode) / 15.0)
+                pygame.draw.circle(canvas, CYAN, (int(hud_opp.x + hud_opp.vx * lt - cx), int(hud_opp.y + hud_opp.vy * lt - cy)), 5, 2)
         fx.draw(canvas, cx, cy); fx.draw_low_hp_edge(canvas, me_ship.health / max(1.0, me_ship.max_hp)); draw_threat_arrows(canvas, me_ship, missiles, arena_mode)
         draw_match_hud(canvas, fonts, me_ship, hud_opp, eff_mode, wave_num, score, combo, sec_title, bgs[bg_idx % len(bgs)][0] if bgs else "SPACE", kill_feed, clock.get_fps() if settings.get("show_fps") else 0)
         draw_deep_hud(canvas, fonts, me_ship, enemies, eff_mode)
@@ -530,6 +545,9 @@ def _run_app():
                 if oi == QUIT_TOKEN: _slp(db, _sh, 'IDLE', _dev); break
                 if oi:
                     o_sess, o_ar, o_sec = oi[0], oi[3], 0
+                    _sh = db.get('last_ship') if db.get('last_ship') in assets['ships'] else _sh
+                    bg_idx = int(load_settings().get('bg_idx', bg_idx))
+                    settings['bg_idx'] = bg_idx
                     try:
                         while True:
                             o_sess.reset_match_flags()

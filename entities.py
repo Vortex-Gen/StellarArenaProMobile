@@ -150,6 +150,7 @@ class Spaceship:
         if not self.ult_ready:
             return False
         self.ult_ready, self.overdrive_charge, self.overdrive_timer = False, 0.0, 300
+        self.invuln_timer = max(self.invuln_timer, 24)
         sfx.play("ult")
         fx.trigger_shake(12, 4)
         fx.add_shockwave(self.x, self.y, GOLD, 180)
