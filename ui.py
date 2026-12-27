@@ -85,7 +85,7 @@ def records_and_manual_screen(screen, canvas, viewport, clock, assets, db, sfx, 
             lb = get_world_lobby(); lb.fetch_top_async(); tlist = lb.get_top_players()
             sv.set_content_height(max(220, len(tlist) * 74 + 24))
             if not tlist:
-                em = fit_surf("FETCHING GLOBAL TOP 20 PILOTS...", fonts["h2"], CYAN, WIDTH - 140); canvas.blit(em, (WIDTH // 2 - em.get_width() // 2, y0 + 110))
+                em = fit_surf({"ERROR": "LEADERBOARD OFFLINE - TRY LATER", "OK": "NO PILOTS YET"}.get(lb.top_status, "FETCHING GLOBAL TOP 20 PILOTS..."), fonts["h2"], CYAN, WIDTH - 140); canvas.blit(em, (WIDTH // 2 - em.get_width() // 2, y0 + 110))
             for idx, tp in enumerate(tlist):
                 row = pygame.Rect(52, y0 + idx * 74, WIDTH - 124, 62); col_t = GOLD if idx == 0 else (CYAN if idx < 3 else GRAY)
                 draw_aaa_card(canvas, row, col_t, idx < 3, 12, 220 if idx < 3 else 190)

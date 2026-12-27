@@ -42,6 +42,13 @@ export class LobbyDO extends DurableObject {
     this._prune(now);
     let body = {};
     if (req.method === "POST") { try { body = await req.json(); } catch { body = {}; } }
+    const ip = req.headers.get("CF-Connecting-IP") || "";
+    if (ip && req.method === "POST") {
+      const q = this.rl.get("ip:" + ip) || { n: 0, t: now };
+      if (now - q.t > 15000) { q.n = 0; q.t = now; }
+      this.rl.set("ip:" + ip, q);
+      if (++q.n > 240) return J({ ok: false, err: "RATE LIMIT: SLOW DOWN" }, 429);
+    }
     if (body.from_dev && body.dev && String(body.from_dev) !== String(body.dev)) return J({ ok: false, err: "BAD_ID" }, 403);
     const rk = String((u.pathname.endsWith("/respond") || u.pathname.endsWith("/matchmake")) ? (body.dev || "") : (body.from_dev || body.dev || ""));
     if (u.pathname.endsWith("/invite") || u.pathname.endsWith("/respond") || u.pathname.endsWith("/matchmake") || u.pathname.endsWith("/room_open")) {

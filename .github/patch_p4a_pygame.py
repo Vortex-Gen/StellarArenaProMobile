@@ -1,3 +1,4 @@
+import pathlib
 import ast
 from pathlib import Path
 
@@ -61,20 +62,25 @@ out = s.rstrip() + addon
 ast.parse(out)
 p.write_text(out, encoding="utf-8")
 
-def _patch_fileprovider()
-assert pathlib.Path('/tmp/p4a/pythonforandroid/bootstraps/sdl2/build/src/main/res/xml/file_paths.xml').exists():
-    import pathlib
-    root = pathlib.Path("/tmp/p4a/pythonforandroid/bootstraps/sdl2/build")
+def _patch_fileprovider():
+    root = pathlib.Path("/tmp/p4a/pythonforandroid/bootstraps/_sdl_common/build")
+    mf = root / "templates/AndroidManifest.tmpl.xml"
+    assert mf.exists(), f"Missing manifest template: {mf}"
     xml_dir = root / "src/main/res/xml"
-    assert root.exists(), f'Missing p4a sdl2 root: {root}'
-        xml_dir.mkdir(parents=True, exist_ok=True)
-        (xml_dir / "file_paths.xml").write_text('<?xml version="1.0" encoding="utf-8"?>\n<paths><cache-path name="upd" path="."/><files-path name="upd2" path="."/></paths>\n', encoding="utf-8")
-        mf = root / "templates/AndroidManifest.tmpl.xml"
-        assert mf.exists(), f'Missing AndroidManifest.tmpl.xml: {mf}'
-            mt = mf.read_text(encoding="utf-8")
-            prov = '<provider android:name="androidx.core.content.FileProvider" android:authorities="com.vortexgen.stellararena.fileprovider" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths"/></provider>'
-            if "fileprovider" not in mt and "</application>" in mt:
-                mf.write_text(mt.replace("</application>", prov + "\n    </application>", 1), encoding="utf-8")
+    xml_dir.mkdir(parents=True, exist_ok=True)
+    (xml_dir / "file_paths.xml").write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n<paths><cache-path name="upd" path="."/>'
+        '<files-path name="upd2" path="."/></paths>\n', encoding="utf-8")
+    mt = mf.read_text(encoding="utf-8")
+    if "fileprovider" not in mt:
+        assert "</application>" in mt, "No </application> in manifest template"
+        prov = ('<provider android:name="androidx.core.content.FileProvider" '
+                'android:authorities="com.vortexgen.stellararena.fileprovider" '
+                'android:exported="false" android:grantUriPermissions="true">'
+                '<meta-data android:name="android.support.FILE_PROVIDER_PATHS" '
+                'android:resource="@xml/file_paths"/></provider>')
+        mf.write_text(mt.replace("</application>", prov + "\n    </application>", 1), encoding="utf-8")
+
 _patch_fileprovider()
 
 print("[OK] Patched:", p)

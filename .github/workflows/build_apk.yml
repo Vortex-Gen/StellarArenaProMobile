@@ -45,7 +45,7 @@ jobs:
           PY
       - name: Syntax Check and Verify Assets
         run: |
-          python -m py_compile *.py
+          python -m py_compile *.py .github/*.py tools/*.py
           pip install --quiet ruff
           ruff check --select F821,F823 *.py
           python generate_assets.py
