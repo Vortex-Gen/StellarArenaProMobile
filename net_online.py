@@ -471,12 +471,22 @@ class WorldLobby:
             self._match_ready = None
             return m
 
+    def _ensure_tok(self, prof, tok):
+        if tok: return tok
+        pr = _http_post_json('/lobby/ping', prof)
+        if pr.get('ok') and pr.get('tok'):
+            nt = str(pr['tok'])
+            with self._lock: self._tok, self.online_ok = nt, True
+            return nt
+        return ''
+
     def send_invite(self, to_dev, mode="ARCADE", arena="walls", meta=None, room_id=""):
         with self._lock:
             prof, tok = dict(self._profile), self._tok
             self.pending_out = str(to_dev)
         def _work():
             try:
+                tok = self._ensure_tok(prof, tok)
                 res = _http_post_json("/lobby/invite", {
                     "from_dev": prof["dev"], "tok": tok, "from_name": prof["name"],
                     "from_rank": prof["rank"], "to_dev": str(to_dev),
@@ -502,6 +512,7 @@ class WorldLobby:
             self.incoming = None
         def _work():
             try:
+                tok = self._ensure_tok(prof, tok)
                 res = _http_post_json("/lobby/respond", {
                     "dev": prof["dev"], "tok": tok, "invite_id": str(invite_id),
                     "action": act, "meta": meta or {},
@@ -533,6 +544,7 @@ class WorldLobby:
             prof, tok = dict(self._profile), self._tok; self.mm_waiting = not cancel
         def _work():
             try:
+                tok = self._ensure_tok(prof, tok)
                 res = _http_post_json("/lobby/matchmake", {"dev": prof["dev"], "tok": tok, "mode": str(mode), "arena": str(arena), "meta": meta or {}, "cancel": bool(cancel)})
                 if res.get("state") == "MATCHED" and res.get("room_id"):
                     with self._lock:

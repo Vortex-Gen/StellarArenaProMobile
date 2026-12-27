@@ -165,8 +165,8 @@ def step_coop_revive_and_orbs(allies, fx, sfx, arena_mode, on_shard_cb, shard_si
             else:
                 ally.revive_prog = max(0, ally.revive_prog - 1)
             if ally.downed_timer == 1:
-                ally.health = 0.0
-                ally.downed_timer = 0
+                ally.health = 0.0; ally.downed_timer = 0
+                ally._bled_out = True
     for shp, kind in fx.update_orbs([a for a in allies if a and a.downed_timer == 0], arena_mode, sfx):
         if kind == "shard":
             if shard_sides is not None and shp.side not in shard_sides: continue

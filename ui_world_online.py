@@ -117,6 +117,8 @@ def world_invite_connect_screen(screen, canvas, viewport, clock, assets, db, sfx
         voice.update(sess, sess.my_slot, my_meta["name"])
         for ch in sess.pop_chat(): chat_log.append((ch["slot"], ch["name"], ch["txt"])); chat_log = chat_log[-3:]
         if 1 in sess.clients: saw_host = True
+        elif st == 'CONNECTED' and info['role'] == 'client':
+            wait_host_by = min(wait_host_by, time.monotonic() + 10.0)
         if info["role"] == "client" and ((saw_host and 1 not in sess.clients) or (1 not in sess.clients and time.monotonic() > wait_host_by)):
             lobby._set_toast("HOST LEFT ROOM" if saw_host else "ROOM TIMED OUT", 3.5); break
         w_snap = lobby.get_snapshot()

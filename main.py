@@ -138,6 +138,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
     bullets, missiles, powerups, lan_ast, lan_msl, lan_pu, lan_en, lan_orbs, lan_pu_c = [], [], [], [], [], [], [], [], {}
     asteroids = [AnimatedAsteroid(assets["ast_large"], assets["ast_small"]) for _ in range(3)]
     pu_timer, accum, step_dt, slow_div, lock_pulse, low_fps_t, hi_fps_t, last_lan_st = 300, 0.0, 1.0 / 60.0, 0, 0.0, 0, 0, None
+    lan_st_age = 0
     tut_timer = 0
     if mode not in ("LOCAL2P", "LAN") and not settings.get("tutorial_done", False):
         def _bg_onb():
@@ -284,7 +285,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                 t_act["ult"] = bool(keys[pygame.K_r]) or t_act.get("ult", False)
                 lan_sess.send_input(t_act); st = lan_sess.latest_state
                 if st and st is not last_lan_st:
-                    last_lan_st = st; pl_snap = st.get("pl") or {}
+                    last_lan_st = st; lan_st_age = 0; pl_snap = st.get("pl") or {}
                     for sl, shp in players_map.items():
                         if pl_snap and str(sl) not in pl_snap: shp.health = 0.0; continue
                         sd = pl_snap.get(str(sl)) or (st.get("p1") if sl == 1 else st.get("p2"))
@@ -294,7 +295,15 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                     if hz: hazards.active_kind, hazards.timer, hazards.pos1, hazards.pos2, hazards.flare_y, hazards.mines = hz.get("k"), hz.get("t", 0), tuple(hz.get("p1", (ARENA_W // 2, ARENA_H // 2))), tuple(hz.get("p2", (ARENA_W // 2, ARENA_H // 2))), hz.get("fy", ARENA_H // 2), hz.get("m", [])
                     else: hazards.active_kind = None
                 elif st:
-                    for b in bullets: b["x"] += b.get("vx", 0.0) * 0.45; b["y"] += b.get("vy", 0.0) * 0.45
+                    lan_st_age += 1
+                    if lan_st_age <= 2:
+                        for b in bullets:
+                            b["x"] += b.get("vx", 0.0) * 0.85
+                            b["y"] += b.get("vy", 0.0) * 0.85
+                        for shp in players_map.values():
+                            if shp.health > 0 and shp.downed_timer == 0:
+                                shp.x += shp.vx * 0.72
+                                shp.y += shp.vy * 0.72
                 fx.update(); continue
             if p1.health > 0:
                 p1.move(max(1.0 if keys[c1["thrust"]] else 0.0, t_act["thrust"]), bool(keys[c1["brake"]]) or t_act["brake"], trn_val, arena_mode, fx)
@@ -353,7 +362,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
 
             if is_coop or is_tdm:
                 for ps in players_map.values():
-                    if ps.health <= 0 and ps.downed_timer == 0 and any(o.health > 0 and o.downed_timer == 0 for o in players_map.values() if o is not ps and o.side == ps.side):
+                    if ps.health <= 0 and ps.downed_timer == 0 and not getattr(ps, '_bled_out', False) and any(o.health > 0 and o.downed_timer == 0 for o in players_map.values() if o is not ps and o.side == ps.side):
                         ps.health, ps.downed_timer, ps.revive_prog = 1.0, 720, 0; fx.add_text(ps.x, ps.y - 28, "DOWNED! FLY NEAR TO REVIVE", RED)
             all_ships = list(dict.fromkeys([s for s in (list(players_map.values()) + enemies) if s and s.health > 0]))
             for i in range(len(all_ships)):
@@ -418,6 +427,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                     if is_coop:
                         pk = pick_random_perks(1)[0]
                         for a in allies:
+                            a._bled_out = False
                             if a.downed_timer > 0: a.downed_timer = 0; a.health = a.max_hp * 0.6
                             apply_perk_to_ship(a, pk["id"])
                         ann_txt, ann_col, ann_timer = f"WAVE {wave_num}! SQUAD +{pk['title']}", GOLD, 95

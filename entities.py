@@ -306,7 +306,8 @@ class Spaceship:
             self.x = max(40, min(ARENA_W - 40, self.x + self.vx))
             self.y = max(90, min(ARENA_H - 40, self.y + self.vy))
             self.downed_timer -= 1
-            if self.downed_timer == 0: self.health = 0.0
+            if self.downed_timer == 0:
+                self.health = 0.0; self._bled_out = True
             return
         slow = 0.5 if self.chrono_timer > 0 else 1.0
         t_amt = float(thrust) if isinstance(thrust, (int, float)) else (1.0 if thrust else 0.0)
@@ -596,7 +597,8 @@ class BossShip(Spaceship):
         if self.shield < self.max_shield and self.stagger_cd < 300:
             self.shield = min(self.max_shield, self.shield + 0.08)
         turrets_alive = (1 if self.turret_l_hp > 0 else 0) + (1 if self.turret_r_hp > 0 else 0)
-        if self.phase_timer % max(12, int((22 - self.boss_phase * 3) / slow)) == 0:
+        j_m = 1.5 if self.jam_timer > 0 else 1.0
+        if self.phase_timer % max(12, int((22 - self.boss_phase * 3) * j_m / slow)) == 0:
             spread = (-22, -11, 0, 11, 22) if (self.boss_phase >= 2 and turrets_alive > 0) else (-14, 0, 14)
             for off in spread:
                 rad = math.radians(self.angle + off)
