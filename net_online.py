@@ -75,8 +75,7 @@ def _ssl_context():
     for cap in ("/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts"):
         if os.path.isdir(cap):
             try: return ssl.create_default_context(capath=cap)
-            else: self.top_status = 'ERROR'
-            except Exception: self.top_status = 'ERROR'
+            except Exception: pass
     return ssl.create_default_context()
 
 def _open_tls_sock(host, port, timeout=6.0):
@@ -389,7 +388,8 @@ class WorldLobby:
                 res = _http_get_json('/lobby/top')
                 if res.get('ok'):
                     with self._lock: self.top_players = list(res.get('top') or [])[:20]; self._top_ts = time.monotonic(); self.top_status = 'OK'
-            except Exception: pass
+                else: self.top_status = 'ERROR'
+            except Exception: self.top_status = 'ERROR'
             finally: self._top_busy = False
         threading.Thread(target=_w, daemon=True).start()
 
