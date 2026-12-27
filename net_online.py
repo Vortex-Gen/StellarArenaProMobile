@@ -647,6 +647,7 @@ class OnlineSession:
         self._last_state_ts = self._last_input_ts = 0.0
         self._my_meta = {}
         self._meta_sent = False
+        self._host_confirmed_me = False
         self.room_id = ""
 
     def open_room(self, room_id, role, my_slot, my_meta=None, lan_mode="COOP_WAVE", arena_mode="walls", hk=""):
@@ -658,6 +659,7 @@ class OnlineSession:
         self._my_meta = dict(my_meta or {})
         self.slots_meta = {self.my_slot: dict(self._my_meta)} if self._my_meta else {}
         self._meta_sent = False
+        self._host_confirmed_me = False
         qs = f"?slot={self.my_slot}" + (f"&hk={hk}" if hk else "")
         self.ws = _MiniWS(f"/room/{self.room_id}{qs}")
         return True
@@ -712,6 +714,7 @@ class OnlineSession:
             if msg.get("you"):
                 old_sl = self.my_slot
                 self.my_slot = int(msg["you"])
+                self._host_confirmed_me = False
                 self.slots_meta.pop(0, None)
                 if old_sl != self.my_slot: self.slots_meta.pop(old_sl, None)
                 if self._my_meta: self.slots_meta[self.my_slot] = dict(self._my_meta)
@@ -797,10 +800,14 @@ class OnlineSession:
             self.my_slot = int(msg.get("slot", 2))
             self.lan_mode = msg.get("mode", self.lan_mode)
             self.arena_mode = msg.get("arena", self.arena_mode)
+            if self.my_slot and self._my_meta and not self._host_confirmed_me:
+                self.send_meta(self._my_meta)
         elif t == "lobby":
             self.lan_mode = msg.get("mode", self.lan_mode)
             self.arena_mode = msg.get("arena", self.arena_mode)
-            self.slots_meta = {int(k): v for k, v in msg.get("slots", {}).items()}
+            raw_slots = {int(k): v for k, v in msg.get("slots", {}).items()}
+            self._host_confirmed_me = (self.my_slot in raw_slots)
+            self.slots_meta = raw_slots
             if self._my_meta and self.my_slot not in self.slots_meta: self.slots_meta[self.my_slot] = dict(self._my_meta)
         elif t == "start":
             self.match_started, self.start_payload = True, msg
@@ -879,7 +886,15 @@ class OnlineSession:
     def send_match_over(self, payload): self.send_json({"type": "over", "d": payload})
     def flush_tx_wait(self, sec=0.4):
         t0 = time.monotonic()
-        while time.monotonic() - t0 < min(0.4, float(sec)): self.poll(); time.sleep(0.02)
+        while time.monotonic() - t0 < min(0.6, float(sec)):
+            self.poll()
+            ws = self.ws
+            if ws:
+                with ws._lock:
+                    if not ws._tx_norm:
+                        break
+            time.sleep(0.02)
+        time.sleep(0.04)
     def send_rematch(self, val=True):
         if self.role == "host":
             self._host_rematch = bool(val)

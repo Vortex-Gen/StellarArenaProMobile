@@ -67,6 +67,10 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
 
     if mode == "LAN":
         slots = {int(k): v for k, v in (pm.get("slots") or {}).items()} or {1: pm, 2: pm}
+        if is_lan_host and lan_sess:
+            for csl in list(lan_sess.clients.keys()):
+                if int(csl) not in slots:
+                    slots[int(csl)] = dict((getattr(lan_sess, "slots_meta", None) or {}).get(int(csl)) or {"ship": p2_ship, "name": f"P{csl}"})
         my_slot, n_sl = int(pm.get("my_slot", 1 if is_lan_host else 2)), len(slots)
         coop_pos = {1: (180, 175), 2: (180, 315), 3: (180, 455), 4: (180, 595)}
         pvp_pos = {1: (180, 220), 2: (ARENA_W - 180, 220), 3: (180, ARENA_H - 160), 4: (ARENA_W - 180, ARENA_H - 160)}
@@ -281,7 +285,10 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                     ov = lan_sess.latest_match_over; lan_bonus = int(ov.get("sh", 0)); wave_num = int(ov.get("w", wave_num))
                     won = (ov.get("winner") == "coop") if is_coop else ((ov.get("winner_side") == me_ship.side) if is_tdm else (ov.get("winner_slot") == my_slot if "winner_slot" in ov else (ov.get("winner") == "p2" and my_slot == 2)))
                     return _finish_match(won), int(ov.get("next_sec", sector_idx))
-                if not lan_sess.connected: return "MENU", sector_idx
+                if not lan_sess.connected:
+                    et = fonts["h2"].render("CONNECTION LOST" + (f": {lan_sess.error[:24]}" if getattr(lan_sess, "error", "") else ""), True, RED)
+                    canvas.blit(et, (WIDTH // 2 - et.get_width() // 2, HEIGHT // 2 - 14)); viewport.present(screen, canvas); pygame.time.wait(900)
+                    return "MENU", sector_idx
                 t_act["thrust"] = max(1.0 if keys[c1["thrust"]] else 0.0, t_act["thrust"]); t_act["turn"] = trn_val
                 for ka in ("brake", "fire", "ability", "missile"): t_act[ka] = bool(keys[c1[ka]]) or t_act[ka]
                 t_act["ult"] = bool(keys[pygame.K_r]) or t_act.get("ult", False)
@@ -329,7 +336,10 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                 for ks_p in list(lan_pings):
                     lan_pings[ks_p][1] -= 1
                     if lan_pings[ks_p][1] <= 0: del lan_pings[ks_p]
-                if not lan_sess.connected: return "MENU", sector_idx
+                if not lan_sess.connected:
+                    et = fonts["h2"].render("SQUAD DISCONNECTED" + (f": {lan_sess.error[:24]}" if getattr(lan_sess, "error", "") else ""), True, RED)
+                    canvas.blit(et, (WIDTH // 2 - et.get_width() // 2, HEIGHT // 2 - 14)); viewport.present(screen, canvas); pygame.time.wait(900)
+                    return "MENU", sector_idx
                 for dead_sl in [k for k in list(players_map) if k != 1 and k not in lan_sess.clients]:
                     rm = players_map.pop(dead_sl, None)
                     if rm in allies: allies.remove(rm)

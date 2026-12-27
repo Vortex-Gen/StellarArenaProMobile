@@ -96,9 +96,9 @@ def world_invite_connect_screen(screen, canvas, viewport, clock, assets, db, sfx
     cur_ship = ship if ship in unlocked else unlocked[0]
     sess, my_meta = OnlineSession(), build_online_meta(db, cur_ship, arena, eff_mode, dev_id)
     sess.open_room(info["room_id"], info["role"], info["my_slot"], my_meta, eff_mode, arena, hk=str(info.get("hk", "")))
-    if info.get("peer_meta"):
-        if info["role"] == "client": sess.slots_meta[1] = dict(info["peer_meta"])
-        elif info["role"] == "host": sess.slots_meta[2] = dict(info["peer_meta"])
+    pending_peer = dict(info["peer_meta"]) if (info["role"] == "host" and info.get("peer_meta")) else None
+    if info.get("peer_meta") and info["role"] == "client":
+        sess.slots_meta[1] = dict(info["peer_meta"])
     bgs = assets.get("bgs") or []
     cur_bg = int(bg_idx) % len(bgs) if bgs else 0
     is_pub = bool(info.get("public"))
@@ -127,11 +127,13 @@ def world_invite_connect_screen(screen, canvas, viewport, clock, assets, db, sfx
             gap = 8.0 if lobby.room_pub_ok else 2.5
             if time.monotonic() - last_pub > gap:
                 last_pub = time.monotonic(); lobby.open_public_room(info["room_id"], eff_mode, arena, 1 + len(sess.clients))
-        if info["role"] == "client" and 1 in sess.clients and (1 not in sess.slots_meta or sess.my_slot not in sess.slots_meta) and time.monotonic() - last_sync > 1.2:
+        if info["role"] == "client" and 1 in sess.clients and (1 not in sess.slots_meta or not getattr(sess, "_host_confirmed_me", False)) and time.monotonic() - last_sync > 0.7:
             last_sync = time.monotonic(); sess.send_meta(my_meta)
         if info["role"] == "host" and sess.connected:
             sess.slots_meta[1] = my_meta
-            if time.monotonic() - last_sync > 1.4: last_sync = time.monotonic(); sess._broadcast_lobby()
+            if pending_peer and 2 in sess.clients and 2 not in sess.slots_meta:
+                sess.slots_meta[2] = pending_peer
+            if time.monotonic() - last_sync > 1.0: last_sync = time.monotonic(); sess._broadcast_lobby()
         if info["role"] == "client" and sess.match_started and sess.start_payload:
             sp = sess.start_payload; slots = {int(k): v for k, v in sp.get("slots", {}).items()}
             if sess.my_slot not in slots: slots[sess.my_slot] = my_meta
@@ -192,11 +194,14 @@ def world_invite_connect_screen(screen, canvas, viewport, clock, assets, db, sfx
                 ib = pygame.Rect(pr.right - 108, pr.y + 12, 96, 40); p_dev = str(pl.get("dev", ""))
                 if w_snap["pending_out"] == p_dev: draw_aaa_btn(canvas, ib, "SENT", fonts["tiny"], GOLD, PANEL_BG)
                 else: draw_aaa_btn(canvas, ib, "INVITE", fonts["tiny"], GREEN, (16, 62, 42)); inv_btns.append((ib, p_dev))
-        can_start = info["role"] == "host" and (len(sess.clients) >= 1 or len(sess.slots_meta) >= 2)
+        meta_ready = bool(sess.clients) and all(sl in sess.slots_meta for sl in sess.clients)
+        can_start = info["role"] == "host" and st == "CONNECTED" and len(sess.clients) >= 1 and meta_ready
         if can_start:
             draw_aaa_btn(canvas, go_r, "START MATCH >", fonts["ui_bold"], GREEN, (16, 68, 44), shimmer_t=pulse)
         elif st == "FAILED":
             draw_aaa_btn(canvas, go_r, f"RETRY ({sess.error[:12]})", fonts["tiny"], ORANGE, (48, 28, 16))
+        elif info["role"] == "host" and len(sess.clients) >= 1 and not meta_ready:
+            draw_aaa_btn(canvas, go_r, "SYNCING SQUAD...", fonts["small"], GOLD)
         else:
             draw_aaa_btn(canvas, go_r, "WAITING FOR FRIEND..." if st == "CONNECTED" else "CONNECTING...", fonts["small"], CYAN)
         draw_aaa_btn(canvas, cancel_r, "LEAVE", fonts["ui_bold"], RED)
@@ -236,7 +241,7 @@ def world_invite_connect_screen(screen, canvas, viewport, clock, assets, db, sfx
                 db["last_ship"] = cur_ship; save_db(db); my_meta = build_online_meta(db, cur_ship, arena, eff_mode, dev_id)
                 sess._my_meta = dict(my_meta); sess.slots_meta[sess.my_slot] = dict(my_meta)
                 if info["role"] == "host": sess._broadcast_lobby()
-                else: sess.send_meta(my_meta)
+                else: sess._host_confirmed_me = False; sess.send_meta(my_meta)
                 sfx.play("click")
             elif info["role"] == "host" and hit_tap(mode_r, tap):
                 eff_mode = ONLINE_MODES[(ONLINE_MODES.index(eff_mode) + 1) % len(ONLINE_MODES)]
@@ -246,10 +251,10 @@ def world_invite_connect_screen(screen, canvas, viewport, clock, assets, db, sfx
                 sess.arena_mode = arena; sess._broadcast_lobby(); last_pub = 0.0; sfx.play("click")
             elif st == "FAILED" and hit_tap(go_r, tap):
                 sess.open_room(info["room_id"], info["role"], info["my_slot"], my_meta, eff_mode, arena, hk=str(info.get("hk", ""))); sfx.play("click")
-            elif info["role"] == "host" and hit_tap(go_r, tap) and (len(sess.clients) >= 1 or len(sess.slots_meta) >= 2):
+            elif can_start and hit_tap(go_r, tap):
                 if is_pub: lobby.open_public_room(info["room_id"], close=True)
                 lobby.set_fast_poll(False); sync_lobby_profile(db, cur_ship, "IN MATCH", dev_id)
-                sess.send_start_match(eff_mode, arena); sess.flush_tx_wait(0.15)
+                sess.send_start_match(eff_mode, arena); sess.flush_tx_wait(0.35)
                 p2_s = next((v.get("ship", cur_ship) for k, v in sess.slots_meta.items() if k != 1), cur_ship)
                 pm = dict(sess.slots_meta.get(2, {"ship": p2_s})); pm["eff_lan_mode"], pm["slots"], pm["my_slot"] = eff_mode, dict(sess.slots_meta), 1
                 sfx.play("win"); return sess, "host", p2_s, arena, pm
