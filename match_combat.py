@@ -245,6 +245,7 @@ def pack_lan_state(p1, p2, enemies, bullets, asteroids, missiles, powerups, fx, 
                 "sh": round(e.shield, 1), "msh": round(e.max_shield, 1),
                 "key": e.image_key, "b": 1 if e.__class__.__name__ == "BossShip" else 0,
                 "bp": int(getattr(e, "boss_phase", 1)), "sg": int(getattr(e, "stagger_timer", 0)),
+                "tg": int(getattr(e, "telegraph_timer", 0)), "ta": round(float(getattr(e, "telegraph_angle", e.angle)), 1),
                 "jm": int(getattr(e, "jam_timer", 0)), "ch": int(getattr(e, "chrono_timer", 0)),
                 "tl": int(getattr(e, "turret_l_hp", 0)), "tr": int(getattr(e, "turret_r_hp", 0)),
                 "hf": e.hit_flash, "el": 1 if et else 0, "et": et,
@@ -296,6 +297,19 @@ def draw_lan_enemies(surface, ships_assets, en_snap, arena_mode):
             bg_b = _get_glow(bc, 68, max_alpha=64 if bp == 1 else 96)
             surface.blit(bg_b, (sx - bg_b.get_width() // 2, sy - bg_b.get_height() // 2))
             surface.blit(rot, rot.get_rect(center=(sx, sy)).topleft)
+            tg_t = int(e.get("tg", 0))
+            if tg_t > 0:
+                prog = max(0.0, min(1.0, 1.0 - tg_t / 52.0))
+                tcol = (255, 210, 210) if tg_t <= 12 else (RED if tg_t <= 26 else ORANGE)
+                rad_t = math.radians(float(e.get("ta", ang_f)))
+                ux, uy = math.cos(rad_t), -math.sin(rad_t)
+                mx, my = int(sx + ux * 36), int(sy + uy * 36)
+                mg = _get_glow(tcol, int(12 + 12 * prog), max_alpha=int(120 + 96 * prog))
+                surface.blit(mg, (mx - mg.get_width() // 2, my - mg.get_height() // 2))
+                if tg_t > 12 or (tg_t // 2) % 2 == 0:
+                    pygame.draw.line(surface, tcol, (mx, my), (int(sx + ux * 1150), int(sy + uy * 1150)), 2 if tg_t <= 20 else 1)
+                    tx_r, ty_r = int(sx + ux * 420), int(sy + uy * 420)
+                    pygame.draw.polygon(surface, tcol, [(tx_r, ty_r - 9), (tx_r + 9, ty_r), (tx_r, ty_r + 9), (tx_r - 9, ty_r)], 1)
             if sg > 0:
                 for sxb, syb in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
                     cxb, cyb = sx + sxb * 60, sy + syb * 60

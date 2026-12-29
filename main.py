@@ -35,7 +35,7 @@ from match_helpers import (
     VOICE_MIC_RECT, VOICE_SPK_RECT, draw_voice_hud,
 )
 from match_combat import step_bullets_and_missiles, step_coop_revive_and_orbs, pack_lan_state, draw_lan_enemies
-from match_deep import spawn_test_targets, maybe_spawn_wave_event, step_deep_combat, draw_deep_hud, grant_bounty_reward
+from match_deep import spawn_test_targets, maybe_spawn_wave_event, step_deep_combat, draw_deep_hud, grant_bounty_reward, TestFlightSandbox
 
 class _HudEnemyProxy:
     def __init__(self, e):
@@ -132,13 +132,18 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
     eff_ai_diff = sec_cfg.get("ai_diff", ai_diff) if eff_mode in ("CAMPAIGN", "COOP_CAMP") else ai_diff
     if eff_mode == "RANKED": rp_v = int(db.get("rank_rp", 0)); eff_ai_diff = "EASY" if rp_v < 300 else ("NORMAL" if rp_v < 1000 else ("HARD" if rp_v < 2200 else "INSANE"))
     if eff_mode in ("CAMPAIGN", "COOP_CAMP"): arena_mode = "walls" if sec_cfg.get("arena_mode", arena_mode) == "cage" else sec_cfg.get("arena_mode", arena_mode)
-    if eff_mode == "TEST_FLIGHT": enemies = spawn_test_targets(ships_assets, 3); opp_ship = enemies[0]
+    sandbox = TestFlightSandbox() if eff_mode == "TEST_FLIGHT" else None
+    if eff_mode == "TEST_FLIGHT":
+        enemies = spawn_test_targets(ships_assets, 2, stationary=True, vfx_assets=vfx_assets, proj_assets=proj_assets)
+        opp_ship = enemies[0]
     elif eff_mode in ("ARCADE", "RANKED", "LOCAL2P"): enemies = [p2] if p2 else []
     elif mode == "LAN" and (is_tdm or is_ffa): enemies = [s for s in players_map.values() if s.side != me_ship.side]
     else:
         enemies = [] if is_lan_client else spawn_wave_enemies(ships_assets, 1, sector_idx if eff_mode in ("CAMPAIGN", "COOP_CAMP") else None, boss_raid=(eff_mode in ("BOSS_RAID", "BOSS_RUSH") or (daily_mod and daily_mod.get("boss"))), vfx_assets=vfx_assets, proj_assets=proj_assets)
         if enemies: opp_ship = enemies[0]
     _warm_list(list(players_map.values()) + list(enemies))
+    for _en in enemies:
+        fx.add_spawn_portal(_en.x, _en.y, RED if isinstance(_en, BossShip) else CYAN, 72 if isinstance(_en, BossShip) else 44, 44)
     allies = [s for s in players_map.values() if s.side == me_ship.side] if (is_coop or is_tdm) else [me_ship]
     has_boss = any(isinstance(e, BossShip) for e in enemies) or (eff_mode in ("BOSS_RAID", "BOSS_RUSH"))
     sfx.play_bgm("boss" if has_boss else "battle")
@@ -251,6 +256,11 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                         if pygame.Rect(420 + pi * 112, HEIGHT - 48, 102, 34).collidepoint(*lp):
                             lan_sess.send_ping(pt); sfx.play("click"); hit_q = True; break
                     if hit_q: continue
+            if sandbox is not None and sandbox.handle_event(ev, viewport, me_ship, ships_assets, enemies, fx, sfx, vfx_assets, proj_assets):
+                _warm_list(enemies)
+                if enemies:
+                    opp_ship = enemies[0]
+                continue
             touch_ctrl.handle_event(ev)
         if is_backgrounded(): accum = 0.0; continue
         if touch_ctrl.consume_pause():
@@ -372,11 +382,17 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                 if keys[c2["ability"]]: p2.activate_ability(bullets, [p1], fx, sfx, arena_mode, missiles=missiles)
                 if keys[c2["missile"]]: p2.shoot_missile(missiles, [p1], fx, sfx, arena_mode)
                 if p2.drone: p2.drone.update([p1], bullets, arena_mode, sfx, fx, missiles)
+            if sandbox is not None:
+                sandbox.apply_god_mode(me_ship)
+                sandbox.record_damage(me_ship.damage_dealt, pygame.time.get_ticks())
             if not is_lan_client and mode != "LOCAL2P":
                 pl_humans = set(players_map.values())
                 for en in enemies:
                     if en.health > 0 and en not in pl_humans:
                         if isinstance(en, BossShip): en.update_boss(allies, bullets, fx, sfx, arena_mode)
+                        elif getattr(en, "is_dummy", False):
+                            en.vx = en.vy = 0.0
+                            en.move(0.0, False, 0.0, arena_mode, fx)
                         else: update_ai_ship(en, min((a for a in allies if a.health > 0 and a.downed_timer == 0), key=lambda a: wrapped_dist(en.x, en.y, a.x, a.y, arena_mode), default=p1), asteroids, powerups, bullets, missiles, arena_mode, eff_ai_diff, fx, sfx, getattr(en, "personality", "BALANCED"), hazards=hazards)
 
             if is_coop or is_tdm:
@@ -430,7 +446,12 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                 daily_timer -= 1
                 if daily_timer <= 0: shards_run += 200; db["gems"] = db.get("gems", 0) + (5 if daily_mod.get("boss") else 3); pending_end, end_delay_t = True, 12; continue
             if all(e.health <= 0 for e in enemies):
-                if eff_mode == "TEST_FLIGHT": enemies = spawn_test_targets(ships_assets, 3); _warm_list(enemies); opp_ship = enemies[0]; me_ship.ult_ready = True; continue
+                if eff_mode == "TEST_FLIGHT":
+                    if sandbox is not None:
+                        sandbox.respawn_dummy(ships_assets, enemies, fx, sfx, toggle_mode=False, vfx_assets=vfx_assets, proj_assets=proj_assets)
+                    else:
+                        enemies = spawn_test_targets(ships_assets, 3)
+                    _warm_list(enemies); opp_ship = enemies[0]; me_ship.ult_ready = True; continue
                 if eff_mode in ("WAVE", "COOP_WAVE", "BOSS_RUSH", "DAILY"):
                     shards_run += (140 if eff_mode == "BOSS_RUSH" else SHARD_REWARDS["wave_clear"])
                     if eff_mode == "DAILY": shards_run += 90
@@ -458,6 +479,9 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                     fx.hitstop = fx.slowmo_timer = 0; accum = 0.0; clock.tick(FPS)
                     bullets.clear(); missiles.clear(); powerups.clear(); hazards.reset()
                     enemies = spawn_wave_enemies(ships_assets, wave_num, boss_raid=(eff_mode == "BOSS_RUSH"), vfx_assets=vfx_assets, proj_assets=proj_assets); _warm_list(enemies); opp_ship = enemies[0]
+                    for _en in enemies:
+                        fx.add_spawn_portal(_en.x, _en.y, RED if isinstance(_en, BossShip) else (GOLD if getattr(_en, "elite_tag", None) else CYAN), 72 if isinstance(_en, BossShip) else 46, 44)
+                    sfx.play("warp", min_gap=0.15)
                     has_b = any(isinstance(e, BossShip) for e in enemies); sfx.play_bgm("boss" if has_b else "battle")
                     if has_b: ann_txt, ann_col, ann_timer = (f"BOSS RUSH MK-{wave_num}! +4 CORES!" if eff_mode == "BOSS_RUSH" else f"WARNING: WAVE {wave_num} OVERLORD!"), RED, 100
                     else:
@@ -501,7 +525,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
             if ps and ps.health > 0:
                 ps.draw(canvas, arena_mode, cx, cy)
                 if sl_k in lan_pings: pt = fonts["tiny"].render(lan_pings[sl_k][0], True, GOLD); canvas.blit(pt, (int(ps.x - cx - pt.get_width() // 2), int(ps.y - cy - 52)))
-        if (not opp_ship or opp_ship.health <= 0) and enemies: opp_ship = next((e for e in enemies if e.health > 0), None)
+        if (not opp_ship or opp_ship.health <= 0 or (not is_lan_client and opp_ship not in enemies)) and enemies: opp_ship = next((e for e in enemies if e.health > 0), None)
         hud_opp = _HudEnemyProxy(lan_en[0]) if (is_lan_client and is_coop and lan_en) else opp_ship
         if hud_opp and getattr(hud_opp, "health", 0) > 0 and not is_lan_client and settings.get("aim_assist", True) and mode != "LOCAL2P":
             lr = int(34 + math.sin(lock_pulse) * 4); lx_t, ly_t = int(hud_opp.x - cx), int(hud_opp.y - cy)
@@ -511,7 +535,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                 pygame.draw.circle(canvas, CYAN, (int(hud_opp.x + hud_opp.vx * lt - cx), int(hud_opp.y + hud_opp.vy * lt - cy)), 5, 2)
         fx.draw(canvas, cx, cy); fx.draw_low_hp_edge(canvas, me_ship.health / max(1.0, me_ship.max_hp)); draw_threat_arrows(canvas, me_ship, missiles, arena_mode)
         draw_match_hud(canvas, fonts, me_ship, hud_opp, eff_mode, wave_num, score, combo, sec_title, bgs[bg_idx % len(bgs)][0] if bgs else "SPACE", kill_feed, clock.get_fps() if settings.get("show_fps") else 0)
-        draw_deep_hud(canvas, fonts, me_ship, enemies, eff_mode)
+        draw_deep_hud(canvas, fonts, me_ship, enemies, eff_mode, sandbox=sandbox)
         if daily_timer > 0: dt_s = fonts["ui_bold"].render(f"DAILY: {daily_timer // 60 + 1}S | {daily_mod['name']}", True, PURPLE); canvas.blit(dt_s, (WIDTH // 2 - dt_s.get_width() // 2, 76))
         radar_tgts = (lan_en if is_coop else enemies) if is_lan_client else enemies
         draw_radar_arrows(canvas, fonts, me_ship, radar_tgts, cx, cy, WIDTH, HEIGHT, 1.0, arena_mode)

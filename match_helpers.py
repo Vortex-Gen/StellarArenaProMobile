@@ -298,6 +298,7 @@ def apply_lan_fx(ev, fx, sfx):
     elif t == "bm": fx.add_beam(ev["x1"], ev["y1"], ev["x2"], ev["y2"], tuple(ev["c"]), ev.get("w", 8), ev.get("l", 5))
     elif t == "emp": fx.add_emp_ring(ev["x"], ev["y"], ev.get("r", 200))
     elif t == "vtx": fx.add_vortex_fx(ev["x"], ev["y"], ev.get("r", 200), ev.get("l", 40))
+    elif t == "prt": fx.add_spawn_portal(ev["x"], ev["y"], tuple(ev.get("c", list(CYAN))), ev.get("r", 44), ev.get("l", 42))
     elif t == "sfx": sfx.play(ev["k"], min_gap=0.05)
 
 def unpack_lan_state(st):

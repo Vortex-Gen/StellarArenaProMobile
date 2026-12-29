@@ -610,6 +610,7 @@ class BossShip(Spaceship):
         self.health, self.shield, self.radius, self.team_color = self.max_hp, self.max_shield, 54, RED
         self.turret_l_hp, self.turret_r_hp = 90.0 + wave_num * 10, 90.0 + wave_num * 10
         self.phase_timer, self.spiral_ang, self.boss_phase, self.stagger_timer, self.stagger_cd = 0, 0.0, 1, 0, 0
+        self.telegraph_timer, self.telegraph_angle, self.telegraph_cd = 0, self.angle, 210
         self.boss_rot_hi, self.boss_rot_fl = _boss_rots(self.high_img, self.flash_img)
         self._boss_flare = _get_glow(RED, 74, max_alpha=96)
 
@@ -644,7 +645,10 @@ class BossShip(Spaceship):
 
     def update_boss(self, players, bullets, fx, sfx, arena_mode="walls"):
         if self.stagger_cd > 0: self.stagger_cd -= 1
-        if self.stagger_timer > 0: self.stagger_timer -= 1; return
+        if self.stagger_timer > 0:
+            self.stagger_timer -= 1
+            self.telegraph_timer = 0
+            return
         hp_pct = self.health / max(1.0, self.max_hp)
         if hp_pct <= 0.30 and self.boss_phase < 3:
             self.boss_phase = 3
@@ -662,10 +666,37 @@ class BossShip(Spaceship):
         self.spiral_ang = (self.spiral_ang + (14 + self.boss_phase * 4) * slow) % 360
         alive = [p for p in players if p.health > 0 and p.downed_timer == 0]
         if not alive:
+            self.telegraph_timer = 0
             return
         target = min(alive, key=lambda p: wrapped_dist(self.x, self.y, p.x, p.y, arena_mode))
         tdx, tdy = wrapped_delta(self.x, self.y, target.x, target.y, arena_mode)
-        diff = (math.degrees(math.atan2(-tdy, tdx)) % 360 - self.angle + 180) % 360 - 180
+        t_ang = math.degrees(math.atan2(-tdy, tdx)) % 360
+        if getattr(self, "telegraph_timer", 0) > 0:
+            self.telegraph_timer -= 1
+            if self.telegraph_timer > 18:
+                t_diff = (t_ang - self.telegraph_angle + 180) % 360 - 180
+                self.telegraph_angle = (self.telegraph_angle + max(-0.45 * slow, min(0.45 * slow, t_diff))) % 360
+            self.angle = self.telegraph_angle
+            if self.telegraph_timer == 0:
+                rad_b = math.radians(self.telegraph_angle)
+                _emit_wrapped_beam(fx, self.x, self.y, rad_b, 1150, RED, 20, 16, arena_mode)
+                for pl in alive:
+                    pdx, pdy = wrapped_delta(self.x, self.y, pl.x, pl.y, arena_mode)
+                    if 0 < pdx * math.cos(rad_b) - pdy * math.sin(rad_b) < 1150 and abs(pdx * math.sin(rad_b) + pdy * math.cos(rad_b)) < 26 + pl.radius:
+                        pl.take_damage(24.0, fx, sfx, self, False, True)
+                fx.trigger_shake(10, 2)
+                sfx.play("beam", min_gap=0.1)
+                self.telegraph_cd = 240 if self.boss_phase < 3 else 185
+            if self.telegraph_timer <= 18:
+                return
+        else:
+            if getattr(self, "telegraph_cd", 0) > 0:
+                self.telegraph_cd -= 1
+            if getattr(self, "telegraph_cd", 0) <= 0:
+                self.telegraph_timer = 52 if self.boss_phase < 3 else 42
+                self.telegraph_angle = t_ang
+                sfx.play("boss", min_gap=0.5)
+        diff = (t_ang - self.angle + 180) % 360 - 180
         self.angle = (self.angle + max(-2.8 * slow, min(2.8 * slow, diff))) % 360
         self.x = max(100, min(ARENA_W - 100, self.x + math.sin(self.phase_timer * 0.025) * 2.8 * slow))
         self.y = max(135, min(240, self.y + math.cos(self.phase_timer * 0.03) * 1.4 * slow))
@@ -717,6 +748,20 @@ class BossShip(Spaceship):
             surface.blit(rot, rot.get_rect(center=(sx, sy)).topleft)
             if self.shield_flash > 0 and self.shield > 0:
                 surface.blit(self._boss_flare, (sx - self._boss_flare.get_width() // 2, sy - self._boss_flare.get_height() // 2))
+            tg_t = int(getattr(self, "telegraph_timer", 0))
+            if tg_t > 0:
+                prog = max(0.0, min(1.0, 1.0 - tg_t / 52.0))
+                tcol = (255, 210, 210) if tg_t <= 12 else (RED if tg_t <= 26 else ORANGE)
+                rad_t = math.radians(getattr(self, "telegraph_angle", self.angle))
+                ux, uy = math.cos(rad_t), -math.sin(rad_t)
+                mx, my = int(sx + ux * 36), int(sy + uy * 36)
+                mg = _get_glow(tcol, int(12 + 12 * prog), max_alpha=int(120 + 96 * prog))
+                surface.blit(mg, (mx - mg.get_width() // 2, my - mg.get_height() // 2))
+                if tg_t > 12 or (tg_t // 2) % 2 == 0:
+                    ex, ey = int(sx + ux * 1150), int(sy + uy * 1150)
+                    pygame.draw.line(surface, tcol, (mx, my), (ex, ey), 2 if tg_t <= 20 else 1)
+                    tx_r, ty_r = int(sx + ux * 420), int(sy + uy * 420)
+                    pygame.draw.polygon(surface, tcol, [(tx_r, ty_r - 9), (tx_r + 9, ty_r), (tx_r, ty_r + 9), (tx_r - 9, ty_r)], 1)
             if self.stagger_timer > 0:
                 for sx_b, sy_b in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
                     cx_b, cy_b = sx + sx_b * 60, sy + sy_b * 60

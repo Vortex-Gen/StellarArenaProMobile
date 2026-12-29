@@ -84,14 +84,14 @@ class FXManager:
         self.fonts, self.vfx, self.ui_icons = fonts, vfx_assets or {}, ui_icons or {}
         self._vfx_cache, self._orb_cache, self.sprite_fx = LRUDict(96), {}, []
         self.particles, self.shockwaves, self.texts, self.afterimages = [], [], [], []
-        self.muzzle_flashes, self.toasts, self.lightnings, self.beams, self.hitmarkers, self.orbs = [], [], [], [], [], []
+        self.muzzle_flashes, self.toasts, self.lightnings, self.beams, self.hitmarkers, self.orbs, self.portals = [], [], [], [], [], [], []
         self.shake, self.hitstop, self.slowmo_timer, self.quality, self._pulse_t, self._lan_hook = 0.0, 0, 0, "HIGH", 0.0, None
         self.edge_col, self.edge_t = RED, 0
 
     def set_vfx_assets(self, vfx_assets): self.vfx = vfx_assets or {}; self._vfx_cache.clear()
     def clear(self):
         for lst in (self.particles, self.shockwaves, self.texts, self.afterimages, self.muzzle_flashes,
-                    self.lightnings, self.beams, self.hitmarkers, self.orbs, self.sprite_fx): lst.clear()
+                    self.lightnings, self.beams, self.hitmarkers, self.orbs, self.sprite_fx, self.portals): lst.clear()
         self.shake = 0.0; self.hitstop = self.slowmo_timer = 0
     def trigger_edge_flash(self, color=RED, frames=7): self.edge_col, self.edge_t = color, max(self.edge_t, int(frames))
     def trigger_shake(self, amount, hitstop_frames=0):
@@ -123,6 +123,10 @@ class FXManager:
     def add_vortex_fx(self, x, y, max_px=200, life=42):
         self.add_sprite_fx("vortex", x, y, max_px, life, 10.0)
         if self._lan_hook: self._lan_hook({"t": "vtx", "x": round(x, 1), "y": round(y, 1), "r": int(max_px), "l": int(life)})
+    def add_spawn_portal(self, x, y, color=CYAN, radius=44, life=42):
+        if len(self.portals) < 12:
+            self.portals.append([float(x), float(y), tuple(color[:3]), float(radius), int(life), int(life)])
+        if self._lan_hook: self._lan_hook({"t": "prt", "x": round(x, 1), "y": round(y, 1), "c": list(color[:3]), "r": int(radius), "l": int(life)})
     def add_shockwave(self, x, y, color, max_radius=120):
         if len(self.shockwaves) < 12: self.shockwaves.append([x, y, 10.0, float(max_radius), color])
     def add_text(self, x, y, text, color=WHITE):
@@ -189,6 +193,8 @@ class FXManager:
         for attr in ("muzzle_flashes", "afterimages", "lightnings", "beams", "hitmarkers"):
             _compact(getattr(self, attr), lambda it: (it.__setitem__(-1, it[-1] - 1) is None and it[-1] > 0))
         _compact(self.shockwaves, lambda sw: (sw.__setitem__(2, sw[2] + 7.5) is None and sw[2] < sw[3]))
+        for pr in self.portals: pr[4] -= 1
+        _compact(self.portals, lambda pr: pr[4] > 0)
         for s in self.sprite_fx: s[4] -= 1; s[7] = (s[7] + s[6]) % 360.0
         _compact(self.sprite_fx, lambda s: s[4] > 0)
         for p in self.particles: p[0] += p[2]; p[1] += p[3]; p[2] *= 0.94; p[3] *= 0.94; p[4] -= 1
@@ -223,6 +229,18 @@ class FXManager:
             sz = int(max_px * (0.35 + 0.65 * prog)) if kind != "vortex" else int(max_px * (0.9 + 0.1 * math.sin(prog * 9)))
             im = self._get_sfx_surf(kind, sz, ang)
             if im: surface.blit(im, im.get_rect(center=(int(x - cam_x), int(y - cam_y))).topleft)
+        for px, py, pcol, prad, plife, pmax in self.portals:
+            prog = 1.0 - (plife / float(max(1, pmax)))
+            cr = max(8, int(prad * (1.25 - 0.55 * prog)))
+            cx_p, cy_p = int(px - cam_x), int(py - cam_y)
+            pg = _get_glow(pcol, cr, max_alpha=max(32, int(150 * (1.0 - prog * 0.45))))
+            surface.blit(pg, (cx_p - pg.get_width() // 2, cy_p - pg.get_height() // 2))
+            rr_p = max(6, int(cr * 0.72))
+            for k in range(3):
+                a0 = self._pulse_t * 1.1 + k * 2.09
+                pygame.draw.arc(surface, pcol, (cx_p - rr_p, cy_p - rr_p, rr_p * 2, rr_p * 2), a0, a0 + 0.95, 2)
+            dr = max(4, int(rr_p * 0.45))
+            pygame.draw.polygon(surface, WHITE, [(cx_p, cy_p - dr), (cx_p + dr, cy_p), (cx_p, cy_p + dr), (cx_p - dr, cy_p)], 1)
         for sx_w, sy_w, sr, mr, scol in self.shockwaves:
             cx, cy, ri = int(sx_w - cam_x), int(sy_w - cam_y), int(sr); rect = (cx - ri, cy - ri, ri * 2, ri * 2)
             if self.quality == 'BATTERY':
