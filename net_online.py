@@ -78,28 +78,45 @@ def _ssl_context():
             except Exception: pass
     return ssl.create_default_context()
 
-def _open_tls_sock(host, port, timeout=6.0):
+def _open_raw_tcp(host, port, timeout=6.0):
+    last_err = None
+    per_t = min(float(timeout), 3.0)
     try:
-        infos = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
-        af, st, pr, _, sa = infos[0]
-        raw = socket.socket(af, st, pr); raw.settimeout(timeout); raw.connect(sa)
+        infos = socket.getaddrinfo(host, port, socket.AF_UNSPEC, socket.SOCK_STREAM)
     except Exception:
-        raw = socket.create_connection((host, port), timeout=timeout)
+        infos = []
+    for af, st, pr, _, sa in infos:
+        s = None
+        try:
+            s = socket.socket(af, st, pr)
+            s.settimeout(per_t)
+            s.connect(sa)
+            s.settimeout(timeout)
+            try: s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            except Exception: pass
+            return s
+        except Exception as exc:
+            last_err = exc
+            if s:
+                try: s.close()
+                except Exception: pass
+    raw = socket.create_connection((host, port), timeout=timeout)
     try: raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     except Exception: pass
+    if last_err and raw is None:
+        raise last_err
+    return raw
+
+
+def _open_tls_sock(host, port, timeout=6.0):
+    raw = _open_raw_tcp(host, port, timeout=timeout)
     return _ssl_context().wrap_socket(raw, server_hostname=host)
 
 
 class _V4HTTPS(http.client.HTTPSConnection):
     def connect(self):
-        try:
-            sa = socket.getaddrinfo(self.host, self.port, socket.AF_INET, socket.SOCK_STREAM)[0][4]
-            s = socket.create_connection(sa, self.timeout)
-            try: s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            except Exception: pass
-            self.sock = self._context.wrap_socket(s, server_hostname=self.host)
-        except Exception:
-            super().connect()
+        raw = _open_raw_tcp(self.host, self.port, timeout=self.timeout or 5.5)
+        self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
 
 def _http_post_json(path, payload, timeout=5.5):
     u = urlparse(ONLINE_WORKER_URL.rstrip("/") + path)
@@ -264,17 +281,33 @@ class _MiniWS:
         batch = []
         with self._lock:
             while self._tx_norm:
-                batch.append(self._tx_norm.popleft())
+                batch.append((True, self._tx_norm.popleft()))
             if self._tx_in is not None:
-                batch.append(self._tx_in)
+                batch.append((False, self._tx_in))
                 self._tx_in = None
             if self._tx_st is not None:
-                batch.append(self._tx_st)
+                batch.append((False, self._tx_st))
                 self._tx_st = None
             for _ in range(4):
-                if self._tx_aud: batch.append(self._tx_aud.popleft())
-        for payload in batch:
-            sock.sendall(_encode_frame(payload, 0x1))
+                if self._tx_aud:
+                    batch.append((False, self._tx_aud.popleft()))
+        for idx, (is_norm, payload) in enumerate(batch):
+            try:
+                sock.sendall(_encode_frame(payload, 0x1))
+            except (ssl.SSLWantWriteError, ssl.SSLWantReadError, BlockingIOError, socket.timeout):
+                with self._lock:
+                    for r_norm, r_pay in reversed(batch[idx:]):
+                        if r_norm:
+                            self._tx_norm.appendleft(r_pay)
+                return
+            except ssl.SSLError as se:
+                if "timed out" in str(se).lower() or "want" in str(se).lower():
+                    with self._lock:
+                        for r_norm, r_pay in reversed(batch[idx:]):
+                            if r_norm:
+                                self._tx_norm.appendleft(r_pay)
+                    return
+                raise
 
     def _run(self):
         sock = None
@@ -290,13 +323,19 @@ class _MiniWS:
             frag_buf = bytearray()
             frag_op = 0
             last_ping = time.monotonic()
+            last_rx = last_ping
 
             while not self._stop.is_set():
                 self._flush_tx(sock)
                 now = time.monotonic()
-                if now - last_ping >= 25.0:
-                    sock.sendall(_encode_frame(b"", 0x9))
+                if now - last_ping >= 15.0:
+                    try:
+                        sock.sendall(_encode_frame(b"", 0x9))
+                    except (ssl.SSLWantWriteError, BlockingIOError, socket.timeout):
+                        pass
                     last_ping = now
+                if now - last_rx > 48.0:
+                    raise RuntimeError("WS heartbeat timeout")
                 with self._lock:
                     has_tx = bool(self._tx_norm or self._tx_st is not None or self._tx_in is not None or self._tx_aud)
                 pending = False
@@ -307,35 +346,85 @@ class _MiniWS:
                         pending = False
                 while True:
                     fr = _try_pop_frame(rx_buf)
-                    if fr is None: break
+                    if fr is None:
+                        break
+                    last_rx = now
                     fin, op, data = fr
-                    if op == 0x8: self._stop.set(); break
+                    if op == 0x8:
+                        self._stop.set()
+                        break
                     elif op == 0x9:
-                        sock.sendall(_encode_frame(data[:125], 0xA))
+                        try:
+                            sock.sendall(_encode_frame(data[:125], 0xA))
+                        except Exception:
+                            pass
+                    elif op == 0xA:
+                        continue
                     elif op in (0x0, 0x1, 0x2):
                         if op != 0x0:
-                            frag_buf = bytearray(data); frag_op = op
-                        else: frag_buf.extend(data)
+                            frag_buf = bytearray(data)
+                            frag_op = op
+                        else:
+                            frag_buf.extend(data)
                         if fin and frag_op == 0x1:
                             try:
-                                m = json.loads(frag_buf.decode('utf-8', 'ignore'))
+                                m = json.loads(frag_buf.decode("utf-8", "ignore"))
                                 if isinstance(m, dict):
-                                    with self._lock: self._rx.append(m)
-                            except Exception: pass
-                            frag_buf = bytearray(); frag_op = 0
-                if self._stop.is_set(): break
+                                    with self._lock:
+                                        self._rx.append(m)
+                            except Exception:
+                                pass
+                            frag_buf = bytearray()
+                            frag_op = 0
+                if self._stop.is_set():
+                    break
                 if not pending:
                     r, _, _ = select.select([sock], [], [], 0.0 if has_tx else 0.015)
-                    if not r: continue
-                try: chunk = sock.recv(8192)
-                except (socket.timeout, TimeoutError, BlockingIOError,
-                        ssl.SSLWantReadError, ssl.SSLWantWriteError): continue
+                    if not r:
+                        continue
+                try:
+                    chunk = sock.recv(8192)
+                except (socket.timeout, TimeoutError, BlockingIOError, ssl.SSLWantReadError, ssl.SSLWantWriteError):
+                    continue
                 except ssl.SSLError as se:
-                    if 'timed out' in str(se).lower(): continue
+                    if "timed out" in str(se).lower():
+                        continue
                     raise
-                if not chunk: break
+                if not chunk:
+                    break
+                last_rx = time.monotonic()
                 rx_buf.extend(chunk)
-                if len(rx_buf) > 131072: raise RuntimeError('RX overflow')
+                while True:
+                    fr = _try_pop_frame(rx_buf)
+                    if fr is None:
+                        break
+                    fin, op, data = fr
+                    if op == 0x8:
+                        self._stop.set()
+                        break
+                    elif op == 0x9:
+                        try:
+                            sock.sendall(_encode_frame(data[:125], 0xA))
+                        except Exception:
+                            pass
+                    elif op in (0x0, 0x1, 0x2):
+                        if op != 0x0:
+                            frag_buf = bytearray(data)
+                            frag_op = op
+                        else:
+                            frag_buf.extend(data)
+                        if fin and frag_op == 0x1:
+                            try:
+                                m = json.loads(frag_buf.decode("utf-8", "ignore"))
+                                if isinstance(m, dict):
+                                    with self._lock:
+                                        self._rx.append(m)
+                            except Exception:
+                                pass
+                            frag_buf = bytearray()
+                            frag_op = 0
+                if len(rx_buf) > 262144:
+                    raise RuntimeError("RX overflow")
         except Exception as exc:
             if not self._stop.is_set():
                 self.error = str(exc)[:80]
@@ -353,6 +442,9 @@ class _MiniWS:
 class WorldLobby:
     def __init__(self):
         self._lock = threading.Lock()
+        self._tok_lock = threading.Lock()
+        self._act_lock = threading.Lock()
+        self._inflight = set()
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._started = False
@@ -463,13 +555,18 @@ class WorldLobby:
             return m
 
     def _ensure_tok(self, prof, tok):
-        if tok: return tok
-        pr = _http_post_json('/lobby/ping', prof)
-        if pr.get('ok') and pr.get('tok'):
-            nt = str(pr['tok'])
-            with self._lock: self._tok, self.online_ok = nt, True
-            return nt
-        return ''
+        with self._tok_lock:
+            with self._lock:
+                cur = self._tok or tok
+            if cur:
+                return cur
+            pr = _http_post_json('/lobby/ping', prof)
+            if pr.get('ok') and pr.get('tok'):
+                nt = str(pr['tok'])
+                with self._lock:
+                    self._tok, self.online_ok = nt, True
+                return nt
+            return ''
 
     def send_invite(self, to_dev, mode="ARCADE", arena="walls", meta=None, room_id=""):
         with self._lock:
@@ -576,7 +673,7 @@ class WorldLobby:
         while not self._stop.is_set():
             with self._lock:
                 prof = dict(self._profile)
-                fast = self._fast_poll or bool(self.pending_out) or bool(self.incoming)
+                fast = self._fast_poll or bool(self.pending_out) or bool(self.incoming) or bool(self.mm_waiting)
             if prof["dev"] and time.monotonic() >= self._cb_until:
                 try:
                     res = _http_post_json("/lobby/ping", prof)
@@ -649,9 +746,14 @@ class OnlineSession:
         self._meta_sent = False
         self._host_confirmed_me = False
         self.room_id = ""
+        self._ws_path = ""
+        self._manual_close = False
+        self._reconnect_tries = 0
+        self._next_reconnect_at = 0.0
 
     def open_room(self, room_id, role, my_slot, my_meta=None, lan_mode="COOP_WAVE", arena_mode="walls", hk=""):
         self.close()
+        self._manual_close = False
         self.room_id = str(room_id)
         self.role = role
         self.my_slot = int(my_slot)
@@ -660,19 +762,42 @@ class OnlineSession:
         self.slots_meta = {self.my_slot: dict(self._my_meta)} if self._my_meta else {}
         self._meta_sent = False
         self._host_confirmed_me = False
+        self._reconnect_tries = 0
+        self._next_reconnect_at = 0.0
         qs = f"?slot={self.my_slot}" + (f"&hk={hk}" if hk else "")
-        self.ws = _MiniWS(f"/room/{self.room_id}{qs}")
+        self._ws_path = f"/room/{self.room_id}{qs}"
+        self.ws = _MiniWS(self._ws_path)
+        return True
+
+    def _try_reconnect(self):
+        if self._manual_close or not self._ws_path:
+            return False
+        now = time.monotonic()
+        if self._reconnect_tries >= 3:
+            return False
+        if self._next_reconnect_at <= 0.0:
+            delay = (0.6, 1.2, 2.4)[self._reconnect_tries]
+            self._next_reconnect_at = now + delay
+            self.error = f"RECONNECTING ({self._reconnect_tries + 1}/3)..."
+            return True
+        if now >= self._next_reconnect_at:
+            self._reconnect_tries += 1
+            self._next_reconnect_at = 0.0
+            self._meta_sent = False
+            self._host_confirmed_me = False
+            self.ws = _MiniWS(self._ws_path)
         return True
 
     def poll_connect(self):
         if not self.ws:
             return "IDLE"
         if self.ws.state == "OPEN":
-            return "CONNECTED"
-        if self.ws.state == "FAILED":
-            self.error = self.ws.error
-            return "FAILED"
-        if self.ws.state == "CLOSED":
+            self._reconnect_tries = 0
+            self._next_reconnect_at = 0.0
+            return "ROOM_READY" if self.connected else "WAITING_HOST"
+        if self.ws.state in ("FAILED", "CLOSED"):
+            if not self._manual_close and self._try_reconnect():
+                return "CONNECTING"
             self.error = self.ws.error or "DISCONNECTED"
             return "FAILED"
         return "CONNECTING"
@@ -698,7 +823,12 @@ class OnlineSession:
     def poll(self):
         if not self.ws:
             return
-        if self.ws.state in ("FAILED", "CLOSED"):
+        if self.ws.state == "OPEN":
+            self._reconnect_tries = 0
+            self._next_reconnect_at = 0.0
+        elif self.ws.state in ("FAILED", "CLOSED"):
+            if not self._manual_close and self._try_reconnect():
+                return
             self.error = self.ws.error or "CONNECTION LOST"
             self.connected = False
             return
@@ -716,8 +846,11 @@ class OnlineSession:
                 self.my_slot = int(msg["you"])
                 self._host_confirmed_me = False
                 self.slots_meta.pop(0, None)
-                if old_sl != self.my_slot: self.slots_meta.pop(old_sl, None)
-                if self._my_meta: self.slots_meta[self.my_slot] = dict(self._my_meta)
+                if old_sl != self.my_slot:
+                    self.slots_meta.pop(old_sl, None)
+                    self._meta_sent = False
+                if self._my_meta:
+                    self.slots_meta[self.my_slot] = dict(self._my_meta)
             for s in msg.get("slots", []):
                 sl = int(s)
                 if sl != self.my_slot:
@@ -755,14 +888,21 @@ class OnlineSession:
                 self._broadcast_lobby()
                 self.connected = bool(self.clients)
             elif sl == 1:
+                self._meta_sent = False
+                self._host_confirmed_me = False
                 self.connected = False
             return
         if t == "aud":
             pkt = msg.get("d", {})
-            if isinstance(pkt, dict): pkt["slot"] = int(msg.get("_slot", 2)); self._audio.append(pkt)
+            if isinstance(pkt, dict):
+                pkt["slot"] = int(msg.get("_slot", 2))
+                self._audio.append(pkt)
             return
-        src = int(msg.get("_slot", msg.get("slot", 2)))
-        if self.role == "client" and src != 1 and t in ("start", "over", "st", "lobby", "assign", "ev", "rematch"): return
+        if "_slot" not in msg:
+            return
+        src = int(msg["_slot"])
+        if self.role == "client" and src != 1 and t in ("start", "over", "st", "lobby", "assign", "ev", "rematch"):
+            return
         if self.role == "host":
             self._handle_host_msg(src, msg)
         else:
@@ -771,9 +911,10 @@ class OnlineSession:
     def _handle_host_msg(self, slot, msg):
         t = msg.get("type")
         if t == "meta":
-            d = msg.get("d");
-            if isinstance(d, dict): self.slots_meta[slot] = d
-            self.peer_meta = msg.get("d")
+            d = msg.get("d")
+            if isinstance(d, dict):
+                self.slots_meta[slot] = d
+            self.peer_meta = d
             self._broadcast_lobby()
         elif t == "in":
             self.client_inputs[slot] = _san_in(msg.get("d"))
@@ -781,10 +922,12 @@ class OnlineSession:
                 self.latest_input = self.client_inputs[slot]
         elif t == "ping":
             pkt = {"slot": slot, "txt": str(msg.get("txt", ""))[:18]}
-            self._pings.append(pkt); self.send_json({"type": "ping", **pkt})
+            self._pings.append(pkt)
+            self.send_json({"type": "ping", **pkt})
         elif t == "chat":
             pkt = {"slot": slot, "name": str(msg.get("name", f"P{slot}"))[:12], "txt": str(msg.get("txt", ""))[:36]}
-            self._chats.append(pkt); self.send_json({"type": "chat", **pkt})
+            self._chats.append(pkt)
+            self.send_json({"type": "chat", **pkt})
         elif t == "rematch":
             if msg.get("v", True):
                 self.rematch_slots.add(slot)
@@ -797,18 +940,28 @@ class OnlineSession:
     def _handle_client_msg(self, msg):
         t = msg.get("type")
         if t == "assign":
-            self.my_slot = int(msg.get("slot", 2))
+            old_sl = self.my_slot
+            new_sl = int(msg.get("slot", 2))
+            if old_sl != new_sl:
+                self.slots_meta.pop(old_sl, None)
+                self._host_confirmed_me = False
+                self._meta_sent = False
+            self.my_slot = new_sl
             self.lan_mode = msg.get("mode", self.lan_mode)
             self.arena_mode = msg.get("arena", self.arena_mode)
-            if self.my_slot and self._my_meta and not self._host_confirmed_me:
+            if self._my_meta:
+                self.slots_meta[self.my_slot] = dict(self._my_meta)
+            if self.my_slot and self._my_meta and not self._host_confirmed_me and not self._meta_sent:
                 self.send_meta(self._my_meta)
+                self._meta_sent = True
         elif t == "lobby":
             self.lan_mode = msg.get("mode", self.lan_mode)
             self.arena_mode = msg.get("arena", self.arena_mode)
             raw_slots = {int(k): v for k, v in msg.get("slots", {}).items()}
             self._host_confirmed_me = (self.my_slot in raw_slots)
             self.slots_meta = raw_slots
-            if self._my_meta and self.my_slot not in self.slots_meta: self.slots_meta[self.my_slot] = dict(self._my_meta)
+            if self._my_meta and self.my_slot not in self.slots_meta:
+                self.slots_meta[self.my_slot] = dict(self._my_meta)
         elif t == "start":
             self.match_started, self.start_payload = True, msg
         elif t == "st":
@@ -860,30 +1013,48 @@ class OnlineSession:
         return evs
 
     def close(self):
+        self._manual_close = True
         if self.ws:
             try:
                 self.ws.close()
             except Exception:
                 pass
             self.ws = None
-        self.clients.clear()
+        for d in (self.clients, self.slots_meta, self.client_inputs):
+            d.clear()
+        for lst in (self._events, self._pings, self._audio, self._chats):
+            lst.clear()
+        self.rematch_slots.clear()
         self.connected = False
         self.match_started = False
+        self.start_payload = self.peer_meta = self.latest_match_over = None
+        self.latest_input, self.latest_state = {}, {}
+        self.peer_wants_rematch = self.peer_perk_ready = self.host_wave_go = self._host_rematch = False
+        self._meta_sent = self._host_confirmed_me = False
+        self.error = ""
+        self.role, self.my_slot, self.room_id, self._ws_path = None, 1, "", ""
+        self._reconnect_tries = 0
+        self._next_reconnect_at = 0.0
 
     def send_ping(self, txt):
         pkt = {"slot": self.my_slot, "txt": str(txt)[:18]}
         if self.role == "host":
             self._pings.append(pkt)
         self.send_json({"type": "ping", "txt": pkt["txt"]})
+
     def pop_pings(self):
         out = list(self._pings); self._pings.clear(); return out
+
     def send_chat(self, name, txt):
         pkt = {"slot": self.my_slot, "name": str(name)[:12], "txt": str(txt)[:36]}
         if self.role == "host": self._chats.append(pkt)
         self.send_json({"type": "chat", "name": pkt["name"], "txt": pkt["txt"]})
+
     def pop_chat(self):
         out = list(self._chats); self._chats.clear(); return out
+
     def send_match_over(self, payload): self.send_json({"type": "over", "d": payload})
+
     def flush_tx_wait(self, sec=0.4):
         t0 = time.monotonic()
         while time.monotonic() - t0 < min(0.6, float(sec)):
@@ -895,6 +1066,7 @@ class OnlineSession:
                         break
             time.sleep(0.02)
         time.sleep(0.04)
+
     def send_rematch(self, val=True):
         if self.role == "host":
             self._host_rematch = bool(val)
@@ -903,6 +1075,7 @@ class OnlineSession:
                 self.peer_wants_rematch = True; self.send_json({"type": "rematch", "v": True, "all": True})
         else:
             self.send_json({"type": "rematch", "v": bool(val)})
+
     def reset_match_flags(self):
         self.latest_match_over, self.latest_state = None, {}
         self.peer_wants_rematch = self.peer_perk_ready = self.host_wave_go = self._host_rematch = False

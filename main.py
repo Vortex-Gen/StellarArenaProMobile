@@ -369,8 +369,8 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
             else:
                 for en in enemies:
                     if en.health > 0:
-                        if isinstance(en, BossShip): en.update_boss(allies, bullets, fx, sfx)
-                        else: update_ai_ship(en, min((a for a in allies if a.health > 0 and a.downed_timer == 0), key=lambda a: wrapped_dist(en.x, en.y, a.x, a.y, arena_mode), default=p1), asteroids, powerups, bullets, missiles, arena_mode, eff_ai_diff, fx, sfx, getattr(en, "personality", "BALANCED"))
+                        if isinstance(en, BossShip): en.update_boss(allies, bullets, fx, sfx, arena_mode)
+                        else: update_ai_ship(en, min((a for a in allies if a.health > 0 and a.downed_timer == 0), key=lambda a: wrapped_dist(en.x, en.y, a.x, a.y, arena_mode), default=p1), asteroids, powerups, bullets, missiles, arena_mode, eff_ai_diff, fx, sfx, getattr(en, "personality", "BALANCED"), hazards=hazards)
 
             if is_coop or is_tdm:
                 for ps in players_map.values():

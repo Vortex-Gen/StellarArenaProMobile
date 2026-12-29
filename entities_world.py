@@ -108,7 +108,7 @@ class HomingMissile:
 
     def update(self, arena_mode, fx):
         self.life -= 1
-        if self.target and self.target.health > 0:
+        if self.target and self.target.health > 0 and getattr(self.target, "downed_timer", 0) == 0:
             dx, dy = wrapped_delta(self.x, self.y, self.target.x, self.target.y, arena_mode)
             diff = (math.degrees(math.atan2(-dy, dx)) % 360 - self.angle + 180) % 360 - 180
             self.angle = (self.angle + max(-self.turn_speed, min(self.turn_speed, diff))) % 360
@@ -377,19 +377,22 @@ class CaptureBeacon:
         self.life -= 1
         if self.life <= 0: return False
         if self.owner_side is None:
-            near = any(a.health > 0 and getattr(a, "downed_timer", 0) == 0 and wrapped_dist(self.x, self.y, a.x, a.y, arena_mode) < self.radius for a in allies)
-            if near:
+            capturer = next((a for a in allies if a and a.health > 0 and getattr(a, "downed_timer", 0) == 0 and wrapped_dist(self.x, self.y, a.x, a.y, arena_mode) < self.radius), None)
+            if capturer is not None:
                 self.prog += 1.5
                 if self.prog >= 100.0:
-                    self.owner_side, self.life = allies[0].side, 480
+                    self.owner_side, self.life = capturer.side, 480
                     for a in allies:
-                        if a.health > 0: a.health = min(a.max_hp, a.health + 18); a.shield = min(a.max_shield, a.shield + 28)
+                        if a and a.side == capturer.side and a.health > 0 and getattr(a, "downed_timer", 0) == 0:
+                            a.health = min(a.max_hp, a.health + 18)
+                            a.shield = min(a.max_shield, a.shield + 28)
                     fx.add_shockwave(self.x, self.y, GREEN, 130); fx.add_text(self.x, self.y - 36, "BEACON CAPTURED! +TURRET", GREEN); sfx.play("upgrade")
-            else: self.prog = max(0.0, self.prog - 0.5)
+            else:
+                self.prog = max(0.0, self.prog - 0.5)
         else:
             self.fire_t += 1
             if self.fire_t % 22 == 0 and enemies:
-                tgt = min((e for e in enemies if e.health > 0), key=lambda e: wrapped_dist(self.x, self.y, e.x, e.y, arena_mode), default=None)
+                tgt = min((e for e in enemies if e.health > 0 and getattr(e, "downed_timer", 0) == 0 and e.side != self.owner_side and wrapped_dist(self.x, self.y, e.x, e.y, arena_mode) < 580), key=lambda e: wrapped_dist(self.x, self.y, e.x, e.y, arena_mode), default=None)
                 if tgt:
                     dx, dy = wrapped_delta(self.x, self.y, tgt.x, tgt.y, arena_mode); ang = math.degrees(math.atan2(-dy, dx)) % 360; rad = math.radians(ang)
                     bullets.append({"x": self.x, "y": self.y, "vx": math.cos(rad) * 14.0, "vy": -math.sin(rad) * 14.0, "angle": ang, "life": 45, "damage": 11.0, "radius": 4.0, "side": self.owner_side, "color": GREEN, "shape": "bolt", "crit": False, "bounce": 0, "owner": None})

@@ -117,12 +117,12 @@ def world_invite_connect_screen(screen, canvas, viewport, clock, assets, db, sfx
         voice.update(sess, sess.my_slot, my_meta["name"])
         for ch in sess.pop_chat(): chat_log.append((ch["slot"], ch["name"], ch["txt"])); chat_log = chat_log[-3:]
         if 1 in sess.clients: saw_host = True
-        elif st == 'CONNECTED' and info['role'] == 'client':
+        elif st in ('WAITING_HOST', 'ROOM_READY', 'CONNECTED') and info['role'] == 'client':
             wait_host_by = min(wait_host_by, time.monotonic() + 10.0)
         if info["role"] == "client" and ((saw_host and 1 not in sess.clients) or (1 not in sess.clients and time.monotonic() > wait_host_by)):
             lobby._set_toast("HOST LEFT ROOM" if saw_host else "ROOM TIMED OUT", 3.5); break
         w_snap = lobby.get_snapshot()
-        if is_pub and info["role"] == "host" and st == "CONNECTED":
+        if is_pub and info["role"] == "host" and st in ("WAITING_HOST", "ROOM_READY", "CONNECTED"):
             if len(sess.clients) != last_cnt: last_cnt = len(sess.clients); last_pub = 0.0
             gap = 8.0 if lobby.room_pub_ok else 2.5
             if time.monotonic() - last_pub > gap:
@@ -195,7 +195,7 @@ def world_invite_connect_screen(screen, canvas, viewport, clock, assets, db, sfx
                 if w_snap["pending_out"] == p_dev: draw_aaa_btn(canvas, ib, "SENT", fonts["tiny"], GOLD, PANEL_BG)
                 else: draw_aaa_btn(canvas, ib, "INVITE", fonts["tiny"], GREEN, (16, 62, 42)); inv_btns.append((ib, p_dev))
         meta_ready = bool(sess.clients) and all(sl in sess.slots_meta for sl in sess.clients)
-        can_start = info["role"] == "host" and st == "CONNECTED" and len(sess.clients) >= 1 and meta_ready
+        can_start = info["role"] == "host" and st == "ROOM_READY" and len(sess.clients) >= 1 and meta_ready
         if can_start:
             draw_aaa_btn(canvas, go_r, "START MATCH >", fonts["ui_bold"], GREEN, (16, 68, 44), shimmer_t=pulse)
         elif st == "FAILED":
@@ -203,7 +203,7 @@ def world_invite_connect_screen(screen, canvas, viewport, clock, assets, db, sfx
         elif info["role"] == "host" and len(sess.clients) >= 1 and not meta_ready:
             draw_aaa_btn(canvas, go_r, "SYNCING SQUAD...", fonts["small"], GOLD)
         else:
-            draw_aaa_btn(canvas, go_r, "WAITING FOR FRIEND..." if st == "CONNECTED" else "CONNECTING...", fonts["small"], CYAN)
+            draw_aaa_btn(canvas, go_r, "WAITING FOR FRIEND..." if st in ("WAITING_HOST", "ROOM_READY", "CONNECTED") else "CONNECTING...", fonts["small"], CYAN)
         draw_aaa_btn(canvas, cancel_r, "LEAVE", fonts["ui_bold"], RED)
         viewport.present(screen, canvas)
         q, b, tap = tracker.process(viewport, sfx)

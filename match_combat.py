@@ -62,6 +62,9 @@ def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, f
             if dist_s < (shp.radius + b["radius"]):
                 if shp.reflect_timer > 0:
                     b["side"], b["vx"], b["vy"], b["color"] = shp.side, -b["vx"], -b["vy"], GREEN
+                    b["owner"] = shp
+                    b["angle"] = (b.get("angle", 0.0) + 180.0) % 360.0
+                    b["life"] = max(int(b.get("life", 20)), 36)
                     sfx.play("shield")
                     if shp is p1_ref and allow_meta:
                         unlock_achievement(db, "reflect_master", fx.add_achievement_toast)
@@ -89,7 +92,7 @@ def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, f
                     trigger_haptic(haptics_on, 14)
                 hit_done = True
                 break
-            elif (shp is p1_ref or (p2_ref and shp is p2_ref and shp.side == "left")) and not b.get("grazed") and dist_s < (shp.radius + b["radius"] + 26.0):
+            elif (shp in (p1_ref, p2_ref) or (p1_ref and shp.side == p1_ref.side)) and not b.get("grazed") and dist_s < (shp.radius + b["radius"] + 26.0):
                 b["grazed"] = True
                 shp.graze_count = getattr(shp, "graze_count", 0) + 1; shp.charge_overdrive(6.5, fx, sfx)
                 shp.shield = min(shp.max_shield, shp.shield + 1.5)
@@ -97,7 +100,9 @@ def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, f
                 fx.add_text(shp.x, shp.y - 34, "GRAZE +ULT", CYAN)
                 if shp is p1_ref: fx.trigger_edge_flash(CYAN, 4); trigger_haptic(haptics_on, 8)
                 sfx.play("click", min_gap=0.14)
-                if shp is p1_ref and allow_meta:
+                gs = getattr(shp, "_graze_shards", 0)
+                if (shp is p1_ref or (p1_ref and shp.side == p1_ref.side)) and allow_meta and gs < 120:
+                    shp._graze_shards = gs + 2
                     on_shard_cb(2)
         if hit_done and b in bullets:
             bullets.remove(b)
@@ -143,7 +148,7 @@ def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, f
                 if is_lan_host:
                     emit_lan_fx(lan_sess, {"t": "exp", "x": round(m.x, 1), "y": round(m.y, 1), "c": list(ORANGE), "r": 80, "sh": 7})
                     emit_lan_fx(lan_sess, {"t": "sfx", "k": "explosion"})
-                if m.side == "left" and allow_meta and not m.is_drone:
+                if (m.owner is p1_ref or (p1_ref and m.side == p1_ref.side)) and allow_meta and not m.is_drone:
                     unlock_achievement(db, "missile_ace", fx.add_achievement_toast)
                 missiles.remove(m)
                 break

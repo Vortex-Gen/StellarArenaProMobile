@@ -200,6 +200,9 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                 if hit_tap(rect, tap, slop=6, clip_rect=cr):
                     if ak == "bundle":
                         if pl["ad_required"]:
+                            ok_ad_now, _ = can_claim_ad_pack(db)
+                            if not ok_ad_now:
+                                status_msg, status_col = "AD PACK ON COOLDOWN", RED; sfx.play("error"); break
                             res = [False]; ok = ad_mgr.show_rewarded(screen, canvas, viewport, clock, fonts, sfx, db, pl["desc"], on_reward=lambda: res.__setitem__(0, purchase_store_bundle(db, pl["id"])[0]))
                             if getattr(ad_mgr, "last_status", "") == "QUIT": return QUIT_TOKEN
                             status_msg, status_col = ("REWARD CLAIMED!", GREEN) if (ok and res[0]) else ("AD UNAVAILABLE", RED)
@@ -212,26 +215,50 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                         ok, status_msg = {"skin": unlock_or_equip_skin, "trail": unlock_or_equip_trail, "kill_fx": unlock_or_equip_kill_fx}[ak](db, pl)
                         status_col = GREEN if ok else RED; sfx.play("upgrade" if ok else "error")
                     elif ak == "royale":
-                        def _finish_spin(mode_sp):
+                        def _reveal_spin(bt, bi, bc):
                             nonlocal crate_banner, status_msg, status_col
-                            ok, bt, bi, bc = open_supply_crate(db, "cyber", free_ad=True) if mode_sp in ("cyber_done", "free_spin_done") else (luck_royale_spin(db, free_ad=(mode_sp == "free_spin")) if "spin" in mode_sp else open_supply_crate(db, "standard", free_ad=(mode_sp == "free_crate")))
-                            if mode_sp == "free_spin_done" and ok: db["last_free_spin_ts"] = time.time(); save_db(db)
-                            if mode_sp == "free_crate" and ok: mark_free_crate_claimed(db)
-                            if ok: crate_banner = (bt, bi, bc); status_msg, status_col = f"{bt}: {bi}", bc; sfx.play("achievement")
-                            else: status_msg, status_col = bi, RED; sfx.play("error")
+                            crate_banner = (bt, bi, bc); status_msg, status_col = f"{bt}: {bi}", bc; sfx.play("achievement")
+                        def _start_aligned_spin(is_free):
+                            nonlocal wheel_ang, spin_vel, spin_cb, status_msg, status_col
+                            ok, bt, bi, bc = luck_royale_spin(db, free_ad=is_free)
+                            if not ok:
+                                status_msg, status_col = bi, RED; sfx.play("error"); return
+                            if is_free:
+                                db["last_free_spin_ts"] = time.time(); save_db(db)
+                            sl_map = {"MYTHIC DROP!": 5, "CHROMA SKIN!": 4, "KILL EFFECT!": 3, "NOVA CORES!": 1, "SHARD JACKPOT!": 0}
+                            s_idx = sl_map.get(bt, 2)
+                            v_sim, tot_d = 0.65, 0.0
+                            while v_sim > 0.02:
+                                tot_d += v_sim
+                                v_sim *= 0.93
+                                if v_sim <= 0.04:
+                                    break
+                            tgt_a = (-math.pi / 2.0 - (s_idx + 0.5) * (math.pi / 4.0)) % (math.pi * 2)
+                            wheel_ang = (tgt_a - tot_d) % (math.pi * 2)
+                            spin_vel, spin_cb = 0.65, (lambda bt=bt, bi=bi, bc=bc: _reveal_spin(bt, bi, bc))
                         if pl == "free_spin":
-                            def _on_free_spin_ad():
-                                nonlocal spin_vel, spin_cb
-                                db["last_free_spin_ts"] = time.time(); spin_vel, spin_cb = 0.65, (lambda: _finish_spin("cyber_done"))
-                            ad_mgr.show_rewarded(screen, canvas, viewport, clock, fonts, sfx, db, "LUCK ROYALE SPIN", on_reward=_on_free_spin_ad)
+                            if not can_claim_free_spin(db)[0]:
+                                status_msg, status_col = "FREE SPIN ON COOLDOWN", RED; sfx.play("error"); break
+                            ad_mgr.show_rewarded(screen, canvas, viewport, clock, fonts, sfx, db, "LUCK ROYALE SPIN", on_reward=lambda: _start_aligned_spin(True))
                             if getattr(ad_mgr, "last_status", "") == "QUIT": return QUIT_TOKEN
                         elif pl == "free_crate":
-                            ad_mgr.show_rewarded(screen, canvas, viewport, clock, fonts, sfx, db, "FREE RECON CRATE", on_reward=lambda: _finish_spin("free_crate"))
+                            if not can_claim_free_crate(db)[0]:
+                                status_msg, status_col = "FREE CRATE ON COOLDOWN", RED; sfx.play("error"); break
+                            def _on_fc():
+                                nonlocal crate_banner, status_msg, status_col
+                                ok, bt, bi, bc = open_supply_crate(db, "standard", free_ad=True)
+                                if ok:
+                                    mark_free_crate_claimed(db); crate_banner = (bt, bi, bc); status_msg, status_col = f"{bt}: {bi}", bc; sfx.play("achievement")
+                                else:
+                                    status_msg, status_col = bi, RED; sfx.play("error")
+                            ad_mgr.show_rewarded(screen, canvas, viewport, clock, fonts, sfx, db, "FREE RECON CRATE", on_reward=_on_fc)
                             if getattr(ad_mgr, "last_status", "") == "QUIT": return QUIT_TOKEN
                         elif pl == "cyber_spin":
-                            if db.get("gems", 0) < 15: status_msg, status_col = "NEED 15 NOVA CORES", RED; sfx.play("error")
-                            else: db["gems"] -= 15; spin_vel, spin_cb = 0.65, (lambda: _finish_spin("cyber_done"))
-                        else: _finish_spin("recon")
+                            _start_aligned_spin(False)
+                        else:
+                            ok, bt, bi, bc = open_supply_crate(db, "standard", free_ad=False)
+                            if ok: crate_banner = (bt, bi, bc); status_msg, status_col = f"{bt}: {bi}", bc; sfx.play("achievement")
+                            else: status_msg, status_col = bi, RED; sfx.play("error")
                     elif ak == "daily_login": ok, status_msg = claim_daily_login(db); status_col = GREEN if ok else RED; sfx.play("achievement" if ok else "error")
                     elif ak == "pass_tier": ok, status_msg = claim_pass_tier(db, pl); status_col = GREEN if ok else RED; sfx.play("achievement" if ok else "error")
                     break
