@@ -231,14 +231,28 @@ def draw_safe_header(canvas, fonts, title, back_txt="< BACK", right_txt=None, ri
     return back_r
 
 class ScrollView:
-    def __init__(self, rect): self.rect, self.scroll_y, self.max_scroll, self.vel_y, self.dragging = pygame.Rect(rect), 0.0, 0.0, 0.0, False
-    def set_content_height(self, total_h): self.max_scroll = max(0.0, float(total_h) - float(self.rect.height)); self.scroll_y = max(0.0, min(self.max_scroll, self.scroll_y))
+    def __init__(self, rect, horiz=False):
+        self.rect, self.horiz = pygame.Rect(rect), bool(horiz)
+        self.scroll_y, self.max_scroll, self.vel_y, self.dragging = 0.0, 0.0, 0.0, False
+    def set_content_size(self, total_sz):
+        span = float(self.rect.width if self.horiz else self.rect.height)
+        self.max_scroll = max(0.0, float(total_sz) - span)
+        self.scroll_y = max(0.0, min(self.max_scroll, self.scroll_y))
+    def set_content_height(self, total_h):
+        self.set_content_size(total_h)
     def step_inertia(self):
         if not self.dragging and abs(self.vel_y) > 0.3:
             self.scroll_y = max(0.0, min(self.max_scroll, self.scroll_y + self.vel_y)); self.vel_y *= 0.86
             if self.scroll_y <= 0.0 or self.scroll_y >= self.max_scroll: self.vel_y = 0.0
     def draw_scrollbar(self, canvas, col=CYAN):
         if self.max_scroll <= 2.0: return
+        if self.horiz:
+            tr = pygame.Rect(self.rect.x + 8, self.rect.bottom - 6, max(12, self.rect.width - 16), 5)
+            pygame.draw.rect(canvas, (24, 34, 58), tr, border_radius=3)
+            tw = max(36, int(tr.width * (self.rect.width / float(self.rect.width + self.max_scroll))))
+            tx = tr.x + int((tr.width - tw) * (self.scroll_y / max(1.0, self.max_scroll)))
+            pygame.draw.rect(canvas, col, (tx, tr.y, tw, tr.height), border_radius=3)
+            return
         tr = pygame.Rect(self.rect.right - 8, self.rect.y + 6, 5, self.rect.height - 12); pygame.draw.rect(canvas, (24, 34, 58), tr, border_radius=3)
         th = max(28, int(tr.height * (self.rect.height / float(self.rect.height + self.max_scroll))))
         pygame.draw.rect(canvas, col, (tr.x, tr.y + int((tr.height - th) * (self.scroll_y / max(1.0, self.max_scroll))), tr.width, th), border_radius=3)
@@ -247,9 +261,11 @@ class UITapTracker:
     def __init__(self): self.active_fid = self.down_pos = self.cur_pos = None; self.last_y = self.last_x = self.drag_dist = self.swipe_dx = 0.0; self.scrolling = False
     def pressed_pos(self): return None if (self.scrolling or self.cur_pos is None) else self.cur_pos
     def _ev_pos(self, ev, vp):
-        if ev.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP): return ("f", getattr(ev, "touch_id", 0), ev.finger_id), vp.norm_to_logical(ev.x, ev.y)
+        if ev.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
+            if getattr(vp, "sdl_scaled", False): return None, None
+            return ("f", getattr(ev, "touch_id", 0), ev.finger_id), vp.norm_to_logical(ev.x, ev.y)
         if ev.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEMOTION, pygame.MOUSEBUTTONUP):
-            if getattr(ev, "touch", False) or (ev.type != pygame.MOUSEMOTION and getattr(ev, "button", 1) != 1) or (ev.type == pygame.MOUSEMOTION and not getattr(ev, "buttons", (0,))[0]): return None, None
+            if (not getattr(vp, "sdl_scaled", False) and getattr(ev, "touch", False)) or (ev.type != pygame.MOUSEMOTION and getattr(ev, "button", 1) != 1) or (ev.type == pygame.MOUSEMOTION and not getattr(ev, "buttons", (0,))[0]): return None, None
             return "mouse", vp.screen_to_logical(*ev.pos)
         return None, None
     def process(self, viewport, sfx=None, scroll_views=None):
@@ -260,7 +276,9 @@ class UITapTracker:
             if ev.type == pygame.MOUSEWHEEL:
                 mp = viewport.screen_to_logical(*pygame.mouse.get_pos())
                 for sv in sv_list:
-                    if sv.rect.collidepoint(*mp): sv.scroll_y = max(0.0, min(sv.max_scroll, sv.scroll_y - ev.y * 48))
+                    if sv.rect.collidepoint(*mp):
+                        step = (-getattr(ev, "x", 0) * 64) if (sv.horiz and getattr(ev, "x", 0)) else (ev.y * (64 if sv.horiz else 48))
+                        sv.scroll_y = max(0.0, min(sv.max_scroll, sv.scroll_y - step))
                 continue
             fid, pos = self._ev_pos(ev, viewport)
             if fid is None or pos is None: continue
@@ -276,7 +294,8 @@ class UITapTracker:
                 if self.drag_dist > 20.0:
                     for sv in sv_list:
                         if sv.max_scroll > 0 and sv.rect.collidepoint(*self.down_pos):
-                            self.scrolling = sv.dragging = True; sv.scroll_y = max(0.0, min(sv.max_scroll, sv.scroll_y - dy)); sv.vel_y = -dy * 0.75
+                            step_d = dx if sv.horiz else dy
+                            self.scrolling = sv.dragging = True; sv.scroll_y = max(0.0, min(sv.max_scroll, sv.scroll_y - step_d)); sv.vel_y = -step_d * 0.75
             elif ev.type in (pygame.FINGERUP, pygame.MOUSEBUTTONUP) and fid == self.active_fid:
                 if not self.scrolling and self.drag_dist <= 36.0 and self.down_pos is not None: tap_pair = (self.down_pos, (lx, ly))
                 self.active_fid = self.down_pos = self.cur_pos = None; self.scrolling = False

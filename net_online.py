@@ -201,6 +201,7 @@ class _MiniWS:
         self.use_tls = (u.scheme == "https")
         self.path = path
         self.state = "CONNECTING"
+        self.stage = "RESOLVING"
         self.error = ""
         self._stop = threading.Event()
         self._lock = threading.Lock()
@@ -317,8 +318,10 @@ class _MiniWS:
             else:
                 sock = socket.create_connection((self.host, self.port), timeout=6.0)
             self._sock = sock
+            self.stage = "CONNECTING"
             rx_buf = self._handshake(sock)
             sock.settimeout(2.0)
+            self.stage = "OPEN"
             self.state = "OPEN"
             frag_buf = bytearray()
             frag_op = 0
@@ -750,6 +753,8 @@ class OnlineSession:
         self._manual_close = False
         self._reconnect_tries = 0
         self._next_reconnect_at = 0.0
+        self.rtt_ms = 0
+        self._last_hb_ts = 0.0
 
     def open_room(self, room_id, role, my_slot, my_meta=None, lan_mode="COOP_WAVE", arena_mode="walls", hk=""):
         self.close()
@@ -832,6 +837,10 @@ class OnlineSession:
             self.error = self.ws.error or "CONNECTION LOST"
             self.connected = False
             return
+        now = time.monotonic()
+        if self.ws.state == "OPEN" and self.clients and (now - self._last_hb_ts) > 1.5:
+            self._last_hb_ts = now
+            self.send_json({"type": "hb", "t": round(now, 4)})
         for msg in self.ws.pop_all():
             self._handle_ws_msg(msg)
 
@@ -840,6 +849,14 @@ class OnlineSession:
         if to is not None and int(to) != self.my_slot:
             return
         t = msg.get("type")
+        if t == "hb":
+            if "t" in msg and "_slot" in msg:
+                self.send_json({"type": "hba", "t": msg["t"]}, slot=int(msg["_slot"]))
+            return
+        if t == "hba":
+            if "t" in msg:
+                self.rtt_ms = max(1, min(999, int((time.monotonic() - float(msg["t"])) * 1000)))
+            return
         if t == "peers":
             if msg.get("you"):
                 old_sl = self.my_slot
@@ -1035,6 +1052,27 @@ class OnlineSession:
         self.role, self.my_slot, self.room_id, self._ws_path = None, 1, "", ""
         self._reconnect_tries = 0
         self._next_reconnect_at = 0.0
+        self.rtt_ms = 0
+        self._last_hb_ts = 0.0
+
+    def get_conn_stage(self):
+        if not self.ws:
+            return "IDLE"
+        st = self.poll_connect()
+        if st == "FAILED":
+            return "FAILED"
+        if st == "CONNECTING":
+            return "CONNECTING" if self._reconnect_tries > 0 else getattr(self.ws, "stage", "RESOLVING")
+        if st == "WAITING_HOST":
+            return "HANDSHAKE"
+        if st == "ROOM_READY":
+            if self.role == "host":
+                if self.clients and all(sl in self.slots_meta for sl in self.clients):
+                    return "LIVE"
+            elif 1 in self.slots_meta and getattr(self, "_host_confirmed_me", False):
+                return "LIVE"
+            return "SYNCING"
+        return "IDLE"
 
     def send_ping(self, txt):
         pkt = {"slot": self.my_slot, "txt": str(txt)[:18]}

@@ -254,12 +254,38 @@ def luck_royale_spin(db, free_ad=False):
     return open_supply_crate(db, "cyber", free_ad=True)
 
 
+PILOT_PASS_MAX_TIER = 20
+
+
+def pass_tier_reward(tier, mult=1):
+    t = max(1, int(tier))
+    if t % 5 == 0:
+        g = (15 if t == 5 else (20 if t == 10 else (25 if t == 15 else 40))) * int(mult)
+        return "gems", g, f"+{g} CORES"
+    s = (120 + t * 20) * int(mult)
+    return "shards", s, f"+{s} SHARDS"
+
+
+def get_pilot_pass_tiers(db):
+    pxp = int(db.get("pilot_pass_xp", 0))
+    cl = set(db.get("claimed_pass_tiers", []))
+    mult = 2 if db.get("vip_pass") else 1
+    tiers = []
+    for t in range(1, PILOT_PASS_MAX_TIER + 1):
+        req = t * 300
+        kind, amt, rtxt = pass_tier_reward(t, mult)
+        tiers.append({"tier": t, "req_xp": req, "kind": kind, "amount": amt, "reward_txt": rtxt, "unlocked": pxp >= req, "claimed": t in cl, "milestone": (t % 5 == 0)})
+    return tiers
+
+
 def claim_pass_tier(db, tier):
-    req = tier * 300
+    t = int(tier)
+    if t < 1 or t > PILOT_PASS_MAX_TIER: return False, "INVALID TIER"
+    req = t * 300
     if db.get("pilot_pass_xp", 0) < req: return False, f"NEED {req} PASS XP"
     cl = db.setdefault("claimed_pass_tiers", [])
-    if tier in cl: return False, "ALREADY CLAIMED"
-    cl.append(tier); mult = 2 if db.get("vip_pass") else 1
-    if tier % 5 == 0: g = 15 * mult; db["gems"] = db.get("gems", 0) + g; msg = f"TIER {tier}: +{g} CORES!"
-    else: s = (120 + tier * 20) * mult; db["shards"] = db.get("shards", 0) + s; msg = f"TIER {tier}: +{s} SHARDS!"
-    save_db(db); return True, msg
+    if t in cl: return False, "ALREADY CLAIMED"
+    cl.append(t)
+    kind, amt, rtxt = pass_tier_reward(t, 2 if db.get("vip_pass") else 1)
+    db[kind] = db.get(kind, 0) + amt
+    save_db(db); return True, f"TIER {t}: {rtxt}!"

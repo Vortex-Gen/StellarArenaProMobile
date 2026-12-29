@@ -93,6 +93,7 @@ class LanSession:
         self.rematch_slots = set()
         self._rx_buf, self._tx_buf, self._tx_drop = b"", b"", b""
         self._events, self._pings, self._audio, self._chats = [], [], [], []
+        self.rtt_ms = 0
         self._last_bcast = self._last_state_ts = self._last_rx_ts = self._last_hb_tx = 0.0
         self._room_name, self._connect_state, self._connect_sock, self._connect_err = "STELLAR SQUAD", "IDLE", None, ""
 
@@ -313,7 +314,7 @@ class LanSession:
                 self._last_hb_tx = now
                 for sl in list(self.clients.keys()):
                     if not self._client_tx.get(sl) and not self._client_drop.get(sl):
-                        self.send_json({"type": "hb"}, slot=sl, droppable=True)
+                        self.send_json({"type": "hb", "t": round(now, 4)}, slot=sl, droppable=True)
             for slot, cs in list(self.clients.items()):
                 if self._client_tx.get(slot):
                     rem, ok = self._flush_sock(cs, self._client_tx[slot])
@@ -351,7 +352,7 @@ class LanSession:
         elif self.conn_sock:
             if now - self._last_hb_tx > 1.2 and not self._tx_buf and not self._tx_drop:
                 self._last_hb_tx = now
-                self.send_json({"type": "hb"}, droppable=True)
+                self.send_json({"type": "hb", "t": round(now, 4)}, droppable=True)
             if self._tx_buf:
                 self._tx_buf, ok = self._flush_sock(self.conn_sock, self._tx_buf)
                 if not ok:
@@ -388,6 +389,12 @@ class LanSession:
     def _handle_host_msg(self, slot, msg):
         t = msg.get("type")
         if t == "hb":
+            if "t" in msg:
+                self.send_json({"type": "hba", "t": msg["t"]}, slot=slot, droppable=True)
+            return
+        if t == "hba":
+            if "t" in msg:
+                self.rtt_ms = max(1, min(999, int((time.monotonic() - float(msg["t"])) * 1000)))
             return
         if t == "meta":
             d = msg.get("d")
@@ -427,6 +434,12 @@ class LanSession:
     def _handle_client_msg(self, msg):
         t = msg.get("type")
         if t == "hb":
+            if "t" in msg:
+                self.send_json({"type": "hba", "t": msg["t"]}, droppable=True)
+            return
+        if t == "hba":
+            if "t" in msg:
+                self.rtt_ms = max(1, min(999, int((time.monotonic() - float(msg["t"])) * 1000)))
             return
         if t == "assign":
             self.my_slot = int(msg.get("slot", 2))
@@ -531,4 +544,24 @@ class LanSession:
         self.start_payload = self.peer_meta = self.latest_match_over = None
         self.latest_input, self.latest_state = {}, {}
         self.connected = self.match_started = False
+        self.rtt_ms = 0
         self.peer_wants_rematch = self.peer_perk_ready = self.host_wave_go = self._host_rematch = False
+
+    def get_conn_stage(self, connecting=False):
+        if connecting:
+            return "CONNECTING"
+        if self.role is None:
+            return "DISCOVERING" if self.udp_sock else "IDLE"
+        if self.role == "client":
+            if not self.connected:
+                return "DISCOVERING" if self.udp_sock else "IDLE"
+            if not self.slots_meta:
+                return "HANDSHAKE"
+            if self.my_slot not in self.slots_meta:
+                return "SYNCING"
+            return "LIVE"
+        if not self.clients:
+            return "DISCOVERING"
+        if not all(sl in self.slots_meta for sl in self.clients):
+            return "SYNCING"
+        return "LIVE"

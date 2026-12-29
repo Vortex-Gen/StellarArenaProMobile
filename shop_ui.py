@@ -3,7 +3,12 @@ from assets_loader import draw_screen_bg, get_tinted_ship_pack, get_ui_icon, get
 from config import WIDTH, HEIGHT, PANEL_BG, CYAN, YELLOW, GREEN, MAGENTA, RED, WHITE, GRAY, GOLD, PURPLE, ORANGE, SKINS_CONFIG, TRAILS_CONFIG, CRATES_CONFIG, KILL_FX_CONFIG, SHIP_CONFIG
 from lifecycle import QUIT_TOKEN
 from monetization import STORE_BUNDLES, purchase_store_bundle, can_claim_free_crate, mark_free_crate_claimed, can_claim_free_spin, can_claim_ad_pack, get_ad_manager
-from progression import unlock_or_equip_skin, unlock_or_equip_trail, unlock_or_equip_kill_fx, get_flash_deal, buy_flash_deal, get_daily_login_status, claim_daily_login, open_supply_crate, luck_royale_spin, claim_pass_tier, redeem_gift_code
+from progression import unlock_or_equip_skin, unlock_or_equip_trail, unlock_or_equip_kill_fx, get_flash_deal, buy_flash_deal, get_daily_login_status, claim_daily_login, open_supply_crate, luck_royale_spin, claim_pass_tier, redeem_gift_code, get_pilot_pass_tiers, PILOT_PASS_MAX_TIER
+
+def clamp_pass_scroll(scroll_x, view_w, total_tiers=PILOT_PASS_MAX_TIER, card_w=184, gap=12):
+    total_w = max(0, int(total_tiers) * (int(card_w) + int(gap)) - int(gap))
+    max_sc = max(0.0, float(total_w - int(view_w)))
+    return max(0.0, min(max_sc, float(scroll_x))), max_sc
 from storage import load_settings, save_db
 from ui_kit import fit_surf, wrap_text, draw_aaa_btn, draw_aaa_card, draw_glass_panel, draw_safe_header, draw_volumetric_rays, ScrollView, UITapTracker, hit_tap
 
@@ -50,6 +55,8 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
     status_msg, status_col, crate_banner, pulse, wheel_ang, spin_vel, spin_cb = "", CYAN, None, 0.0, 0.0, 0.0, None
     tracker, tab_rects = UITapTracker(), [pygame.Rect(44 + i * 298, 96, 286, 48) for i in range(4)]
     sv, skin_sv = ScrollView(pygame.Rect(44, 156, WIDTH - 88, HEIGHT - 208)), ScrollView(pygame.Rect(456, 206, 780, HEIGHT - 258))
+    pass_sv = ScrollView(pygame.Rect(52, 492, WIDTH - 104, 174), horiz=True)
+    pass_prev_r, pass_next_r = pygame.Rect(WIDTH - 188, 448, 56, 36), pygame.Rect(WIDTH - 122, 448, 56, 36)
     wheel_icons = [get_ui_icon(assets, wk, 30) for wk in ("icon_shard", "icon_core", "pu_overdrive", "chip_overclock", "crate_recon", "ks_hypernova", "pu_shield", "pu_nuke")]
     cyb_84, cyb_64, rec_64 = get_ui_icon(assets, "crate_cyber", 84), get_ui_icon(assets, "crate_cyber", 64), get_ui_icon(assets, "crate_recon", 64)
     mega_ic = get_ui_icon(assets, "ui_daily_megapack", 84)
@@ -151,7 +158,7 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                 bs = fit_surf(f"REWARD: {bt} -> {bi}", fonts["ui_bold"], bc, 710); canvas.blit(bs, (br.centerx - bs.get_width() // 2, br.centery - bs.get_height() // 2))
 
         elif active_tab == "PASS & DAILY":
-            sv.set_content_height(560); canvas.set_clip(sv.rect); y0 = int(162 - sv.scroll_y)
+            sv.scroll_y = 0.0; sv.set_content_height(sv.rect.height); y0 = 162
             can_claim, next_day, rewards = get_daily_login_status(db); canvas.blit(fonts["h2"].render("7-DAY DAILY CHECK-IN", True, GREEN), (52, y0))
             for idx, (rk_d, _, rlbl) in enumerate(rewards):
                 dn = idx + 1; cur, is_7 = (dn == next_day), (dn == 7)
@@ -165,23 +172,35 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
                     dic = co_34 if rk_d == "gems" else (st_34 if rk_d == "skin" else sh_34)
                     if dic: canvas.blit(dic, (dr.x + 12, dr.centery - 17))
                     canvas.blit(fonts["ui_bold"].render(f"DAY {dn}", True, WHITE), (dr.x + 56, dr.y + 14)); canvas.blit(fit_surf(rlbl, fonts["small"], CYAN, dr.width - 66), (dr.x + 56, dr.y + 44))
-            cdl = pygame.Rect(52, y0 + 230, 360, 48); draw_aaa_btn(canvas, cdl, f"CLAIM DAY {next_day}" if can_claim else "CHECK-IN DONE", fonts["ui_bold"], GREEN if can_claim else GRAY, (16, 54, 42) if can_claim else PANEL_BG)
-            if can_claim: actions.append((cdl, ("daily_login", None), sv.rect))
-            pxp, cl_t = db.get("pilot_pass_xp", 0), db.get("claimed_pass_tiers", []); canvas.blit(fit_surf(f"PILOT PASS (XP: {pxp})", fonts["h2"], GOLD, WIDTH - 120), (52, y0 + 292))
-            for tier in range(1, 7):
-                tr, unl, is_cl = pygame.Rect(52 + (tier - 1) * 196, y0 + 334, 184, 170), pxp >= tier * 300, tier in cl_t
-                draw_aaa_card(canvas, tr, GOLD if unl else GRAY, unl, 12, 210)
-                t1, t2, t3 = fonts["ui_bold"].render(f"TIER {tier}", True, GOLD), fonts["hud"].render(f"{tier*300} XP", True, GRAY), fit_surf("+15 CORES" if tier % 5 == 0 else f"+{120+tier*20} SH", fonts["small"], CYAN, 160)
-                canvas.blit(t1, (tr.centerx - t1.get_width() // 2, tr.y + 14)); canvas.blit(t2, (tr.centerx - t2.get_width() // 2, tr.y + 44)); canvas.blit(t3, (tr.centerx - t3.get_width() // 2, tr.y + 78))
-                cb = pygame.Rect(tr.x + 14, tr.bottom - 48, tr.width - 28, 36); draw_aaa_btn(canvas, cb, "CLAIMED" if is_cl else ("CLAIM" if unl else "LOCKED"), fonts["small"], GREEN if (unl and not is_cl) else GRAY)
-                if unl and not is_cl: actions.append((cb, ("pass_tier", tier), sv.rect))
-            canvas.set_clip(None); sv.draw_scrollbar(canvas, GOLD)
+            cdl = pygame.Rect(52, y0 + 230, 360, 46); draw_aaa_btn(canvas, cdl, f"CLAIM DAY {next_day}" if can_claim else "CHECK-IN DONE", fonts["ui_bold"], GREEN if can_claim else GRAY, (16, 54, 42) if can_claim else PANEL_BG)
+            if can_claim: actions.append((cdl, ("daily_login", None), None))
+            pxp, pt_list = db.get("pilot_pass_xp", 0), get_pilot_pass_tiers(db)
+            pass_sv.set_content_size(len(pt_list) * 196 - 12)
+            pass_sv.scroll_y, _ = clamp_pass_scroll(pass_sv.scroll_y, pass_sv.rect.width, len(pt_list))
+            canvas.blit(fit_surf(f"PILOT PASS TIERS 1-{PILOT_PASS_MAX_TIER} (XP: {pxp})", fonts["h2"], GOLD, WIDTH - 280), (52, 450))
+            draw_aaa_btn(canvas, pass_prev_r, "<", fonts["ui_bold"], CYAN if pass_sv.scroll_y > 2 else GRAY)
+            draw_aaa_btn(canvas, pass_next_r, ">", fonts["ui_bold"], CYAN if pass_sv.scroll_y < pass_sv.max_scroll - 2 else GRAY)
+            canvas.set_clip(pass_sv.rect)
+            for td in pt_list:
+                tier = td["tier"]
+                tr = pygame.Rect(int(pass_sv.rect.x + (tier - 1) * 196 - pass_sv.scroll_y), pass_sv.rect.y, 184, 162)
+                if tr.right < pass_sv.rect.x or tr.x > pass_sv.rect.right: continue
+                unl, is_cl, col_t = td["unlocked"], td["claimed"], (GOLD if td["milestone"] else CYAN)
+                draw_aaa_card(canvas, tr, col_t if unl else GRAY, unl or td["milestone"], 12, 215 if unl else 185)
+                t1 = fonts["ui_bold"].render(f"TIER {tier}", True, GOLD if td["milestone"] else WHITE)
+                t2 = fonts["hud"].render(f"{td['req_xp']} XP", True, GRAY)
+                t3 = fit_surf(td["reward_txt"], fonts["small"], GOLD if td["milestone"] else CYAN, 164)
+                canvas.blit(t1, (tr.centerx - t1.get_width() // 2, tr.y + 12)); canvas.blit(t2, (tr.centerx - t2.get_width() // 2, tr.y + 42)); canvas.blit(t3, (tr.centerx - t3.get_width() // 2, tr.y + 74))
+                cb = pygame.Rect(tr.x + 14, tr.bottom - 46, tr.width - 28, 36)
+                draw_aaa_btn(canvas, cb, "CLAIMED" if is_cl else ("CLAIM" if unl else "LOCKED"), fonts["small"], GREEN if (unl and not is_cl) else GRAY)
+                if unl and not is_cl: actions.append((cb, ("pass_tier", tier), pass_sv.rect))
+            canvas.set_clip(None); pass_sv.draw_scrollbar(canvas, GOLD)
 
         if status_msg:
             sm = fit_surf(status_msg, fonts["ui_bold"], status_col, WIDTH - 140); pill = pygame.Rect(WIDTH // 2 - sm.get_width() // 2 - 22, HEIGHT - 46, sm.get_width() + 44, 38)
             draw_glass_panel(canvas, pill, status_col, 235, 10); canvas.blit(sm, (pill.centerx - sm.get_width() // 2, pill.centery - sm.get_height() // 2))
         viewport.present(screen, canvas)
-        quit_req, back_req, tap = tracker.process(viewport, sfx, [active_sv])
+        quit_req, back_req, tap = tracker.process(viewport, sfx, [pass_sv] if active_tab == "PASS & DAILY" else [active_sv])
         if tracker.down_pos is None: swipe_lock = False
         elif active_tab == "SKINS & FX" and not swipe_lock and pb.collidepoint(*tracker.down_pos) and tracker.cur_pos and abs(tracker.cur_pos[0] - tracker.down_pos[0]) > 48.0:
             prev_idx = (prev_idx + (-1 if tracker.swipe_dx > 0 else 1)) % len(ship_keys); fx_slide = -90.0 if tracker.swipe_dx > 0 else 90.0; swipe_lock = True; sfx.play("click")
@@ -191,6 +210,9 @@ def store_and_pass_screen(screen, canvas, viewport, clock, assets, db, sfx, sele
             if hit_tap(back_r, tap): sfx.play("click"); return None
             if active_tab == "SKINS & FX" and hit_tap(prv_sh_r, tap): prev_idx = (prev_idx - 1) % len(ship_keys); fx_slide = -90.0; sfx.play("click"); continue
             if active_tab == "SKINS & FX" and hit_tap(nxt_sh_r, tap): prev_idx = (prev_idx + 1) % len(ship_keys); fx_slide = 90.0; sfx.play("click"); continue
+            if active_tab == "PASS & DAILY":
+                if hit_tap(pass_prev_r, tap): pass_sv.scroll_y, _ = clamp_pass_scroll(pass_sv.scroll_y - 588, pass_sv.rect.width); sfx.play("click"); continue
+                if hit_tap(pass_next_r, tap): pass_sv.scroll_y, _ = clamp_pass_scroll(pass_sv.scroll_y + 588, pass_sv.rect.width); sfx.play("click"); continue
             if active_tab == "SKINS & FX":
                 for pr, cname in fx_pills:
                     if hit_tap(pr, tap): fx_cat = cname; skin_sv.scroll_y = 0.0; sfx.play("click"); break
