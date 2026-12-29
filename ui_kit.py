@@ -9,7 +9,7 @@ from config import WIDTH, HEIGHT, PANEL_BG, CYAN, GOLD, GREEN, WHITE, GRAY, DARK
 from lifecycle import handle_common_event, is_back_event, QUIT_TOKEN
 from storage import save_db
 
-_FIT_CACHE, _GLASS_CACHE, _SHEEN_CACHE, _BTN_CACHE = LRUDict(280), LRUDict(220), LRUDict(32), LRUDict(400)
+_FIT_CACHE, _GLASS_CACHE, _SHEEN_CACHE, _BTN_CACHE, _ICON_SC_CACHE = LRUDict(280), LRUDict(220), LRUDict(32), LRUDict(400), LRUDict(64)
 
 def fit_surf(text, font, color, max_w, alt_font=None):
     key = (id(font), str(text), tuple(color[:3]), int(max_w), id(alt_font) if alt_font else 0)
@@ -156,7 +156,7 @@ def _bake_btn_surf(rw, rh, base, bcol, alpha, pressed, accent_bar):
         d.line([(r.x + c + 4, r.y + 2), (r.right - c - 4, r.y + 2)], fill=(255, 255, 255, 190), width=2)
         d.line([(r.x + c + 6, r.bottom - 2), (r.right - c - 6, r.bottom - 2)], fill=(*bcol[:3], 255), width=2)
         if accent_bar: d.rounded_rectangle((r.x + 7, r.y + 9, r.x + 12, r.bottom - 9), radius=2, fill=(*bcol[:3], 255))
-        return pygame.image.fromstring(im.tobytes(), im.size, "RGBA").convert_alpha()
+        return _fin_alpha(pygame.image.fromstring(im.tobytes(), im.size, "RGBA"))
     gp = pygame.Surface((rw + 10, rh + 12), pygame.SRCALPHA)
     lr = pygame.Rect(5, 3, rw, rh); lp = _chamfer_pts(lr, 10)
     if not pressed: pygame.draw.polygon(gp, (2, 4, 12, min(200, alpha)), _chamfer_pts(lr.move(0, 4), 10))
@@ -194,10 +194,21 @@ def draw_aaa_btn(surf, rect, text, font, border_col, bg_col=(16, 26, 50), text_c
     if badge:
         pygame.draw.circle(surf, RED, (r.right - 10, r.y + 10), 7); pygame.draw.circle(surf, WHITE, (r.right - 10, r.y + 10), 7, 1)
 
+def _cached_ui_icon(ui_icons, key, size):
+    raw = ui_icons.get(key) if ui_icons else None
+    if raw is None: return None
+    if raw.get_size() == (size, size): return raw
+    ck = (key, size)
+    hit = _ICON_SC_CACHE.get_hit(ck)
+    if hit is not None and hit[0] is raw:
+        return hit[1]
+    img = pygame.transform.smoothscale(raw, (size, size))
+    _ICON_SC_CACHE[ck] = (raw, img)
+    return img
+
 def draw_rank_badge(surf, cx, cy, tier_name, col, size=22, ui_icons=None):
-    ic = ui_icons.get(f"rank_{tier_name.lower()}") if ui_icons else None
-    if ic:
-        sz = max(24, int(size * 2.2)); img = pygame.transform.smoothscale(ic, (sz, sz)) if ic.get_width() != sz else ic
+    img = _cached_ui_icon(ui_icons, f"rank_{tier_name.lower()}", max(24, int(size * 2.2)))
+    if img:
         surf.blit(img, img.get_rect(center=(cx, cy)).topleft); return
     s = size
     pts = [(cx, cy - s), (cx + s, cy - s // 3), (cx + int(s * 0.7), cy + int(s * 0.75)), (cx, cy + s), (cx - int(s * 0.7), cy + int(s * 0.75)), (cx - s, cy - s // 3)]
@@ -205,8 +216,8 @@ def draw_rank_badge(surf, cx, cy, tier_name, col, size=22, ui_icons=None):
 
 def draw_star_row(surf, cx, cy, stars, max_stars=3, size=48, ui_icons=None):
     gap = size + 16; x0 = cx - ((max_stars - 1) * gap) // 2
-    on_ic = pygame.transform.smoothscale(ui_icons["ui_star_on"], (size, size)) if (ui_icons and ui_icons.get("ui_star_on")) else None
-    off_ic = pygame.transform.smoothscale(ui_icons["ui_star_off"], (size, size)) if (ui_icons and ui_icons.get("ui_star_off")) else None
+    on_ic = _cached_ui_icon(ui_icons, "ui_star_on", size)
+    off_ic = _cached_ui_icon(ui_icons, "ui_star_off", size)
     for i in range(max_stars):
         sc = x0 + i * gap; sy = cy - (6 if (max_stars == 3 and i == 1) else 0); ic = on_ic if i < stars else off_ic
         if ic: surf.blit(ic, ic.get_rect(center=(sc, sy)).topleft)

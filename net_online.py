@@ -268,7 +268,8 @@ class _MiniWS:
         end = raw.find(b"\r\n\r\n")
         lines = raw[:end].decode("latin-1", errors="ignore").split("\r\n")
         if not lines or " 101 " not in (lines[0] + " "):
-            raise RuntimeError(f"WS reject: {lines[0] if lines else 'empty'}")
+            body_hint = raw[end + 4:end + 68].decode("latin-1", errors="ignore").strip()
+            raise RuntimeError(f"WS reject: {lines[0] if lines else 'empty'}" + (f" ({body_hint})" if body_hint else ""))
         hdrs = {}
         for ln in lines[1:]:
             if ":" in ln:
@@ -656,14 +657,10 @@ class WorldLobby:
     def open_public_room(self, room_id, mode="COOP_WAVE", arena="walls", cnt=1, close=False):
         with self._lock: prof, tok = dict(self._profile), self._tok
         if close: self.room_pub_ok = False
-        def _work():
-            nonlocal tok
+        def _work(tok=tok):
             try:
-                if not tok and prof.get("dev"):
-                    pr = _http_post_json("/lobby/ping", prof)
-                    if pr.get("ok") and pr.get("tok"):
-                        tok = str(pr["tok"])
-                        with self._lock: self._tok, self.online_ok = tok, True
+                if prof.get("dev"):
+                    tok = self._ensure_tok(prof, tok)
                 res = _http_post_json("/lobby/room_open", {"room_id": str(room_id), "dev": prof["dev"], "tok": tok, "host_name": prof["name"], "mode": str(mode), "arena": str(arena), "cnt": int(cnt), "close": bool(close)})
                 if not close:
                     self.room_pub_ok = bool(res.get("ok"))
@@ -776,6 +773,9 @@ class OnlineSession:
 
     def _try_reconnect(self):
         if self._manual_close or not self._ws_path:
+            return False
+        low_e = str(getattr(self.ws, "error", "") or "").lower()
+        if any(tok in low_e for tok in ("403", "409", "room full", "host active", "forbidden")):
             return False
         now = time.monotonic()
         if self._reconnect_tries >= 3:

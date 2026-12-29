@@ -307,8 +307,17 @@ def draw_lan_enemies(surface, ships_assets, en_snap, arena_mode):
                 mg = _get_glow(tcol, int(12 + 12 * prog), max_alpha=int(120 + 96 * prog))
                 surface.blit(mg, (mx - mg.get_width() // 2, my - mg.get_height() // 2))
                 if tg_t > 12 or (tg_t // 2) % 2 == 0:
-                    pygame.draw.line(surface, tcol, (mx, my), (int(sx + ux * 1150), int(sy + uy * 1150)), 2 if tg_t <= 20 else 1)
-                    tx_r, ty_r = int(sx + ux * 420), int(sy + uy * 420)
+                    ex_w, ey_w = float(e["x"]) + ux * 1150, float(e["y"]) + uy * 1150
+                    lw = 2 if tg_t <= 20 else 1
+                    pygame.draw.line(surface, tcol, (mx, my), (int(ex_w), int(ey_w)), lw)
+                    if arena_mode == "warp":
+                        w_ox = -ARENA_W if ex_w > ARENA_W else (ARENA_W if ex_w < 0 else 0)
+                        w_oy = -ARENA_H if ey_w > ARENA_H else (ARENA_H if ey_w < 0 else 0)
+                        if w_ox or w_oy:
+                            pygame.draw.line(surface, tcol, (mx + w_ox, my + w_oy), (int(ex_w + w_ox), int(ey_w + w_oy)), lw)
+                    tx_w, ty_w = float(e["x"]) + ux * 420, float(e["y"]) + uy * 420
+                    tx_r = int(tx_w % ARENA_W) if arena_mode == "warp" else int(tx_w)
+                    ty_r = int(ty_w % ARENA_H) if arena_mode == "warp" else int(ty_w)
                     pygame.draw.polygon(surface, tcol, [(tx_r, ty_r - 9), (tx_r + 9, ty_r), (tx_r, ty_r + 9), (tx_r - 9, ty_r)], 1)
             if sg > 0:
                 for sxb, syb in ((-1, -1), (1, -1), (-1, 1), (1, 1)):

@@ -1,9 +1,13 @@
 import math
-import json, socket, threading, time
+import json, socket, threading, time, weakref
 from paths import is_android
 from platform_android import acquire_multicast_lock, release_multicast_lock
 
 LAN_TCP_PORT, LAN_UDP_PORT, MAX_LAN_PLAYERS = 45454, 45455, 4
+_ACTIVE_LAN_SESSIONS = weakref.WeakSet()
+
+def get_active_lan_sessions():
+    return [s for s in list(_ACTIVE_LAN_SESSIONS) if s.connected or s.role == "host"]
 
 def _all_local_ips():
     ips = []
@@ -95,7 +99,9 @@ class LanSession:
         self._events, self._pings, self._audio, self._chats = [], [], [], []
         self.rtt_ms = 0
         self._last_bcast = self._last_state_ts = self._last_rx_ts = self._last_hb_tx = 0.0
+        self._last_poll_ts = time.monotonic()
         self._room_name, self._connect_state, self._connect_sock, self._connect_err = "STELLAR SQUAD", "IDLE", None, ""
+        _ACTIVE_LAN_SESSIONS.add(self)
 
     def host(self, room_name="STELLAR SQUAD", host_meta=None, lan_mode="COOP_WAVE", arena_mode="walls"):
         self.close()
@@ -282,6 +288,11 @@ class LanSession:
 
     def poll(self):
         now = time.monotonic()
+        if self._last_poll_ts > 0.0 and now - self._last_poll_ts > 1.5:
+            self._last_rx_ts = now
+            for k_rx in list(self._client_last_rx.keys()):
+                self._client_last_rx[k_rx] = now
+        self._last_poll_ts = now
         if self.role == "host":
             if self.udp_sock and not self.match_started and now - self._last_bcast > 0.75:
                 self._last_bcast = now

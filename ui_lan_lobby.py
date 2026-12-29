@@ -25,6 +25,33 @@ def lan_stepper_state(sess, role, connecting=False, host_dropped=False):
     return idx, stg, "", col
 
 
+def compute_lobby_bar_rects(sx_pad, rx_pad):
+    avail_w = WIDTH - sx_pad - rx_pad
+    gap_top = 10
+    top_u = avail_w - gap_top * 4
+    tw = [int(top_u * 0.27), int(top_u * 0.15), int(top_u * 0.18), int(top_u * 0.19)]
+    tw.append(top_u - sum(tw))
+    tx = sx_pad
+    top_r = []
+    for w in tw:
+        top_r.append(pygame.Rect(tx, 96, w, 46))
+        tx += w + gap_top
+    launch_w = min(446, int(avail_w * 0.36))
+    launch_r = pygame.Rect(WIDTH - rx_pad - launch_w, 628, launch_w, 62)
+    gap_bot = 8
+    left_u = (launch_r.x - 10) - sx_pad - gap_bot * 5
+    bw = [int(left_u * 0.17), int(left_u * 0.13), int(left_u * 0.12), int(left_u * 0.22), int(left_u * 0.18)]
+    bw.append(left_u - sum(bw))
+    bx = sx_pad
+    bot_r = []
+    for w in bw:
+        bot_r.append(pygame.Rect(bx, 636, w, 48))
+        bx += w + gap_bot
+    return (top_r[0], top_r[1], top_r[2], top_r[3], top_r[4],
+            [(bot_r[0], "READY!"), (bot_r[1], "BOSS!"), (bot_r[2], "SHIP")],
+            bot_r[3], bot_r[4], bot_r[5], launch_r)
+
+
 def _resolve_bg_idx(settings=None, bg_idx=None):
     if bg_idx is not None: return int(bg_idx)
     if settings is not None: return int(settings.get("bg_idx", 0))
@@ -67,13 +94,8 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
     sx_pad = max(44, min(68, l_in + 16 if l_in else 44))
     rx_pad = max(44, min(68, r_in + 16 if r_in else 44))
 
-    mode_btn, map_btn, bg_btn = pygame.Rect(sx_pad, 96, 316, 46), pygame.Rect(sx_pad + 328, 96, 174, 46), pygame.Rect(sx_pad + 514, 96, 206, 46)
-    name_btn, net_tog_btn = pygame.Rect(WIDTH - rx_pad - 442, 96, 204, 46), pygame.Rect(WIDTH - rx_pad - 226, 96, 226, 46)
+    mode_btn, map_btn, bg_btn, name_btn, net_tog_btn, ping_btns, chat_btn, mic_btn, spk_btn, launch_r = compute_lobby_bar_rects(sx_pad, rx_pad)
     retry_r = pygame.Rect(WIDTH - rx_pad - 134, 148, 134, 30)
-    launch_r = pygame.Rect(WIDTH - rx_pad - 446, 628, 446, 62)
-    ping_btns = [(pygame.Rect(sx_pad, 636, 108, 48), "READY!"), (pygame.Rect(sx_pad + 116, 636, 80, 48), "BOSS!"), (pygame.Rect(sx_pad + 204, 636, 76, 48), "SHIP")]
-    chat_btn = pygame.Rect(332, 636, 168, 48)
-    mic_btn, spk_btn = pygame.Rect(512, 636, 134, 48), pygame.Rect(654, 636, 126, 48)
     host_r, join_r = pygame.Rect(58, 198, 440, 48), pygame.Rect(58, 310, 440, 44)
     keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "DEL"]
     key_rects = [pygame.Rect(58 + (i % 3) * 150, 366 + (i // 3) * 46, 140, 38) for i in range(len(keys))]
@@ -231,7 +253,7 @@ def lan_lobby_screen(screen, canvas, viewport, clock, assets, db, sfx, p1_ship, 
             if hit_tap(name_btn, tap):
                 sfx.play("click")
                 if edit_callsign_modal(screen, canvas, viewport, clock, fonts, sfx, db) == QUIT_TOKEN: voice.stop(); sess.close(); return QUIT_TOKEN
-                hm = _build_local_meta(db, p1_ship, arenas[ar_idx], lan_modes[lm_idx][0])
+                hm = _build_local_meta(db, p1_ship, arenas[ar_idx], lan_modes[lm_idx][0], ready=my_ready)
                 if role == "host": sess.slots_meta[1] = hm; sess._broadcast_lobby()
                 elif role == "client" and sess.connected: sess.send_meta(hm)
             elif hit_tap(mode_btn, tap) and role != "client":

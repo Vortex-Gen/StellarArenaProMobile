@@ -144,19 +144,20 @@ class TestFlightSandbox:
         if fid is None or lp is None:
             return False
         if ev.type in (pygame.FINGERDOWN, pygame.MOUSEBUTTONDOWN):
-            for name, rect in self._btn_rects.items():
-                if rect.inflate(10, 10).collidepoint(*lp):
-                    self._active_fid = fid
-                    if name == "dummy":
-                        self.respawn_dummy(ships_assets, enemies, fx, sfx, toggle_mode=True, vfx_assets=vfx_assets, proj_assets=proj_assets)
-                    elif name == "god":
-                        self.toggle_invuln(ship)
-                        sfx.play("shield" if self.god_mode else "click")
-                    elif name == "boss":
-                        self.toggle_boss(ships_assets, enemies, fx, sfx, vfx_assets=vfx_assets, proj_assets=proj_assets)
-                    elif name == "ult":
-                        self.instant_ult(ship, fx, sfx)
-                    return True
+            if self._active_fid is None:
+                for name, rect in self._btn_rects.items():
+                    if rect.inflate(10, 10).collidepoint(*lp):
+                        self._active_fid = fid
+                        if name == "dummy":
+                            self.respawn_dummy(ships_assets, enemies, fx, sfx, toggle_mode=True, vfx_assets=vfx_assets, proj_assets=proj_assets)
+                        elif name == "god":
+                            self.toggle_invuln(ship)
+                            sfx.play("shield" if self.god_mode else "click")
+                        elif name == "boss":
+                            self.toggle_boss(ships_assets, enemies, fx, sfx, vfx_assets=vfx_assets, proj_assets=proj_assets)
+                        elif name == "ult":
+                            self.instant_ult(ship, fx, sfx)
+                        return True
             return False
         if self._active_fid is not None and fid == self._active_fid:
             if ev.type in (pygame.FINGERUP, pygame.MOUSEBUTTONUP):

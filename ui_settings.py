@@ -1,6 +1,7 @@
 import pygame
 from assets_loader import draw_screen_bg, get_ui_icon
 from config import WIDTH, HEIGHT, PANEL_BG, CYAN, GREEN, YELLOW, ORANGE, RED, WHITE, GRAY, GOLD
+from net_lan import get_active_lan_sessions
 from storage import save_settings, load_db
 from monetization import get_ad_manager
 from network_guard import get_ad_guard
@@ -166,7 +167,7 @@ def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, s
                     touch_ctrl.sync_from_settings(); save_settings(settings); sfx.play("click"); break
         clock.tick(60)
 
-def pause_modal(screen, canvas, viewport, clock, fonts, sfx, settings, touch_ctrl, assets=None, hide_restart=False):
+def pause_modal(screen, canvas, viewport, clock, fonts, sfx, settings, touch_ctrl, assets=None, hide_restart=False, lan_sess=None):
     snapshot = canvas.copy(); dim = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA); dim.fill((4, 6, 14, 195))
     bgs, bg_changed, tracker = ((assets.get("bgs") or []) if assets else []), False, UITapTracker()
     box = pygame.Rect(WIDTH // 2 - 255, HEIGHT // 2 - 225, 510, 450 if bgs else 380)
@@ -175,6 +176,11 @@ def pause_modal(screen, canvas, viewport, clock, fonts, sfx, settings, touch_ctr
     y_off = 294 if bgs else 224
     rst_r, menu_r = pygame.Rect(box.x + 45, box.y + y_off, 420, 56), pygame.Rect(box.x + 45, box.y + y_off + 70, 420, 56)
     while True:
+        if lan_sess is not None:
+            lan_sess.poll()
+        elif hide_restart:
+            for _ls in get_active_lan_sessions():
+                _ls.poll()
         if bg_changed and bgs: draw_screen_bg(canvas, assets, settings.get("bg_idx", 0), dim_alpha=155)
         else: canvas.blit(snapshot, (0, 0)); canvas.blit(dim, (0, 0))
         ppos = tracker.pressed_pos(); draw_glass_card(canvas, box, CYAN, True, 16, 232)

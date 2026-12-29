@@ -671,6 +671,7 @@ class BossShip(Spaceship):
         target = min(alive, key=lambda p: wrapped_dist(self.x, self.y, p.x, p.y, arena_mode))
         tdx, tdy = wrapped_delta(self.x, self.y, target.x, target.y, arena_mode)
         t_ang = math.degrees(math.atan2(-tdy, tdx)) % 360
+        locked_aim = False
         if getattr(self, "telegraph_timer", 0) > 0:
             self.telegraph_timer -= 1
             if self.telegraph_timer > 18:
@@ -688,7 +689,7 @@ class BossShip(Spaceship):
                 sfx.play("beam", min_gap=0.1)
                 self.telegraph_cd = 240 if self.boss_phase < 3 else 185
             if self.telegraph_timer <= 18:
-                return
+                locked_aim = True
         else:
             if getattr(self, "telegraph_cd", 0) > 0:
                 self.telegraph_cd -= 1
@@ -696,16 +697,19 @@ class BossShip(Spaceship):
                 self.telegraph_timer = 52 if self.boss_phase < 3 else 42
                 self.telegraph_angle = t_ang
                 sfx.play("boss", min_gap=0.5)
-        diff = (t_ang - self.angle + 180) % 360 - 180
-        self.angle = (self.angle + max(-2.8 * slow, min(2.8 * slow, diff))) % 360
-        self.x = max(100, min(ARENA_W - 100, self.x + math.sin(self.phase_timer * 0.025) * 2.8 * slow))
-        self.y = max(135, min(240, self.y + math.cos(self.phase_timer * 0.03) * 1.4 * slow))
-        for attr in ("cooldown", "hit_flash", "invuln_timer", "jam_timer", "chrono_timer"):
+        if not locked_aim:
+            diff = (t_ang - self.angle + 180) % 360 - 180
+            self.angle = (self.angle + max(-2.8 * slow, min(2.8 * slow, diff))) % 360
+            self.x = max(100, min(ARENA_W - 100, self.x + math.sin(self.phase_timer * 0.025) * 2.8 * slow))
+            self.y = max(135, min(240, self.y + math.cos(self.phase_timer * 0.03) * 1.4 * slow))
+        for attr in ("cooldown", "hit_flash", "invuln_timer", "jam_timer", "chrono_timer", "shield_flash"):
             v = getattr(self, attr)
             if v > 0:
                 setattr(self, attr, v - 1)
         if self.shield < self.max_shield and self.stagger_cd < 300:
             self.shield = min(self.max_shield, self.shield + 0.08)
+        if locked_aim:
+            return
         turrets_alive = (1 if self.turret_l_hp > 0 else 0) + (1 if self.turret_r_hp > 0 else 0)
         j_m = 1.5 if self.jam_timer > 0 else 1.0
         if self.phase_timer % max(12, int((22 - self.boss_phase * 3) * j_m / slow)) == 0:
@@ -758,9 +762,18 @@ class BossShip(Spaceship):
                 mg = _get_glow(tcol, int(12 + 12 * prog), max_alpha=int(120 + 96 * prog))
                 surface.blit(mg, (mx - mg.get_width() // 2, my - mg.get_height() // 2))
                 if tg_t > 12 or (tg_t // 2) % 2 == 0:
-                    ex, ey = int(sx + ux * 1150), int(sy + uy * 1150)
-                    pygame.draw.line(surface, tcol, (mx, my), (ex, ey), 2 if tg_t <= 20 else 1)
-                    tx_r, ty_r = int(sx + ux * 420), int(sy + uy * 420)
+                    ex_w, ey_w = px + ux * 1150, py + uy * 1150
+                    ex, ey = int(ex_w - cam_x), int(ey_w - cam_y)
+                    lw = 2 if tg_t <= 20 else 1
+                    pygame.draw.line(surface, tcol, (mx, my), (ex, ey), lw)
+                    if arena_mode == "warp":
+                        w_ox = -ARENA_W if ex_w > ARENA_W else (ARENA_W if ex_w < 0 else 0)
+                        w_oy = -ARENA_H if ey_w > ARENA_H else (ARENA_H if ey_w < 0 else 0)
+                        if w_ox or w_oy:
+                            pygame.draw.line(surface, tcol, (mx + w_ox, my + w_oy), (ex + w_ox, ey + w_oy), lw)
+                    tx_w, ty_w = px + ux * 420, py + uy * 420
+                    tx_r = int((tx_w % ARENA_W if arena_mode == "warp" else tx_w) - cam_x)
+                    ty_r = int((ty_w % ARENA_H if arena_mode == "warp" else ty_w) - cam_y)
                     pygame.draw.polygon(surface, tcol, [(tx_r, ty_r - 9), (tx_r + 9, ty_r), (tx_r, ty_r + 9), (tx_r - 9, ty_r)], 1)
             if self.stagger_timer > 0:
                 for sx_b, sy_b in ((-1, -1), (1, -1), (-1, 1), (1, 1)):

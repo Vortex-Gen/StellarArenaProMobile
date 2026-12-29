@@ -49,25 +49,38 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         ("LAN", "4P WI-FI / LAN", "4P Squad Co-op & PvP", GREEN), ("LOCAL2P", "2P LOCAL", "Same-Device Duel", YELLOW),
     ] if not (is_android() and m[0] == "LOCAL2P")]
     sel_mode_idx = 0
-    mode_sv = ScrollView(pygame.Rect(788, 174, 444, 370)); mode_sv.set_content_height(len(modes) * 80 + 8)
+    l_in, _, r_in, _ = get_display_cutout_insets()
+    lx = max(28, min(64, l_in + 14 if l_in else 28))
+    rx = max(30, min(64, r_in + 14 if r_in else 30))
+    md_x = WIDTH - rx - 474
+    mode_sv = ScrollView(pygame.Rect(md_x + 12, 174, 444, 370)); mode_sv.set_content_height(len(modes) * 80 + 8)
     ship_zone = pygame.Rect(180, 114, 590, 360)
     prv_h_r, nxt_h_r = pygame.Rect(194, 260, 56, 76), pygame.Rect(680, 260, 56, 76)
     dock_items = [("ARMORY", "ARMORY", CYAN, "chip"), ("STORE", "STORE", GOLD, "store"), ("MISSIONS", "MISSIONS", GREEN, "trophy"), ("RECORDS", "RECORDS", MAGENTA, "crown"), ("SETTINGS", "CONFIG", (110, 185, 255), "gear")]
-    dock_rects = [(pygame.Rect(28 + i * 144, 588, 134, 88), bid, blbl, bcol, bic) for i, (bid, blbl, bcol, bic) in enumerate(dock_items)]
-    prof_r, rank_r, cur_box = pygame.Rect(28, 12, 268, 72), pygame.Rect(302, 12, 72, 72), pygame.Rect(WIDTH - 378, 14, 344, 68)
-    cmd_tab_r = pygame.Rect(28, 250, 44, 150)
-    world_btn_r = pygame.Rect(WIDTH - 220, 108, 190, 44)
-    w_mm_r = pygame.Rect(WIDTH - 414, 108, 184, 44)
-    w_panel = pygame.Rect(WIDTH - 410, 160, 386, 430)
+    dock_w_tot = min(710, 818 - lx)
+    dock_step = dock_w_tot // 5
+    dock_bw = dock_step - 10
+    dock_rects = [(pygame.Rect(lx + i * dock_step, 588, dock_bw, 88), bid, blbl, bcol, bic) for i, (bid, blbl, bcol, bic) in enumerate(dock_items)]
+    prof_w = max(220, 296 - lx)
+    cur_w = max(300, 374 - rx)
+    prof_r, rank_r, cur_box = pygame.Rect(lx, 12, prof_w, 72), pygame.Rect(302, 12, 72, 72), pygame.Rect(WIDTH - rx - cur_w, 14, cur_w, 68)
+    cmd_tab_r = pygame.Rect(lx, 250, 44, 150)
+    world_btn_r = pygame.Rect(WIDTH - rx - 190, 108, 190, 44)
+    w_mm_r = pygame.Rect(world_btn_r.x - 194, 108, 184, 44)
+    w_panel = pygame.Rect(WIDTH - rx - 386, 160, 386, 430)
     w_close = pygame.Rect(w_panel.right - 52, w_panel.y + 12, 38, 38)
     w_mode_r = pygame.Rect(w_panel.x + 14, w_panel.y + 58, w_panel.width - 28, 36)
     acc_r, dec_r = pygame.Rect(WIDTH // 2 - 210, HEIGHT // 2 + 42, 192, 50), pygame.Rect(WIDTH // 2 + 18, HEIGHT // 2 + 42, 192, 50)
     world_open, world_sv, w_mode_idx, w_inv_rects, w_join_rects = False, ScrollView(pygame.Rect(0, 0, 10, 10)), 0, [], []
     w_host_r = pygame.Rect(w_panel.x + 14, w_panel.bottom - 74, w_panel.width - 28, 36)
     dev_id = get_ad_guard().get_device_id()
-    mode_card_r = pygame.Rect(838, 356, 412, 134)
-    diff_r, arena_r, bg_r = pygame.Rect(838, 500, 130, 54), pygame.Rect(979, 500, 130, 54), pygame.Rect(1120, 500, 130, 54)
-    play_r, quit_r, tut_skip_r = pygame.Rect(838, 568, 412, 108), pygame.Rect(18, 104, 86, 36), pygame.Rect(WIDTH - 190, 108, 160, 44)
+    rc_right = WIDTH - rx
+    rc_x = max(808, rc_right - 412)
+    rc_w = rc_right - rc_x
+    sub_w = (rc_w - 22) // 3
+    mode_card_r = pygame.Rect(rc_x, 356, rc_w, 134)
+    diff_r, arena_r, bg_r = pygame.Rect(rc_x, 500, sub_w, 54), pygame.Rect(rc_x + sub_w + 11, 500, sub_w, 54), pygame.Rect(rc_x + 2 * (sub_w + 11), 500, rc_w - 2 * (sub_w + 11), 54)
+    play_r, quit_r, tut_skip_r = pygame.Rect(rc_x, 568, rc_w, 108), pygame.Rect(max(18, lx), 104, 86, 36), pygame.Rect(WIDTH - rx - 160, 108, 160, 44)
 
     while True:
         pulse += 0.06
@@ -92,14 +105,17 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         draw_glass_panel(canvas, prof_r, CYAN, 210, cut=10)
         eq_p, eq_pet = db.get("equipped_pilot", "pilot_nova"), db.get("equipped_pet", "wingman")
         p_img = (assets.get("pilots") or {}).get(eq_p, {}).get("sm")
-        if p_img: canvas.blit(p_img, (36, 21))
+        if p_img: canvas.blit(p_img, (prof_r.x + 8, 21))
         lvl, xp_c = db.get("level", 1), db.get("xp", 0); xp_req = xp_for_next_level(lvl)
         r_name, r_col, _, _ = get_rank_info(db.get("rank_rp", 0))
         draw_glass_panel(canvas, rank_r, r_col, 210, cut=10); draw_rank_badge(canvas, rank_r.centerx, rank_r.centery, r_name, r_col, 24, ui_icons=ui_icons)
-        canvas.blit(fit_surf(str(db.get("callsign") or PILOTS_CONFIG.get(eq_p, {}).get("name", "PILOT")).upper(), fonts["ui_bold"], WHITE, 185), (98, 17))
-        canvas.blit(fit_surf(f"LV.{lvl} | {r_name} ({db.get('rank_rp', 0)} RP)", fonts["tiny"], r_col, 188), (98, 46))
-        pygame.draw.rect(canvas, (6, 10, 20), (98, 68, 178, 8), border_radius=4)
-        if xp_c > 0: pygame.draw.rect(canvas, CYAN, (98, 68, max(6, int(178 * min(1.0, xp_c / max(1, xp_req)))), 8), border_radius=4)
+        tx_p = prof_r.x + 70
+        tw_p = max(120, prof_r.width - 80)
+        canvas.blit(fit_surf(str(db.get("callsign") or PILOTS_CONFIG.get(eq_p, {}).get("name", "PILOT")).upper(), fonts["ui_bold"], WHITE, tw_p), (tx_p, 17))
+        canvas.blit(fit_surf(f"LV.{lvl} | {r_name} ({db.get('rank_rp', 0)} RP)", fonts["tiny"], r_col, tw_p), (tx_p, 46))
+        xp_w = max(90, prof_r.width - 84)
+        pygame.draw.rect(canvas, (6, 10, 20), (tx_p, 68, xp_w, 8), border_radius=4)
+        if xp_c > 0: pygame.draw.rect(canvas, CYAN, (tx_p, 68, max(6, int(xp_w * min(1.0, xp_c / max(1, xp_req)))), 8), border_radius=4)
         tbox = pygame.Rect(388, 12, 496, 68); draw_glass_panel(canvas, tbox, GOLD, 200, cut=12)
         ttl = fit_surf(APP_TITLE.upper(), fonts["h1"], GOLD, 456, fonts["h2"]); canvas.blit(ttl, (tbox.centerx - ttl.get_width() // 2, tbox.centery - ttl.get_height() // 2))
         draw_glass_panel(canvas, cur_box, GOLD, 210, cut=10)
@@ -189,7 +205,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
 
         m_rects, close_m = [], None
         if r_anim > 0.04:
-            dx_m = int((1.0 - r_anim) * 490); md_box = pygame.Rect(776 + dx_m, 110, 474, 448); canvas.blit(dim_veil, (0, 0)); draw_glass_card(canvas, md_box, GOLD, True, 16, 246)
+            dx_m = int((1.0 - r_anim) * 490); md_box = pygame.Rect(md_x + dx_m, 110, 474, 448); canvas.blit(dim_veil, (0, 0)); draw_glass_card(canvas, md_box, GOLD, True, 16, 246)
             canvas.blit(fonts["h2"].render("SELECT BATTLE MODE", True, GOLD), (md_box.x + 22, md_box.y + 14))
             close_m = pygame.Rect(md_box.right - 92, md_box.y + 12, 74, 38); draw_aaa_btn(canvas, close_m, "CLOSE", fonts["tiny"], RED)
             mode_sv.rect.x = md_box.x + 12; canvas.set_clip(mode_sv.rect)
@@ -249,7 +265,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
                 picked = False
                 for mr, idx in m_rects:
                     if hit_tap(mr, tap, slop=6, clip_rect=mode_sv.rect): sel_mode_idx = idx; mode_open = False; picked = True; sfx.play("click"); break
-                if not picked and not pygame.Rect(776, 110, 474, 448).collidepoint(*tap[1]): mode_open = False
+                if not picked and not pygame.Rect(md_x, 110, 474, 448).collidepoint(*tap[1]): mode_open = False
                 continue
             if cmd_open:
                 if cmd_arm_r and hit_tap(cmd_arm_r, tap):

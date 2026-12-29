@@ -27,12 +27,28 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
     pulse, h_ang, slide_off, status_msg, tracker = 0.0, 0.0, 0.0, "", UITapTracker()
     drawer_open, d_anim, swipe_locked = False, 0.0, False
 
-    hangar_sv = ScrollView(pygame.Rect(42, 164, 412, 444)); hangar_sv.set_content_height(((len(ship_keys) + 1) // 2) * 144 + 12)
-    back_r, fleet_tog_r, slot_btn = pygame.Rect(34, 18, 136, 54), pygame.Rect(182, 18, 186, 54), pygame.Rect(382, 18, 152, 54)
-    ar_btn, bg_btn, armory_btn = pygame.Rect(648, 18, 194, 54), pygame.Rect(856, 18, 214, 54), pygame.Rect(1084, 18, 162, 54)
-    stage_box, prev_ship_r, next_ship_r = pygame.Rect(46, 108, 696, 502), pygame.Rect(64, 306, 64, 96), pygame.Rect(658, 306, 64, 96)
-    spec_box = pygame.Rect(762, 108, 484, 502)
-    unlock_btn, skin_btn, test_btn, launch_rect = pygame.Rect(46, 626, 232, 62), pygame.Rect(290, 626, 260, 62), pygame.Rect(562, 626, 180, 62), pygame.Rect(762, 626, 484, 62)
+    l_in, _, r_in, _ = get_display_cutout_insets()
+    lx = max(34, min(64, l_in + 14 if l_in else 34))
+    rx = max(34, min(64, r_in + 14 if r_in else 34))
+    hangar_sv = ScrollView(pygame.Rect(lx + 8, 164, 412, 444)); hangar_sv.set_content_height(((len(ship_keys) + 1) // 2) * 144 + 12)
+    back_r, fleet_tog_r, slot_btn = pygame.Rect(lx, 18, 132, 54), pygame.Rect(lx + 142, 18, 178, 54), pygame.Rect(lx + 330, 18, 142, 54)
+    armory_btn = pygame.Rect(WIDTH - rx - 156, 18, 156, 54)
+    bg_btn = pygame.Rect(armory_btn.x - 208, 18, 198, 54)
+    ar_btn = pygame.Rect(bg_btn.x - 188, 18, 178, 54)
+    sx0, ex0 = lx + 8, WIDTH - rx
+    spec_w = min(484, max(430, int((ex0 - sx0) * 0.41)))
+    spec_x = ex0 - spec_w
+    stage_w = (spec_x - 20) - sx0
+    stage_box = pygame.Rect(sx0, 108, stage_w, 502)
+    prev_ship_r, next_ship_r = pygame.Rect(stage_box.x + 18, 306, 64, 96), pygame.Rect(stage_box.right - 82, 306, 64, 96)
+    spec_box = pygame.Rect(spec_x, 108, spec_w, 502)
+    lu_tot = stage_w - 24
+    uw0, uw1 = int(lu_tot * 0.34), int(lu_tot * 0.39)
+    uw2 = lu_tot - uw0 - uw1
+    unlock_btn = pygame.Rect(sx0, 626, uw0, 62)
+    skin_btn = pygame.Rect(sx0 + uw0 + 12, 626, uw1, 62)
+    test_btn = pygame.Rect(sx0 + uw0 + uw1 + 24, 626, uw2, 62)
+    launch_rect = pygame.Rect(spec_x, 626, spec_w, 62)
     upg_stats = [("hp", "HULL"), ("shield", "SHLD"), ("speed", "SPD"), ("cd", "CD")]
 
     def _swap_ship(step):
@@ -91,8 +107,9 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
         dy = spec_box.y + 224
         for ln in wrap_text(sel_cfg.get("desc", ""), fonts["small"], bw, 2): canvas.blit(fit_surf(ln, fonts["small"], WHITE, bw), (bx, dy)); dy += 24
         upgs, upg_rects = get_ship_upgrades(db, sel_key), []
+        u_w = (bw - 24) // 4
         for i, (sk_u, slbl) in enumerate(upg_stats):
-            ur = pygame.Rect(bx + i * 111, spec_box.y + 306, 103, 92); upg_rects.append((ur, sk_u))
+            ur = pygame.Rect(bx + i * (u_w + 8), spec_box.y + 306, u_w, 92); upg_rects.append((ur, sk_u))
             lv, mlv = upgs.get(sk_u, 0), UPGRADE_CONFIG["max_level"]
             uc = GREEN if lv >= mlv else CYAN
             draw_aaa_btn(canvas, ur, "", fonts["tiny"], uc, (18, 30, 56))
@@ -105,7 +122,7 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
 
         card_rects = []
         if d_anim > 0.04:
-            dx_d = int((1.0 - d_anim) * -460); dr_box = pygame.Rect(34 + dx_d, 104, 434, 510)
+            dx_d = int((1.0 - d_anim) * -460); dr_box = pygame.Rect(lx + dx_d, 104, 434, 510)
             dv = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA); dv.fill((4, 8, 18, 130)); canvas.blit(dv, (0, 0))
             draw_glass_card(canvas, dr_box, GOLD, True, 16, 246); canvas.blit(fonts["h2"].render("STARFLEET DRAWER", True, GOLD), (dr_box.x + 20, dr_box.y + 14))
             dr_cls = pygame.Rect(dr_box.right - 90, dr_box.y + 12, 74, 38); draw_aaa_btn(canvas, dr_cls, "CLOSE", fonts["tiny"], RED)
@@ -151,7 +168,7 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
                         if active_slot == 1: p1_idx = idx
                         else: p2_idx = idx
                         drawer_open = False; status_msg = ""; picked = True; sfx.play("click"); break
-                if not picked and not pygame.Rect(34, 104, 434, 510).collidepoint(*tap[1]):
+                if not picked and not pygame.Rect(lx, 104, 434, 510).collidepoint(*tap[1]):
                     drawer_open = False; sfx.play("click")
                 continue
             if hit_tap(prev_ship_r, tap): _swap_ship(-1)
