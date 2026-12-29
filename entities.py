@@ -11,6 +11,22 @@ from fx import wrapped_delta, wrapped_dist, get_wrapped_positions
 from entities_world import HomingMissile, DefenseDrone
 
 _BOSS_ROT_CACHE = {}
+BLUE_SIDES = ("left", "p1", "p3")
+
+
+def is_blue_side(side):
+    return side in BLUE_SIDES
+
+
+def _emit_wrapped_beam(fx, x0, y0, rad, length, col, width, life, arena_mode):
+    ux, uy = math.cos(rad), -math.sin(rad)
+    x1, y1 = x0 + ux * length, y0 + uy * length
+    fx.add_beam(x0, y0, x1, y1, col, width, life)
+    if arena_mode == "warp":
+        wx = -ARENA_W if x1 > ARENA_W else (ARENA_W if x1 < 0 else 0)
+        wy = -ARENA_H if y1 > ARENA_H else (ARENA_H if y1 < 0 else 0)
+        if wx or wy:
+            fx.add_beam(x0 + wx, y0 + wy, x1 + wx, y1 + wy, col, width, life)
 
 
 def _boss_rots(hi_img, fl_img):
@@ -37,7 +53,7 @@ class Spaceship:
         self.chips, self.evo_lv = set([c for c in (chips or ()) if c in CHIPS_CONFIG][:4]), max(0, min(3, int(evo_lv)))
         self.vfx_assets, self.proj_assets = vfx_assets or {}, proj_assets or {}
         self.x, self.y, self.vx, self.vy = float(x), float(y), 0.0, 0.0
-        self.angle = 0.0 if side in ("left", "p1", "p3") else 180.0
+        self.angle = 0.0 if is_blue_side(side) else 180.0
         self.image_key, self.name = image_key, cfg["name"]
         pack = ensure_ship_rot_cache(get_tinted_ship_pack(ship_assets, image_key, skin_id))
         self.high_img, self.flash_img, self.prev_img, self.hud_img, self.rot_hi, self.rot_fl = pack
@@ -146,7 +162,7 @@ class Spaceship:
             fx.add_text(self.x, self.y - 16, f"-{int(round(amount))}", RED if not had_sh else CYAN)
         return amount
 
-    def activate_ultimate(self, bullets, missiles, enemies, fx, sfx, arena_mode):
+    def activate_ultimate(self, bullets, missiles, enemies, fx, sfx, arena_mode, asteroids=None):
         if not self.ult_ready:
             return False
         self.ult_ready, self.overdrive_charge, self.overdrive_timer = False, 0.0, 300
@@ -156,13 +172,19 @@ class Spaceship:
         fx.add_shockwave(self.x, self.y, GOLD, 180)
         rad = math.radians(self.angle)
         if self.ult_type == "orbital_beam":
-            fx.add_beam(self.x, self.y, self.x + math.cos(rad) * 1200, self.y - math.sin(rad) * 1200, GOLD, 24, 16)
+            _emit_wrapped_beam(fx, self.x, self.y, rad, 1200, GOLD, 24, 16, arena_mode)
             for en in (enemies or ()):
                 if en.health > 0:
                     dx, dy = wrapped_delta(self.x, self.y, en.x, en.y, arena_mode)
                     if 0 < dx * math.cos(rad) - dy * math.sin(rad) < 1200 and abs(dx * math.sin(rad) + dy * math.cos(rad)) < 38 + en.radius:
                         en.take_damage(78, fx, sfx, self, False, True)
                         fx.add_explosion_sprite(en.x, en.y, 130)
+            for ast in (asteroids or ()):
+                dx, dy = wrapped_delta(self.x, self.y, ast.x, ast.y, arena_mode)
+                if 0 < dx * math.cos(rad) - dy * math.sin(rad) < 1200 and abs(dx * math.sin(rad) + dy * math.cos(rad)) < 34 + ast.radius:
+                    ast.hp -= 78.0
+                    ast.hit_flash = 4
+                    ast._last_hitter = self
             fx.add_text(self.x, self.y - 34, "ORBITAL BEAM!", GOLD)
         elif self.ult_type == "time_freeze":
             fx.add_emp_ring(self.x, self.y, 260)
@@ -270,6 +292,12 @@ class Spaceship:
             self.vx += math.cos(rad) * 10.0; self.vy -= math.sin(rad) * 10.0
             for off in (-150, -170, 170, 150):
                 self._spawn_bullet(bullets, self.angle + off, 0.85, 9.0, 4.5, 10, 0, "orb", ORANGE)
+        if "hellfire" in getattr(self, "synergies", ()) and missiles is not None:
+            valid_hf = [e for e in (enemies or ()) if e.health > 0 and getattr(e, "downed_timer", 0) == 0]
+            tgt_hf = min(valid_hf, key=lambda e: wrapped_dist(self.x, self.y, e.x, e.y, arena_mode)) if valid_hf else None
+            for off in (-18, 18):
+                missiles.append(HomingMissile(self.x, self.y, (self.angle + off) % 360, self.side, tgt_hf, ORANGE, self, 16.0, True, self.proj_assets))
+            sfx.play("missile", min_gap=0.06)
 
     def shoot_missile(self, missiles, enemies, fx, sfx, arena_mode):
         if self.missiles <= 0 or self.missile_cd > 0:
@@ -277,7 +305,7 @@ class Spaceship:
         valid = [e for e in enemies if e.health > 0 and getattr(e, "downed_timer", 0) == 0]
         tgt = min(valid, key=lambda e: wrapped_dist(self.x, self.y, e.x, e.y, arena_mode)) if valid else None
         mx, my = self._hardpoint_pos(30, 0)
-        missiles.append(HomingMissile(mx, my, self.angle, self.side, tgt, YELLOW if self.side == "left" else ORANGE, self, 25.0, False, self.proj_assets))
+        missiles.append(HomingMissile(mx, my, self.angle, self.side, tgt, YELLOW if is_blue_side(self.side) else ORANGE, self, 25.0, False, self.proj_assets))
         self.missiles -= 1
         self.missile_cd = 42
         fx.add_muzzle(mx, my, ORANGE, 10)
@@ -372,7 +400,7 @@ class Spaceship:
         crit_p = 0.22 * self.perks.get("crit_core", 0) + self.pilot_bonus.get("crit", 0.0)
         is_crit = crit_p > 0 and random.random() < min(0.7, crit_p)
         final_d = dmg * getattr(self, "dmg_mult", 1.0) * (1.25 if self.overdrive_timer > 0 else 1.0) * (1.10 if self.evo_lv >= 3 else 1.0) * (2.0 if is_crit else 1.0)
-        b_col = GOLD if (is_crit or self.overdrive_timer > 0) else (custom_col or (self.bullet_color if self.side == "left" else self.team_color))
+        b_col = GOLD if (is_crit or self.overdrive_timer > 0) else (custom_col or (self.bullet_color if is_blue_side(self.side) else self.team_color))
         bullets.append({"x": bx, "y": by, "vx": self.vx * 0.28 + math.cos(rad) * 15.0 * speed_mult,
                         "vy": self.vy * 0.28 - math.sin(rad) * 15.0 * speed_mult, "angle": angle_deg,
                         "life": 54, "damage": final_d, "radius": b_rad + (1.0 if is_crit else 0.0),
@@ -380,7 +408,7 @@ class Spaceship:
                         "bounce": 1 if "ricochet" in self.chips else 0})
         return bx, by, b_col
 
-    def shoot(self, bullets, fx, sfx, enemies=None, missiles=None, arena_mode="walls"):
+    def shoot(self, bullets, fx, sfx, enemies=None, missiles=None, arena_mode="walls", asteroids=None):
         if self.cooldown > 0 or self.downed_timer > 0:
             return
         mz, wm = self.muzzles or [(28, 0, 1.0)], self.weapon_mode
@@ -392,25 +420,47 @@ class Spaceship:
                         if abs((math.degrees(math.atan2(-wrapped_delta(mx, my, e.x, e.y, arena_mode)[1], wrapped_delta(mx, my, e.x, e.y, arena_mode)[0])) - self.angle + 180) % 360 - 180) < 32), None)
             if hit:
                 dm, ic = self._dmg_mult()
-                fx.add_lightning(mx, my, hit.x, hit.y, GOLD if ic else CYAN, 8)
+                hdx, hdy = wrapped_delta(mx, my, hit.x, hit.y, arena_mode)
+                fx.add_lightning(mx, my, mx + hdx, my + hdy, GOLD if ic else CYAN, 8)
                 hit.take_damage(15.0 * dm, fx, sfx, self, False, ic)
                 nxt = min((e for e in valid if e is not hit), key=lambda e: wrapped_dist(hit.x, hit.y, e.x, e.y, arena_mode), default=None)
                 if nxt and wrapped_dist(hit.x, hit.y, nxt.x, nxt.y, arena_mode) < 220:
-                    fx.add_lightning(hit.x, hit.y, nxt.x, nxt.y, GOLD, 8)
+                    ndx, ndy = wrapped_delta(hit.x, hit.y, nxt.x, nxt.y, arena_mode)
+                    fx.add_lightning(hit.x, hit.y, hit.x + ndx, hit.y + ndy, GOLD, 8)
                     nxt.take_damage(9.5 * dm, fx, sfx, self, False, ic)
             else:
-                fx.add_lightning(mx, my, mx + math.cos(rad) * 260, my - math.sin(rad) * 260, CYAN, 6)
+                ast_valid = [a for a in (asteroids or ()) if a.hp > 0 and wrapped_dist(mx, my, a.x, a.y, arena_mode) < 400]
+                ahit = next((a for a in sorted(ast_valid, key=lambda x: wrapped_dist(mx, my, x.x, x.y, arena_mode))
+                             if abs((math.degrees(math.atan2(-wrapped_delta(mx, my, a.x, a.y, arena_mode)[1], wrapped_delta(mx, my, a.x, a.y, arena_mode)[0])) - self.angle + 180) % 360 - 180) < 28), None)
+                if ahit:
+                    dm, _ = self._dmg_mult()
+                    adx, ady = wrapped_delta(mx, my, ahit.x, ahit.y, arena_mode)
+                    fx.add_lightning(mx, my, mx + adx, my + ady, CYAN, 8)
+                    ahit.hp -= 15.0 * dm
+                    ahit.hit_flash = 3
+                    ahit._last_hitter = self
+                else:
+                    fx.add_lightning(mx, my, mx + math.cos(rad) * 260, my - math.sin(rad) * 260, CYAN, 6)
             sfx.play("chain")
             cd = 13
         elif wm == "beam":
             mx, my = self._hardpoint_pos(34, 0)
             rad = math.radians(self.angle)
-            fx.add_beam(mx, my, mx + math.cos(rad) * 620, my - math.sin(rad) * 620, GOLD if self.overdrive_timer > 0 else CYAN, 9, 5)
+            _emit_wrapped_beam(fx, mx, my, rad, 620, GOLD if self.overdrive_timer > 0 else CYAN, 9, 5, arena_mode)
             for en in (enemies or ()):
                 if en.health > 0:
                     dx, dy = wrapped_delta(mx, my, en.x, en.y, arena_mode)
                     if 0 < dx * math.cos(rad) - dy * math.sin(rad) < 620 and abs(dx * math.sin(rad) + dy * math.cos(rad)) < 14 + en.radius:
                         dm, ic = self._dmg_mult(); en.take_damage(10.5 * dm, fx, sfx, self, False, ic)
+            for ast in (asteroids or ()):
+                if ast.hp > 0:
+                    dx, dy = wrapped_delta(mx, my, ast.x, ast.y, arena_mode)
+                    if 0 < dx * math.cos(rad) - dy * math.sin(rad) < 620 and abs(dx * math.sin(rad) + dy * math.cos(rad)) < 12 + ast.radius:
+                        dm, _ = self._dmg_mult()
+                        ast.hp -= 10.5 * dm
+                        ast.hit_flash = 3
+                        ast._last_hitter = self
+                        fx.add_hitmarker(ast.x, ast.y, False)
             sfx.play("beam", min_gap=0.08)
             cd = 7
         elif wm == "swarm":
@@ -564,7 +614,7 @@ class BossShip(Spaceship):
             self.stagger_timer = 150; self.stagger_cd = 540; fx.trigger_shake(12, 3); fx.add_shockwave(self.x, self.y, GOLD, 190); fx.add_text(self.x, self.y - 54, "STAGGERED! 2X DMG!", GOLD); sfx.play("shield_break")
         return res
 
-    def update_boss(self, players, bullets, fx, sfx):
+    def update_boss(self, players, bullets, fx, sfx, arena_mode="walls"):
         if self.stagger_cd > 0: self.stagger_cd -= 1
         if self.stagger_timer > 0: self.stagger_timer -= 1; return
         hp_pct = self.health / max(1.0, self.max_hp)
@@ -585,8 +635,9 @@ class BossShip(Spaceship):
         alive = [p for p in players if p.health > 0 and p.downed_timer == 0]
         if not alive:
             return
-        target = min(alive, key=lambda p: math.hypot(p.x - self.x, p.y - self.y))
-        diff = (math.degrees(math.atan2(-(target.y - self.y), target.x - self.x)) % 360 - self.angle + 180) % 360 - 180
+        target = min(alive, key=lambda p: wrapped_dist(self.x, self.y, p.x, p.y, arena_mode))
+        tdx, tdy = wrapped_delta(self.x, self.y, target.x, target.y, arena_mode)
+        diff = (math.degrees(math.atan2(-tdy, tdx)) % 360 - self.angle + 180) % 360 - 180
         self.angle = (self.angle + max(-2.8 * slow, min(2.8 * slow, diff))) % 360
         self.x = max(100, min(ARENA_W - 100, self.x + math.sin(self.phase_timer * 0.025) * 2.8 * slow))
         self.y = max(135, min(240, self.y + math.cos(self.phase_timer * 0.03) * 1.4 * slow))
@@ -606,7 +657,7 @@ class BossShip(Spaceship):
                                 "vy": -math.sin(rad) * 10.2 * slow, "angle": self.angle + off, "life": 75, "damage": 11.0,
                                 "radius": 5.0, "side": "right", "owner": self, "color": RED, "shape": "orb", "crit": False, "bounce": 0})
             sfx.play("laser")
-        if self.phase_timer % (75 if self.boss_phase == 3 else 105) == 0 and turrets_alive > 0:
+        if turrets_alive > 0 and self.phase_timer % (75 if self.boss_phase == 3 else 105) == 0:
             fx.add_shockwave(self.x, self.y, MAGENTA, 120)
             for a in range(0, 360, 30 if turrets_alive == 2 else 45):
                 rad = math.radians(a + self.spiral_ang)
@@ -614,6 +665,14 @@ class BossShip(Spaceship):
                                 "vy": -math.sin(rad) * 7.8 * slow, "angle": a + self.spiral_ang, "life": 88, "damage": 9.5,
                                 "radius": 4.4, "side": "right", "owner": self, "color": MAGENTA, "shape": "tri", "crit": False, "bounce": 0})
             sfx.play("heavy")
+        elif turrets_alive == 0 and self.boss_phase >= 2 and self.phase_timer % 90 == 0:
+            fx.add_shockwave(self.x, self.y, GOLD, 145)
+            for a in range(0, 360, 36):
+                rad = math.radians(a + self.spiral_ang)
+                bullets.append({"x": self.x + math.cos(rad) * 38, "y": self.y - math.sin(rad) * 38, "vx": math.cos(rad) * 9.0 * slow,
+                                "vy": -math.sin(rad) * 9.0 * slow, "angle": a + self.spiral_ang, "life": 84, "damage": 11.5,
+                                "radius": 4.8, "side": "right", "owner": self, "color": GOLD, "shape": "orb", "crit": False, "bounce": 0})
+            sfx.play("boss")
 
     def draw(self, surface, arena_mode, cam_x=0, cam_y=0):
         ang = int(round(self.angle / float(ROT_STEP)) * ROT_STEP) % 360

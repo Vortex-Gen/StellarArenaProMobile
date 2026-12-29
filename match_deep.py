@@ -3,7 +3,7 @@ import random
 import pygame
 from config import ARENA_W, ARENA_H, WIDTH, BOSS_KEYS, CYAN, GOLD, GREEN, MAGENTA, ORANGE, RED, WHITE
 from entities import Spaceship
-from entities_world import PowerUp, HomingMissile
+from entities_world import PowerUp
 
 
 def spawn_test_targets(ships_assets, count=3):
@@ -43,14 +43,16 @@ def maybe_spawn_wave_event(wave_num, ships_assets, enemies, powerups, fonts, ui_
     return ("METEOR CACHE: BONUS SHARD ORBS!", MAGENTA)
 
 
+def grant_bounty_reward(en, fx, db, allow_meta):
+    if getattr(en, "elite_tag", None) == "BOUNTY" and not getattr(en, "_bounty_paid", False):
+        en._bounty_paid = True
+        if allow_meta:
+            db["shards"] = db.get("shards", 0) + 150
+            db["gems"] = db.get("gems", 0) + 3
+            fx.add_text(en.x, en.y - 46, "+150 SH & +3 CORES!", GOLD)
+
+
 def step_deep_combat(me_ship, enemies, missiles, fx, sfx, db, allow_meta, arena_mode):
-    if "hellfire" in getattr(me_ship, "synergies", ()):
-        acd = getattr(me_ship, "ability_cd", 0)
-        if acd >= max(1, me_ship.ability_max_cd - 4) and not getattr(me_ship, "_hf_fired", False):
-            me_ship._hf_fired = True; valid = [e for e in enemies if e.health > 0]
-            tgt = min(valid, key=lambda e: math.hypot(e.x - me_ship.x, e.y - me_ship.y)) if valid else None
-            for off in (-18, 18): missiles.append(HomingMissile(me_ship.x, me_ship.y, (me_ship.angle + off) % 360, me_ship.side, tgt, ORANGE, me_ship, 16.0, True, getattr(me_ship, "proj_assets", None)))
-        elif acd < max(1, me_ship.ability_max_cd - 6): me_ship._hf_fired = False
     for en in enemies[:]:
         bt = getattr(en, "bounty_timer", 0)
         if bt > 0 and en.health > 0:
@@ -59,12 +61,8 @@ def step_deep_combat(me_ship, enemies, missiles, fx, sfx, db, allow_meta, arena_
                 fx.add_shockwave(en.x, en.y, CYAN, 100)
                 fx.add_text(en.x, en.y - 26, "BOUNTY WARPED!", RED)
                 enemies.remove(en)
-        elif en.health <= 0 and getattr(en, "elite_tag", None) == "BOUNTY" and not getattr(en, "_bounty_paid", False):
-            en._bounty_paid = True
-            if allow_meta:
-                db["shards"] = db.get("shards", 0) + 150
-                db["gems"] = db.get("gems", 0) + 3
-                fx.add_text(en.x, en.y - 46, "+150 SH & +3 CORES!", GOLD)
+        elif en.health <= 0:
+            grant_bounty_reward(en, fx, db, allow_meta)
 
 
 def draw_deep_hud(canvas, fonts, me_ship, enemies, mode):

@@ -123,10 +123,10 @@ def first_run_consent_modal(screen, canvas, viewport, clock, fonts, sfx, setting
         for ev in pygame.event.get():
             if handle_common_event(ev, sfx, viewport) or is_back_event(ev):
                 return False
-            if ev.type == pygame.FINGERUP:
-                clicked = viewport.norm_to_logical(ev.x, ev.y)
-            elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
+            if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and (viewport.sdl_scaled or not getattr(ev, "touch", False)):
                 clicked = viewport.screen_to_logical(*ev.pos)
+            elif ev.type == pygame.FINGERUP and not viewport.sdl_scaled:
+                clicked = viewport.norm_to_logical(ev.x, ev.y)
         if clicked:
             lx, ly = clicked
             if acc_r.collidepoint(lx, ly):

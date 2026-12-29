@@ -6,24 +6,22 @@ if [[ ! -f "main.py" || ! -f "config.py" ]]; then
   exit 1
 fi
 
-if compgen -G ".backups/deep_upgrade_p1_*" >/dev/null 2>&1; then
-  echo "[WARN] Prior P1 backup found in .backups/. Creating a fresh snapshot; earlier backup preserves original state."
+if compgen -G ".backups/deep_upgrade_p2a_*" >/dev/null 2>&1; then
+  echo "[WARN] Prior P2A backup found in .backups/. Creating fresh snapshot; earlier backup preserves pre-P2A state."
 fi
 
 TS="$(date +%Y%m%d_%H%M%S)"
-BKP_DIR=".backups/deep_upgrade_p1_${TS}"
+BKP_DIR=".backups/deep_upgrade_p2a_${TS}"
 mkdir -p "$BKP_DIR"
 
 TARGETS=(
-  "net_lan.py"
-  "net_online.py"
-  "ui_world_online.py"
-  "ai.py"
   "entities.py"
   "main.py"
+  "ai.py"
+  "lifecycle.py"
+  "match_deep.py"
   "match_combat.py"
-  "shop_ui.py"
-  "entities_world.py"
+  "match_helpers.py"
 )
 
 for f in "${TARGETS[@]}"; do
@@ -35,1421 +33,232 @@ for f in "${TARGETS[@]}"; do
 done
 echo "[BACKUP] Saved ${#TARGETS[@]} files to ${BKP_DIR}"
 
-python3 - <<'PY'
+rollback() {
+  echo "[ROLLBACK] Restoring files from ${BKP_DIR}..."
+  for f in "${TARGETS[@]}"; do
+    if [[ -f "${BKP_DIR}/$(basename "$f")" ]]; then
+      cp -p "${BKP_DIR}/$(basename "$f")" "$f"
+    fi
+  done
+  echo "[ROLLBACK] Done. Alternatively run: git checkout -- ."
+}
+trap 'rollback' ERR
+
+python3 - << 'PYEOF'
 from pathlib import Path
 
 def replace_exact(path_str, old, new, marker):
     p = Path(path_str)
     src = p.read_text(encoding="utf-8")
     if marker in src:
-        print(f"[SKIP] {path_str}: already patched")
+        print(f"[SKIP] {path_str}: marker present ({marker[:36]})")
         return
     cnt = src.count(old)
-    assert cnt == 1, f"{path_str}: expected 1 anchor match, found {cnt}"
+    assert cnt == 1, f"{path_str}: expected 1 anchor match for {marker[:36]}, found {cnt}"
     p.write_text(src.replace(old, new, 1), encoding="utf-8")
-    print(f"[PATCH] {path_str}: updated")
+    print(f"[PATCH] {path_str}: updated ({marker[:36]})")
 
-def replace_span(path_str, start_anchor, end_anchor, new_block, marker):
-    p = Path(path_str)
-    src = p.read_text(encoding="utf-8")
-    if marker in src:
-        print(f"[SKIP] {path_str}: already patched")
-        return
-    sc = src.count(start_anchor)
-    ec = src.count(end_anchor)
-    assert sc == 1, f"{path_str}: start anchor count={sc}"
-    assert ec == 1, f"{path_str}: end anchor count={ec}"
-    i0 = src.index(start_anchor)
-    i1 = src.index(end_anchor) + len(end_anchor)
-    assert i0 < i1, f"{path_str}: invalid span"
-    p.write_text(src[:i0] + new_block + src[i1:], encoding="utf-8")
-    print(f"[PATCH] {path_str}: span updated")
+OLD_ENT_HDR = r'''_BOSS_ROT_CACHE = {}'''
+NEW_ENT_HDR = r'''_BOSS_ROT_CACHE = {}
+BLUE_SIDES = ("left", "p1", "p3")
 
-NEW_LAN_CLASS = '''class LanSession:
-    def __init__(self):
-        self._lock = threading.Lock()
-        self._conn_gen = 0
-        self.role, self.my_slot, self.local_ip = None, 1, get_local_ip()
-        self.server_sock = self.conn_sock = self.udp_sock = None
-        self.clients, self.slots_meta, self.client_inputs = {}, {}, {}
-        self._client_rx, self._client_tx, self._client_drop, self._client_last_rx = {}, {}, {}, {}
-        self.connected = self.match_started = False
-        self.start_payload = self.peer_meta = self.latest_match_over = None
-        self.lan_mode, self.arena_mode, self.error = "COOP_WAVE", "walls", ""
-        self.latest_input, self.latest_state, self.discovered_rooms = {}, {}, {}
-        self.peer_wants_rematch = self.peer_perk_ready = self.host_wave_go = self._host_rematch = False
-        self.rematch_slots = set()
-        self._rx_buf, self._tx_buf, self._tx_drop = b"", b"", b""
-        self._events, self._pings, self._audio, self._chats = [], [], [], []
-        self._last_bcast = self._last_state_ts = self._last_rx_ts = self._last_hb_tx = 0.0
-        self._room_name, self._connect_state, self._connect_sock, self._connect_err = "STELLAR SQUAD", "IDLE", None, ""
 
-    def host(self, room_name="STELLAR SQUAD", host_meta=None, lan_mode="COOP_WAVE", arena_mode="walls"):
-        self.close()
-        acquire_multicast_lock()
-        self.local_ip = get_local_ip()
-        self.role, self.my_slot, self.lan_mode, self.arena_mode = "host", 1, lan_mode, arena_mode
-        self.slots_meta, self._room_name = ({1: host_meta} if host_meta else {}), room_name
-        try:
-            self.server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            _reuse_sock(self.server_sock)
-            self.server_sock.bind(("0.0.0.0", LAN_TCP_PORT))
-            self.server_sock.listen(4)
-            self.server_sock.setblocking(False)
-            self.udp_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            self.udp_sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-            self.udp_sock.setblocking(False)
-            return True
-        except Exception as exc:
-            self.error = str(exc)
-            self.close()
+def is_blue_side(side):
+    return side in BLUE_SIDES
+
+
+def _emit_wrapped_beam(fx, x0, y0, rad, length, col, width, life, arena_mode):
+    ux, uy = math.cos(rad), -math.sin(rad)
+    x1, y1 = x0 + ux * length, y0 + uy * length
+    fx.add_beam(x0, y0, x1, y1, col, width, life)
+    if arena_mode == "warp":
+        wx = -ARENA_W if x1 > ARENA_W else (ARENA_W if x1 < 0 else 0)
+        wy = -ARENA_H if y1 > ARENA_H else (ARENA_H if y1 < 0 else 0)
+        if wx or wy:
+            fx.add_beam(x0 + wx, y0 + wy, x1 + wx, y1 + wy, col, width, life)'''
+
+replace_exact("entities.py", OLD_ENT_HDR, NEW_ENT_HDR, "def is_blue_side(")
+
+replace_exact(
+    "entities.py",
+    r'''        self.angle = 0.0 if side in ("left", "p1", "p3") else 180.0''',
+    r'''        self.angle = 0.0 if is_blue_side(side) else 180.0''',
+    "0.0 if is_blue_side(side)",
+)
+
+OLD_ULT = r'''    def activate_ultimate(self, bullets, missiles, enemies, fx, sfx, arena_mode):
+        if not self.ult_ready:
             return False
+        self.ult_ready, self.overdrive_charge, self.overdrive_timer = False, 0.0, 300
+        self.invuln_timer = max(self.invuln_timer, 24)
+        sfx.play("ult")
+        fx.trigger_shake(12, 4)
+        fx.add_shockwave(self.x, self.y, GOLD, 180)
+        rad = math.radians(self.angle)
+        if self.ult_type == "orbital_beam":
+            fx.add_beam(self.x, self.y, self.x + math.cos(rad) * 1200, self.y - math.sin(rad) * 1200, GOLD, 24, 16)
+            for en in (enemies or ()):
+                if en.health > 0:
+                    dx, dy = wrapped_delta(self.x, self.y, en.x, en.y, arena_mode)
+                    if 0 < dx * math.cos(rad) - dy * math.sin(rad) < 1200 and abs(dx * math.sin(rad) + dy * math.cos(rad)) < 38 + en.radius:
+                        en.take_damage(78, fx, sfx, self, False, True)
+                        fx.add_explosion_sprite(en.x, en.y, 130)
+            fx.add_text(self.x, self.y - 34, "ORBITAL BEAM!", GOLD)'''
 
-    def start_discovery(self):
-        self.close()
-        acquire_multicast_lock()
-        self.role = "client"
-        self.local_ip = get_local_ip()
-        try:
-            self.udp_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            _reuse_sock(self.udp_sock)
-            self.udp_sock.bind(("0.0.0.0", LAN_UDP_PORT))
-            self.udp_sock.setblocking(False)
-        except Exception as exc:
-            self.error = str(exc)
+NEW_ULT = r'''    def activate_ultimate(self, bullets, missiles, enemies, fx, sfx, arena_mode, asteroids=None):
+        if not self.ult_ready:
+            return False
+        self.ult_ready, self.overdrive_charge, self.overdrive_timer = False, 0.0, 300
+        self.invuln_timer = max(self.invuln_timer, 24)
+        sfx.play("ult")
+        fx.trigger_shake(12, 4)
+        fx.add_shockwave(self.x, self.y, GOLD, 180)
+        rad = math.radians(self.angle)
+        if self.ult_type == "orbital_beam":
+            _emit_wrapped_beam(fx, self.x, self.y, rad, 1200, GOLD, 24, 16, arena_mode)
+            for en in (enemies or ()):
+                if en.health > 0:
+                    dx, dy = wrapped_delta(self.x, self.y, en.x, en.y, arena_mode)
+                    if 0 < dx * math.cos(rad) - dy * math.sin(rad) < 1200 and abs(dx * math.sin(rad) + dy * math.cos(rad)) < 38 + en.radius:
+                        en.take_damage(78, fx, sfx, self, False, True)
+                        fx.add_explosion_sprite(en.x, en.y, 130)
+            for ast in (asteroids or ()):
+                dx, dy = wrapped_delta(self.x, self.y, ast.x, ast.y, arena_mode)
+                if 0 < dx * math.cos(rad) - dy * math.sin(rad) < 1200 and abs(dx * math.sin(rad) + dy * math.cos(rad)) < 34 + ast.radius:
+                    ast.hp -= 78.0
+                    ast.hit_flash = 4
+                    ast._last_hitter = self
+            fx.add_text(self.x, self.y - 34, "ORBITAL BEAM!", GOLD)'''
 
-    def poll_discovery(self):
-        if not self.udp_sock or self.role == "host":
+replace_exact("entities.py", OLD_ULT, NEW_ULT, "asteroids=None):\n        if not self.ult_ready:")
+
+OLD_AB_END = r'''        else:
+            self.overdrive_timer = max(self.overdrive_timer, 140)
+            self.vx += math.cos(rad) * 10.0; self.vy -= math.sin(rad) * 10.0
+            for off in (-150, -170, 170, 150):
+                self._spawn_bullet(bullets, self.angle + off, 0.85, 9.0, 4.5, 10, 0, "orb", ORANGE)'''
+
+NEW_AB_END = r'''        else:
+            self.overdrive_timer = max(self.overdrive_timer, 140)
+            self.vx += math.cos(rad) * 10.0; self.vy -= math.sin(rad) * 10.0
+            for off in (-150, -170, 170, 150):
+                self._spawn_bullet(bullets, self.angle + off, 0.85, 9.0, 4.5, 10, 0, "orb", ORANGE)
+        if "hellfire" in getattr(self, "synergies", ()) and missiles is not None:
+            valid_hf = [e for e in (enemies or ()) if e.health > 0 and getattr(e, "downed_timer", 0) == 0]
+            tgt_hf = min(valid_hf, key=lambda e: wrapped_dist(self.x, self.y, e.x, e.y, arena_mode)) if valid_hf else None
+            for off in (-18, 18):
+                missiles.append(HomingMissile(self.x, self.y, (self.angle + off) % 360, self.side, tgt_hf, ORANGE, self, 16.0, True, self.proj_assets))
+            sfx.play("missile", min_gap=0.06)'''
+
+replace_exact("entities.py", OLD_AB_END, NEW_AB_END, 'if "hellfire" in getattr(self, "synergies"')
+
+replace_exact(
+    "entities.py",
+    r'''        missiles.append(HomingMissile(mx, my, self.angle, self.side, tgt, YELLOW if self.side == "left" else ORANGE, self, 25.0, False, self.proj_assets))''',
+    r'''        missiles.append(HomingMissile(mx, my, self.angle, self.side, tgt, YELLOW if is_blue_side(self.side) else ORANGE, self, 25.0, False, self.proj_assets))''',
+    'YELLOW if is_blue_side(self.side)',
+)
+
+replace_exact(
+    "entities.py",
+    r'''        b_col = GOLD if (is_crit or self.overdrive_timer > 0) else (custom_col or (self.bullet_color if self.side == "left" else self.team_color))''',
+    r'''        b_col = GOLD if (is_crit or self.overdrive_timer > 0) else (custom_col or (self.bullet_color if is_blue_side(self.side) else self.team_color))''',
+    'self.bullet_color if is_blue_side(self.side)',
+)
+
+OLD_SHOOT_HEAD = r'''    def shoot(self, bullets, fx, sfx, enemies=None, missiles=None, arena_mode="walls"):
+        if self.cooldown > 0 or self.downed_timer > 0:
             return
-        now = time.monotonic()
-        for _ in range(16):
-            try:
-                data, addr = self.udp_sock.recvfrom(512)
-                info = json.loads(data.decode("utf-8", errors="ignore"))
-                if isinstance(info, dict) and "room" in info:
-                    self.discovered_rooms[addr[0]] = {
-                        "name": str(info["room"])[:16],
-                        "cnt": int(info.get("cnt", 1)),
-                        "max": int(info.get("max", MAX_LAN_PLAYERS)),
-                        "ts": now,
-                    }
-            except Exception:
-                break
-        for rip in [k for k, v in self.discovered_rooms.items() if now - v["ts"] > 4.0]:
-            del self.discovered_rooms[rip]
+        mz, wm = self.muzzles or [(28, 0, 1.0)], self.weapon_mode
+        if wm == "chain":
+            mx, my = self._hardpoint_pos(30, 0)
+            rad = math.radians(self.angle)
+            valid = [e for e in (enemies or ()) if e.health > 0 and getattr(e, "downed_timer", 0) == 0 and wrapped_dist(mx, my, e.x, e.y, arena_mode) < 440]
+            hit = next((e for e in sorted(valid, key=lambda x: wrapped_dist(mx, my, x.x, x.y, arena_mode))
+                        if abs((math.degrees(math.atan2(-wrapped_delta(mx, my, e.x, e.y, arena_mode)[1], wrapped_delta(mx, my, e.x, e.y, arena_mode)[0])) - self.angle + 180) % 360 - 180) < 32), None)
+            if hit:
+                dm, ic = self._dmg_mult()
+                fx.add_lightning(mx, my, hit.x, hit.y, GOLD if ic else CYAN, 8)
+                hit.take_damage(15.0 * dm, fx, sfx, self, False, ic)
+                nxt = min((e for e in valid if e is not hit), key=lambda e: wrapped_dist(hit.x, hit.y, e.x, e.y, arena_mode), default=None)
+                if nxt and wrapped_dist(hit.x, hit.y, nxt.x, nxt.y, arena_mode) < 220:
+                    fx.add_lightning(hit.x, hit.y, nxt.x, nxt.y, GOLD, 8)
+                    nxt.take_damage(9.5 * dm, fx, sfx, self, False, ic)
+            else:
+                fx.add_lightning(mx, my, mx + math.cos(rad) * 260, my - math.sin(rad) * 260, CYAN, 6)
+            sfx.play("chain")
+            cd = 13
+        elif wm == "beam":
+            mx, my = self._hardpoint_pos(34, 0)
+            rad = math.radians(self.angle)
+            fx.add_beam(mx, my, mx + math.cos(rad) * 620, my - math.sin(rad) * 620, GOLD if self.overdrive_timer > 0 else CYAN, 9, 5)
+            for en in (enemies or ()):
+                if en.health > 0:
+                    dx, dy = wrapped_delta(mx, my, en.x, en.y, arena_mode)
+                    if 0 < dx * math.cos(rad) - dy * math.sin(rad) < 620 and abs(dx * math.sin(rad) + dy * math.cos(rad)) < 14 + en.radius:
+                        dm, ic = self._dmg_mult(); en.take_damage(10.5 * dm, fx, sfx, self, False, ic)
+            sfx.play("beam", min_gap=0.08)
+            cd = 7'''
 
-    def connect_async(self, ip):
-        with self._lock:
-            self._conn_gen += 1
-            gen = self._conn_gen
-            if self._connect_sock:
-                try: self._connect_sock.close()
-                except Exception: pass
-                self._connect_sock = None
-            self.role = "client"
-            self._connect_state, self._connect_err, self.error = "CONNECTING", "", ""
-        target_ip = ip.strip()
-
-        def _worker():
-            s = None
-            try:
-                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                s.settimeout(3.2)
-                s.connect((target_ip, LAN_TCP_PORT))
-                _tune_tcp(s)
-                s.setblocking(False)
-                with self._lock:
-                    if gen == self._conn_gen and self.role == "client":
-                        self._connect_sock, self._connect_state = s, "CONNECTED"
-                        s = None
-            except Exception as exc:
-                with self._lock:
-                    if gen == self._conn_gen:
-                        self._connect_err, self._connect_state = str(exc), "FAILED"
-            finally:
-                if s:
-                    try: s.close()
-                    except Exception: pass
-
-        threading.Thread(target=_worker, daemon=True).start()
-
-    def poll_connect(self):
-        with self._lock:
-            st = self._connect_state
-            if st == "CONNECTED" and self._connect_sock:
-                if self.conn_sock:
-                    try: self.conn_sock.close()
-                    except Exception: pass
-                self.conn_sock, self._connect_sock = self._connect_sock, None
-                self.connected, self._connect_state = True, "IDLE"
-                self._tx_buf, self._tx_drop, self._rx_buf = b"", b"", b""
-                now = time.monotonic()
-                self._last_rx_ts = self._last_hb_tx = now
-                return "CONNECTED"
-            if st == "FAILED":
-                self.error, self._connect_state = self._connect_err, "IDLE"
-                return "FAILED"
-            return st
-
-    def _flush_sock(self, sock, buf):
-        if not sock or not buf:
-            return buf, True
-        try:
-            sent = sock.send(buf)
-            return (buf[sent:], True) if sent > 0 else (buf, False)
-        except BlockingIOError:
-            return buf, True
-        except Exception:
-            return b"", False
-
-    def _drop_client(self, slot):
-        cs = self.clients.pop(slot, None)
-        if cs:
-            try: cs.close()
-            except Exception: pass
-        for d in (self._client_rx, self._client_tx, self._client_drop, self._client_last_rx, self.slots_meta, self.client_inputs):
-            d.pop(slot, None)
-        self.rematch_slots.discard(slot)
-        if self._host_rematch and self.clients and all(s in self.rematch_slots for s in self.clients):
-            self.peer_wants_rematch = True
-            self.send_json({"type": "rematch", "v": True, "all": True})
-        self._broadcast_lobby()
-        if self.match_started and not self.clients:
-            self.connected = False
-
-    def send_json(self, obj, slot=None, droppable=False):
-        raw = (json.dumps(obj, separators=(",", ":")) + "\n").encode("utf-8")
-        if self.role == "host":
-            targets = [slot] if slot is not None else list(self.clients.keys())
-            for sl in targets:
-                cs = self.clients.get(sl)
-                if not cs:
-                    continue
-                rel = self._client_tx.get(sl, b"")
-                if droppable:
-                    if len(rel) < 32768:
-                        self._client_drop[sl] = raw
+NEW_SHOOT_HEAD = r'''    def shoot(self, bullets, fx, sfx, enemies=None, missiles=None, arena_mode="walls", asteroids=None):
+        if self.cooldown > 0 or self.downed_timer > 0:
+            return
+        mz, wm = self.muzzles or [(28, 0, 1.0)], self.weapon_mode
+        if wm == "chain":
+            mx, my = self._hardpoint_pos(30, 0)
+            rad = math.radians(self.angle)
+            valid = [e for e in (enemies or ()) if e.health > 0 and getattr(e, "downed_timer", 0) == 0 and wrapped_dist(mx, my, e.x, e.y, arena_mode) < 440]
+            hit = next((e for e in sorted(valid, key=lambda x: wrapped_dist(mx, my, x.x, x.y, arena_mode))
+                        if abs((math.degrees(math.atan2(-wrapped_delta(mx, my, e.x, e.y, arena_mode)[1], wrapped_delta(mx, my, e.x, e.y, arena_mode)[0])) - self.angle + 180) % 360 - 180) < 32), None)
+            if hit:
+                dm, ic = self._dmg_mult()
+                hdx, hdy = wrapped_delta(mx, my, hit.x, hit.y, arena_mode)
+                fx.add_lightning(mx, my, mx + hdx, my + hdy, GOLD if ic else CYAN, 8)
+                hit.take_damage(15.0 * dm, fx, sfx, self, False, ic)
+                nxt = min((e for e in valid if e is not hit), key=lambda e: wrapped_dist(hit.x, hit.y, e.x, e.y, arena_mode), default=None)
+                if nxt and wrapped_dist(hit.x, hit.y, nxt.x, nxt.y, arena_mode) < 220:
+                    ndx, ndy = wrapped_delta(hit.x, hit.y, nxt.x, nxt.y, arena_mode)
+                    fx.add_lightning(hit.x, hit.y, hit.x + ndx, hit.y + ndy, GOLD, 8)
+                    nxt.take_damage(9.5 * dm, fx, sfx, self, False, ic)
+            else:
+                ast_valid = [a for a in (asteroids or ()) if a.hp > 0 and wrapped_dist(mx, my, a.x, a.y, arena_mode) < 400]
+                ahit = next((a for a in sorted(ast_valid, key=lambda x: wrapped_dist(mx, my, x.x, x.y, arena_mode))
+                             if abs((math.degrees(math.atan2(-wrapped_delta(mx, my, a.x, a.y, arena_mode)[1], wrapped_delta(mx, my, a.x, a.y, arena_mode)[0])) - self.angle + 180) % 360 - 180) < 28), None)
+                if ahit:
+                    dm, _ = self._dmg_mult()
+                    adx, ady = wrapped_delta(mx, my, ahit.x, ahit.y, arena_mode)
+                    fx.add_lightning(mx, my, mx + adx, my + ady, CYAN, 8)
+                    ahit.hp -= 15.0 * dm
+                    ahit.hit_flash = 3
+                    ahit._last_hitter = self
                 else:
-                    if len(rel) + len(raw) > 262144:
-                        self._drop_client(sl)
-                        continue
-                    rel += raw
-                rel, ok = self._flush_sock(cs, rel)
-                if not ok:
-                    self._drop_client(sl)
-                    continue
-                self._client_tx[sl] = rel
-                if not rel and self._client_drop.get(sl):
-                    drp, ok2 = self._flush_sock(cs, self._client_drop[sl])
-                    if not ok2:
-                        self._drop_client(sl)
-                        continue
-                    self._client_drop[sl] = drp
-        elif self.conn_sock:
-            if droppable:
-                if len(self._tx_buf) < 8192:
-                    self._tx_drop = raw
-            else:
-                if len(self._tx_buf) + len(raw) > 262144:
-                    self.connected = False
-                    return
-                self._tx_buf += raw
-            self._tx_buf, ok = self._flush_sock(self.conn_sock, self._tx_buf)
-            if not ok:
-                self.connected = False
-                return
-            if not self._tx_buf and self._tx_drop:
-                self._tx_drop, ok2 = self._flush_sock(self.conn_sock, self._tx_drop)
-                if not ok2:
-                    self.connected = False
-
-    def _broadcast_lobby(self):
-        if self.role == "host":
-            self.send_json({"type": "lobby", "mode": self.lan_mode, "arena": self.arena_mode, "slots": {str(k): v for k, v in self.slots_meta.items()}})
-
-    def poll(self):
-        now = time.monotonic()
-        if self.role == "host":
-            if self.udp_sock and not self.match_started and now - self._last_bcast > 0.75:
-                self._last_bcast = now
-                pkt = json.dumps({"room": self._room_name, "cnt": 1 + len(self.clients), "max": MAX_LAN_PLAYERS}).encode("utf-8")
-                bcasts = {"255.255.255.255", "192.168.43.255", "192.168.49.255"}
-                for lip in _all_local_ips() + [self.local_ip]:
-                    if lip.count(".") == 3 and not lip.startswith("127."):
-                        bcasts.add(lip.rsplit(".", 1)[0] + ".255")
-                for b_ip in bcasts:
-                    try: self.udp_sock.sendto(pkt, (b_ip, LAN_UDP_PORT))
-                    except Exception: pass
-            while self.server_sock and len(self.clients) < MAX_LAN_PLAYERS - 1:
-                try:
-                    cs, _ = self.server_sock.accept()
-                    _tune_tcp(cs)
-                    cs.setblocking(False)
-                    slot = next((s for s in (2, 3, 4) if s not in self.clients), None)
-                    if slot is None:
-                        cs.close()
-                        break
-                    self.clients[slot] = cs
-                    self._client_rx[slot], self._client_tx[slot], self._client_drop[slot] = b"", b"", b""
-                    self._client_last_rx[slot] = now
-                    self.connected = True
-                    self.send_json({"type": "assign", "slot": slot, "mode": self.lan_mode, "arena": self.arena_mode}, slot)
-                    self._broadcast_lobby()
-                except Exception:
-                    break
-            if self.clients and now - self._last_hb_tx > 1.2:
-                self._last_hb_tx = now
-                for sl in list(self.clients.keys()):
-                    if not self._client_tx.get(sl) and not self._client_drop.get(sl):
-                        self.send_json({"type": "hb"}, slot=sl, droppable=True)
-            for slot, cs in list(self.clients.items()):
-                if self._client_tx.get(slot):
-                    rem, ok = self._flush_sock(cs, self._client_tx[slot])
-                    if not ok:
-                        self._drop_client(slot)
-                        continue
-                    self._client_tx[slot] = rem
-                if not self._client_tx.get(slot) and self._client_drop.get(slot):
-                    rem_d, ok_d = self._flush_sock(cs, self._client_drop[slot])
-                    if not ok_d:
-                        self._drop_client(slot)
-                        continue
-                    self._client_drop[slot] = rem_d
-                try:
-                    for _ in range(8):
-                        chunk = cs.recv(8192)
-                        if not chunk:
-                            raise ConnectionError()
-                        self._client_last_rx[slot] = now
-                        buf = self._client_rx.get(slot, b"") + chunk
-                        if len(buf) > 131072:
-                            raise ConnectionError()
-                        while b"\\n" in buf:
-                            ln, buf = buf.split(b"\\n", 1)
-                            txt = ln.decode("utf-8", errors="ignore").strip()
-                            if txt:
-                                try: self._handle_host_msg(slot, json.loads(txt))
-                                except json.JSONDecodeError: pass
-                        self._client_rx[slot] = buf
-                except BlockingIOError:
-                    if now - self._client_last_rx.get(slot, now) > 5.0:
-                        self._drop_client(slot)
-                except Exception:
-                    self._drop_client(slot)
-        elif self.conn_sock:
-            if now - self._last_hb_tx > 1.2 and not self._tx_buf and not self._tx_drop:
-                self._last_hb_tx = now
-                self.send_json({"type": "hb"}, droppable=True)
-            if self._tx_buf:
-                self._tx_buf, ok = self._flush_sock(self.conn_sock, self._tx_buf)
-                if not ok:
-                    self.connected = False
-                    return
-            if not self._tx_buf and self._tx_drop:
-                self._tx_drop, ok2 = self._flush_sock(self.conn_sock, self._tx_drop)
-                if not ok2:
-                    self.connected = False
-                    return
-            try:
-                for _ in range(12):
-                    chunk = self.conn_sock.recv(16384)
-                    if not chunk:
-                        self.connected = False
-                        return
-                    self._last_rx_ts = now
-                    self._rx_buf += chunk
-                    if len(self._rx_buf) > 131072:
-                        self.connected = False
-                        return
-                    while b"\\n" in self._rx_buf:
-                        ln, self._rx_buf = self._rx_buf.split(b"\\n", 1)
-                        txt = ln.decode("utf-8", errors="ignore").strip()
-                        if txt:
-                            try: self._handle_client_msg(json.loads(txt))
-                            except json.JSONDecodeError: pass
-            except BlockingIOError:
-                if self.connected and now - self._last_rx_ts > 5.0:
-                    self.connected = False
-            except Exception:
-                self.connected = False
-
-    def _handle_host_msg(self, slot, msg):
-        t = msg.get("type")
-        if t == "hb":
-            return
-        if t == "meta":
-            d = msg.get("d")
-            if isinstance(d, dict):
-                self.slots_meta[slot] = d
-                self.peer_meta = d
-                self._broadcast_lobby()
-        elif t == "in":
-            self.client_inputs[slot] = _san_in(msg.get("d"))
-            if slot == 2:
-                self.latest_input = self.client_inputs[slot]
-        elif t == "ping":
-            pkt = {"slot": slot, "txt": str(msg.get("txt", ""))[:18]}
-            self._pings.append(pkt)
-            self.send_json({"type": "ping", **pkt})
-        elif t == "chat":
-            pkt = {"slot": slot, "name": str(msg.get("name", f"P{slot}"))[:12], "txt": str(msg.get("txt", ""))[:36]}
-            self._chats.append(pkt)
-            self.send_json({"type": "chat", **pkt})
-        elif t == "aud":
-            pkt = msg.get("d", {})
-            if isinstance(pkt, dict):
-                pkt["slot"] = slot
-                self._audio.append(pkt)
-                for o_sl in list(self.clients.keys()):
-                    if o_sl != slot:
-                        self.send_json({"type": "aud", "d": pkt}, slot=o_sl, droppable=True)
-        elif t == "rematch":
-            if msg.get("v", True):
-                self.rematch_slots.add(slot)
-            else:
-                self.rematch_slots.discard(slot)
-            if self._host_rematch and self.clients and all(s in self.rematch_slots for s in self.clients):
-                self.peer_wants_rematch = True
-                self.send_json({"type": "rematch", "v": True, "all": True})
-
-    def _handle_client_msg(self, msg):
-        t = msg.get("type")
-        if t == "hb":
-            return
-        if t == "assign":
-            self.my_slot = int(msg.get("slot", 2))
-            self.lan_mode = msg.get("mode", self.lan_mode)
-            self.arena_mode = msg.get("arena", self.arena_mode)
-        elif t == "lobby":
-            self.lan_mode = msg.get("mode", self.lan_mode)
-            self.arena_mode = msg.get("arena", self.arena_mode)
-            self.slots_meta = {int(k): v for k, v in msg.get("slots", {}).items()}
-        elif t == "start":
-            self.match_started, self.start_payload = True, msg
-        elif t == "st":
-            self.latest_state = msg.get("d", {})
-        elif t == "ev":
-            self._events.append(msg.get("d", {}))
-        elif t == "over":
-            self.latest_match_over = msg.get("d", {})
-        elif t == "ping":
-            self._pings.append({"slot": int(msg.get("slot", 1)), "txt": str(msg.get("txt", ""))[:18]})
-        elif t == "chat":
-            self._chats.append({"slot": int(msg.get("slot", 1)), "name": str(msg.get("name", "PILOT"))[:12], "txt": str(msg.get("txt", ""))[:36]})
-        elif t == "aud":
-            pkt = msg.get("d", {})
-            if isinstance(pkt, dict):
-                self._audio.append(pkt)
-        elif t == "rematch":
-            if msg.get("all"):
-                self.peer_wants_rematch = True
-            elif not msg.get("v", True):
-                self.peer_wants_rematch = False
-
-    def send_meta(self, meta): self.send_json({"type": "meta", "d": meta})
-    def send_start_match(self, lan_mode, arena_mode):
-        self.lan_mode, self.arena_mode, self.match_started = lan_mode, arena_mode, True
-        self.send_json({"type": "start", "mode": lan_mode, "arena": arena_mode, "slots": {str(k): v for k, v in self.slots_meta.items()}})
-    def send_input(self, inp): self.send_json({"type": "in", "d": inp}, droppable=True)
-    def send_state(self, state):
-        now = time.monotonic()
-        if now - self._last_state_ts >= 0.032:
-            self._last_state_ts = now
-            self.send_json({"type": "st", "d": state}, droppable=True)
-    def send_event(self, ev): self.send_json({"type": "ev", "d": ev})
-    def pop_events(self): evs = list(self._events); self._events.clear(); return evs
-    def send_ping(self, txt):
-        if self.role == "host":
-            self._pings.append({"slot": 1, "txt": str(txt)[:18]})
-            self.send_json({"type": "ping", "slot": 1, "txt": str(txt)[:18]})
-        else:
-            self.send_json({"type": "ping", "txt": str(txt)[:18]})
-    def pop_pings(self): p = list(self._pings); self._pings.clear(); return p
-    def send_chat(self, name, txt):
-        pkt = {"slot": self.my_slot, "name": str(name)[:12], "txt": str(txt)[:36]}
-        if self.role == "host":
-            self._chats.append(pkt)
-        self.send_json({"type": "chat", **pkt})
-    def pop_chat(self): c = list(self._chats); self._chats.clear(); return c
-    def send_audio(self, pkt): self.send_json({"type": "aud", "d": pkt}, droppable=True)
-    def pop_audio(self): a = list(self._audio); self._audio.clear(); return a
-    def send_match_over(self, payload): self.send_json({"type": "over", "d": payload})
-    def flush_tx_wait(self, sec=0.4):
-        t0 = time.monotonic()
-        while time.monotonic() - t0 < min(0.4, float(sec)):
-            self.poll()
-            time.sleep(0.02)
-    def send_rematch(self, val=True):
-        if self.role == "host":
-            self._host_rematch = bool(val)
-            if not val:
-                self.send_json({"type": "rematch", "v": False, "all": False})
-            elif self.clients and all(s in self.rematch_slots for s in self.clients):
-                self.peer_wants_rematch = True
-                self.send_json({"type": "rematch", "v": True, "all": True})
-        else:
-            self.send_json({"type": "rematch", "v": bool(val)})
-    def reset_match_flags(self):
-        self.latest_match_over, self.latest_state = None, {}
-        self.peer_wants_rematch = self.peer_perk_ready = self.host_wave_go = self._host_rematch = False
-        self.rematch_slots.clear()
-        self._events.clear()
-    def close(self):
-        release_multicast_lock()
-        with self._lock:
-            self._conn_gen += 1
-            csock = self._connect_sock
-            self._connect_sock = None
-            self._connect_state = "IDLE"
-            self._connect_err = ""
-        for s in [self.server_sock, self.conn_sock, self.udp_sock, csock] + list(self.clients.values()):
-            if s:
-                try: s.close()
-                except Exception: pass
-        self.server_sock = self.conn_sock = self.udp_sock = None
-        for d in (self.clients, self._client_rx, self._client_tx, self._client_drop, self._client_last_rx,
-                  self.slots_meta, self.client_inputs, self.discovered_rooms):
-            d.clear()
-        for lst in (self._events, self._pings, self._audio, self._chats):
-            lst.clear()
-        self.rematch_slots.clear()
-        self._rx_buf, self._tx_buf, self._tx_drop = b"", b"", b""
-        self.role, self.my_slot = None, 1
-        self.lan_mode, self.arena_mode, self.error = "COOP_WAVE", "walls", ""
-        self.start_payload = self.peer_meta = self.latest_match_over = None
-        self.latest_input, self.latest_state = {}, {}
-        self.connected = self.match_started = False
-        self.peer_wants_rematch = self.peer_perk_ready = self.host_wave_go = self._host_rematch = False'''
-
-replace_span(
-    "net_lan.py",
-    "class LanSession:",
-    'self._tx_buf, self.connected, self.match_started, self._host_rematch = b"", False, False, False; self.rematch_slots.clear()',
-    NEW_LAN_CLASS,
-    "self._client_drop",
-)
-
-OLD_TLS = '''def _open_tls_sock(host, port, timeout=6.0):
-    try:
-        infos = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
-        af, st, pr, _, sa = infos[0]
-        raw = socket.socket(af, st, pr); raw.settimeout(timeout); raw.connect(sa)
-    except Exception:
-        raw = socket.create_connection((host, port), timeout=timeout)
-    try: raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-    except Exception: pass
-    return _ssl_context().wrap_socket(raw, server_hostname=host)
-
-
-class _V4HTTPS(http.client.HTTPSConnection):
-    def connect(self):
-        try:
-            sa = socket.getaddrinfo(self.host, self.port, socket.AF_INET, socket.SOCK_STREAM)[0][4]
-            s = socket.create_connection(sa, self.timeout)
-            try: s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            except Exception: pass
-            self.sock = self._context.wrap_socket(s, server_hostname=self.host)
-        except Exception:
-            super().connect()'''
-
-NEW_TLS = '''def _open_raw_tcp(host, port, timeout=6.0):
-    last_err = None
-    per_t = min(float(timeout), 3.0)
-    try:
-        infos = socket.getaddrinfo(host, port, socket.AF_UNSPEC, socket.SOCK_STREAM)
-    except Exception:
-        infos = []
-    for af, st, pr, _, sa in infos:
-        s = None
-        try:
-            s = socket.socket(af, st, pr)
-            s.settimeout(per_t)
-            s.connect(sa)
-            s.settimeout(timeout)
-            try: s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            except Exception: pass
-            return s
-        except Exception as exc:
-            last_err = exc
-            if s:
-                try: s.close()
-                except Exception: pass
-    raw = socket.create_connection((host, port), timeout=timeout)
-    try: raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-    except Exception: pass
-    if last_err and raw is None:
-        raise last_err
-    return raw
-
-
-def _open_tls_sock(host, port, timeout=6.0):
-    raw = _open_raw_tcp(host, port, timeout=timeout)
-    return _ssl_context().wrap_socket(raw, server_hostname=host)
-
-
-class _V4HTTPS(http.client.HTTPSConnection):
-    def connect(self):
-        raw = _open_raw_tcp(self.host, self.port, timeout=self.timeout or 5.5)
-        self.sock = self._context.wrap_socket(raw, server_hostname=self.host)'''
-
-replace_exact("net_online.py", OLD_TLS, NEW_TLS, "def _open_raw_tcp(")
-
-OLD_WS_FLUSH_RUN = '''    def _flush_tx(self, sock):
-        batch = []
-        with self._lock:
-            while self._tx_norm:
-                batch.append(self._tx_norm.popleft())
-            if self._tx_in is not None:
-                batch.append(self._tx_in)
-                self._tx_in = None
-            if self._tx_st is not None:
-                batch.append(self._tx_st)
-                self._tx_st = None
-            for _ in range(4):
-                if self._tx_aud: batch.append(self._tx_aud.popleft())
-        for payload in batch:
-            sock.sendall(_encode_frame(payload, 0x1))
-
-    def _run(self):
-        sock = None
-        try:
-            if self.use_tls:
-                sock = _open_tls_sock(self.host, self.port, timeout=6.0)
-            else:
-                sock = socket.create_connection((self.host, self.port), timeout=6.0)
-            self._sock = sock
-            rx_buf = self._handshake(sock)
-            sock.settimeout(2.0)
-            self.state = "OPEN"
-            frag_buf = bytearray()
-            frag_op = 0
-            last_ping = time.monotonic()
-
-            while not self._stop.is_set():
-                self._flush_tx(sock)
-                now = time.monotonic()
-                if now - last_ping >= 25.0:
-                    sock.sendall(_encode_frame(b"", 0x9))
-                    last_ping = now
-                with self._lock:
-                    has_tx = bool(self._tx_norm or self._tx_st is not None or self._tx_in is not None or self._tx_aud)
-                pending = False
-                if self.use_tls:
-                    try:
-                        pending = sock.pending() > 0
-                    except Exception:
-                        pending = False
-                while True:
-                    fr = _try_pop_frame(rx_buf)
-                    if fr is None: break
-                    fin, op, data = fr
-                    if op == 0x8: self._stop.set(); break
-                    elif op == 0x9:
-                        sock.sendall(_encode_frame(data[:125], 0xA))
-                    elif op in (0x0, 0x1, 0x2):
-                        if op != 0x0:
-                            frag_buf = bytearray(data); frag_op = op
-                        else: frag_buf.extend(data)
-                        if fin and frag_op == 0x1:
-                            try:
-                                m = json.loads(frag_buf.decode('utf-8', 'ignore'))
-                                if isinstance(m, dict):
-                                    with self._lock: self._rx.append(m)
-                            except Exception: pass
-                            frag_buf = bytearray(); frag_op = 0
-                if self._stop.is_set(): break
-                if not pending:
-                    r, _, _ = select.select([sock], [], [], 0.0 if has_tx else 0.015)
-                    if not r: continue
-                try: chunk = sock.recv(8192)
-                except (socket.timeout, TimeoutError, BlockingIOError,
-                        ssl.SSLWantReadError, ssl.SSLWantWriteError): continue
-                except ssl.SSLError as se:
-                    if 'timed out' in str(se).lower(): continue
-                    raise
-                if not chunk: break
-                rx_buf.extend(chunk)
-                if len(rx_buf) > 131072: raise RuntimeError('RX overflow')
-        except Exception as exc:
-            if not self._stop.is_set():
-                self.error = str(exc)[:80]
-                self.state = "FAILED"
-        finally:
-            if sock:
-                try:
-                    sock.close()
-                except Exception:
-                    pass
-            if self.state != "FAILED":
-                self.state = "CLOSED"'''
-
-NEW_WS_FLUSH_RUN = '''    def _flush_tx(self, sock):
-        batch = []
-        with self._lock:
-            while self._tx_norm:
-                batch.append((True, self._tx_norm.popleft()))
-            if self._tx_in is not None:
-                batch.append((False, self._tx_in))
-                self._tx_in = None
-            if self._tx_st is not None:
-                batch.append((False, self._tx_st))
-                self._tx_st = None
-            for _ in range(4):
-                if self._tx_aud:
-                    batch.append((False, self._tx_aud.popleft()))
-        for idx, (is_norm, payload) in enumerate(batch):
-            try:
-                sock.sendall(_encode_frame(payload, 0x1))
-            except (ssl.SSLWantWriteError, ssl.SSLWantReadError, BlockingIOError, socket.timeout):
-                with self._lock:
-                    for r_norm, r_pay in reversed(batch[idx:]):
-                        if r_norm:
-                            self._tx_norm.appendleft(r_pay)
-                return
-            except ssl.SSLError as se:
-                if "timed out" in str(se).lower() or "want" in str(se).lower():
-                    with self._lock:
-                        for r_norm, r_pay in reversed(batch[idx:]):
-                            if r_norm:
-                                self._tx_norm.appendleft(r_pay)
-                    return
-                raise
-
-    def _run(self):
-        sock = None
-        try:
-            if self.use_tls:
-                sock = _open_tls_sock(self.host, self.port, timeout=6.0)
-            else:
-                sock = socket.create_connection((self.host, self.port), timeout=6.0)
-            self._sock = sock
-            rx_buf = self._handshake(sock)
-            sock.settimeout(2.0)
-            self.state = "OPEN"
-            frag_buf = bytearray()
-            frag_op = 0
-            last_ping = time.monotonic()
-            last_rx = last_ping
-
-            while not self._stop.is_set():
-                self._flush_tx(sock)
-                now = time.monotonic()
-                if now - last_ping >= 15.0:
-                    try:
-                        sock.sendall(_encode_frame(b"", 0x9))
-                    except (ssl.SSLWantWriteError, BlockingIOError, socket.timeout):
-                        pass
-                    last_ping = now
-                if now - last_rx > 48.0:
-                    raise RuntimeError("WS heartbeat timeout")
-                with self._lock:
-                    has_tx = bool(self._tx_norm or self._tx_st is not None or self._tx_in is not None or self._tx_aud)
-                pending = False
-                if self.use_tls:
-                    try:
-                        pending = sock.pending() > 0
-                    except Exception:
-                        pending = False
-                while True:
-                    fr = _try_pop_frame(rx_buf)
-                    if fr is None:
-                        break
-                    last_rx = now
-                    fin, op, data = fr
-                    if op == 0x8:
-                        self._stop.set()
-                        break
-                    elif op == 0x9:
-                        try:
-                            sock.sendall(_encode_frame(data[:125], 0xA))
-                        except Exception:
-                            pass
-                    elif op == 0xA:
-                        continue
-                    elif op in (0x0, 0x1, 0x2):
-                        if op != 0x0:
-                            frag_buf = bytearray(data)
-                            frag_op = op
-                        else:
-                            frag_buf.extend(data)
-                        if fin and frag_op == 0x1:
-                            try:
-                                m = json.loads(frag_buf.decode("utf-8", "ignore"))
-                                if isinstance(m, dict):
-                                    with self._lock:
-                                        self._rx.append(m)
-                            except Exception:
-                                pass
-                            frag_buf = bytearray()
-                            frag_op = 0
-                if self._stop.is_set():
-                    break
-                if not pending:
-                    r, _, _ = select.select([sock], [], [], 0.0 if has_tx else 0.015)
-                    if not r:
-                        continue
-                try:
-                    chunk = sock.recv(8192)
-                except (socket.timeout, TimeoutError, BlockingIOError, ssl.SSLWantReadError, ssl.SSLWantWriteError):
-                    continue
-                except ssl.SSLError as se:
-                    if "timed out" in str(se).lower():
-                        continue
-                    raise
-                if not chunk:
-                    break
-                last_rx = time.monotonic()
-                rx_buf.extend(chunk)
-                while True:
-                    fr = _try_pop_frame(rx_buf)
-                    if fr is None:
-                        break
-                    fin, op, data = fr
-                    if op == 0x8:
-                        self._stop.set()
-                        break
-                    elif op == 0x9:
-                        try:
-                            sock.sendall(_encode_frame(data[:125], 0xA))
-                        except Exception:
-                            pass
-                    elif op in (0x0, 0x1, 0x2):
-                        if op != 0x0:
-                            frag_buf = bytearray(data)
-                            frag_op = op
-                        else:
-                            frag_buf.extend(data)
-                        if fin and frag_op == 0x1:
-                            try:
-                                m = json.loads(frag_buf.decode("utf-8", "ignore"))
-                                if isinstance(m, dict):
-                                    with self._lock:
-                                        self._rx.append(m)
-                            except Exception:
-                                pass
-                            frag_buf = bytearray()
-                            frag_op = 0
-                if len(rx_buf) > 262144:
-                    raise RuntimeError("RX overflow")
-        except Exception as exc:
-            if not self._stop.is_set():
-                self.error = str(exc)[:80]
-                self.state = "FAILED"
-        finally:
-            if sock:
-                try:
-                    sock.close()
-                except Exception:
-                    pass
-            if self.state != "FAILED":
-                self.state = "CLOSED"'''
-
-replace_exact("net_online.py", OLD_WS_FLUSH_RUN, NEW_WS_FLUSH_RUN, "WS heartbeat timeout")
-
-OLD_LOBBY_INIT = '''        self._lock = threading.Lock()
-        self._wake = threading.Event()'''
-
-NEW_LOBBY_INIT = '''        self._lock = threading.Lock()
-        self._tok_lock = threading.Lock()
-        self._act_lock = threading.Lock()
-        self._inflight = set()
-        self._wake = threading.Event()'''
-
-replace_exact("net_online.py", OLD_LOBBY_INIT, NEW_LOBBY_INIT, "self._tok_lock")
-
-OLD_ENSURE_TOK = '''    def _ensure_tok(self, prof, tok):
-        if tok: return tok
-        pr = _http_post_json('/lobby/ping', prof)
-        if pr.get('ok') and pr.get('tok'):
-            nt = str(pr['tok'])
-            with self._lock: self._tok, self.online_ok = nt, True
-            return nt
-        return '' '''.rstrip()
-
-NEW_ENSURE_TOK = '''    def _ensure_tok(self, prof, tok):
-        with self._tok_lock:
-            with self._lock:
-                cur = self._tok or tok
-            if cur:
-                return cur
-            pr = _http_post_json('/lobby/ping', prof)
-            if pr.get('ok') and pr.get('tok'):
-                nt = str(pr['tok'])
-                with self._lock:
-                    self._tok, self.online_ok = nt, True
-                return nt
-            return '' '''.rstrip()
-
-replace_exact("net_online.py", OLD_ENSURE_TOK, NEW_ENSURE_TOK, "with self._tok_lock:")
-
-replace_exact(
-    "net_online.py",
-    "fast = self._fast_poll or bool(self.pending_out) or bool(self.incoming)",
-    "fast = self._fast_poll or bool(self.pending_out) or bool(self.incoming) or bool(self.mm_waiting)",
-    "bool(self.mm_waiting)",
-)
-
-NEW_ONLINE_SESSION = '''class OnlineSession:
-    def __init__(self):
-        self.is_online = True
-        self.role, self.my_slot, self.local_ip = None, 1, "ONLINE"
-        self.ws = None
-        self.clients, self.slots_meta, self.client_inputs = {}, {}, {}
-        self.connected = self.match_started = False
-        self.start_payload = self.peer_meta = self.latest_match_over = None
-        self.lan_mode, self.arena_mode, self.error = "COOP_WAVE", "walls", ""
-        self.latest_input, self.latest_state = {}, {}
-        self.peer_wants_rematch = self.peer_perk_ready = self.host_wave_go = self._host_rematch = False
-        self.rematch_slots = set()
-        self._events, self._pings, self._audio, self._chats = [], [], [], []
-        self._last_state_ts = self._last_input_ts = 0.0
-        self._my_meta = {}
-        self._meta_sent = False
-        self._host_confirmed_me = False
-        self.room_id = ""
-        self._ws_path = ""
-        self._manual_close = False
-        self._reconnect_tries = 0
-        self._next_reconnect_at = 0.0
-
-    def open_room(self, room_id, role, my_slot, my_meta=None, lan_mode="COOP_WAVE", arena_mode="walls", hk=""):
-        self.close()
-        self._manual_close = False
-        self.room_id = str(room_id)
-        self.role = role
-        self.my_slot = int(my_slot)
-        self.lan_mode, self.arena_mode = lan_mode, arena_mode
-        self._my_meta = dict(my_meta or {})
-        self.slots_meta = {self.my_slot: dict(self._my_meta)} if self._my_meta else {}
-        self._meta_sent = False
-        self._host_confirmed_me = False
-        self._reconnect_tries = 0
-        self._next_reconnect_at = 0.0
-        qs = f"?slot={self.my_slot}" + (f"&hk={hk}" if hk else "")
-        self._ws_path = f"/room/{self.room_id}{qs}"
-        self.ws = _MiniWS(self._ws_path)
-        return True
-
-    def _try_reconnect(self):
-        if self._manual_close or not self._ws_path:
-            return False
-        now = time.monotonic()
-        if self._reconnect_tries >= 3:
-            return False
-        if self._next_reconnect_at <= 0.0:
-            delay = (0.6, 1.2, 2.4)[self._reconnect_tries]
-            self._next_reconnect_at = now + delay
-            self.error = f"RECONNECTING ({self._reconnect_tries + 1}/3)..."
-            return True
-        if now >= self._next_reconnect_at:
-            self._reconnect_tries += 1
-            self._next_reconnect_at = 0.0
-            self._meta_sent = False
-            self._host_confirmed_me = False
-            self.ws = _MiniWS(self._ws_path)
-        return True
-
-    def poll_connect(self):
-        if not self.ws:
-            return "IDLE"
-        if self.ws.state == "OPEN":
-            self._reconnect_tries = 0
-            self._next_reconnect_at = 0.0
-            return "ROOM_READY" if self.connected else "WAITING_HOST"
-        if self.ws.state in ("FAILED", "CLOSED"):
-            if not self._manual_close and self._try_reconnect():
-                return "CONNECTING"
-            self.error = self.ws.error or "DISCONNECTED"
-            return "FAILED"
-        return "CONNECTING"
-
-    def send_json(self, obj, slot=None, droppable=False):
-        if not self.ws:
-            return
-        pkt = dict(obj)
-        pkt["_slot"] = self.my_slot
-        if slot is not None:
-            pkt["_to"] = int(slot)
-        t = pkt.get("type")
-        dkey = t if (droppable and t in ("st", "in", "aud")) else None
-        self.ws.send_json(pkt, droppable_key=dkey)
-
-    def _broadcast_lobby(self):
-        if self.role == "host":
-            self.send_json({
-                "type": "lobby", "mode": self.lan_mode, "arena": self.arena_mode,
-                "slots": {str(k): v for k, v in self.slots_meta.items()},
-            })
-
-    def poll(self):
-        if not self.ws:
-            return
-        if self.ws.state == "OPEN":
-            self._reconnect_tries = 0
-            self._next_reconnect_at = 0.0
-        elif self.ws.state in ("FAILED", "CLOSED"):
-            if not self._manual_close and self._try_reconnect():
-                return
-            self.error = self.ws.error or "CONNECTION LOST"
-            self.connected = False
-            return
-        for msg in self.ws.pop_all():
-            self._handle_ws_msg(msg)
-
-    def _handle_ws_msg(self, msg):
-        to = msg.get("_to")
-        if to is not None and int(to) != self.my_slot:
-            return
-        t = msg.get("type")
-        if t == "peers":
-            if msg.get("you"):
-                old_sl = self.my_slot
-                self.my_slot = int(msg["you"])
-                self._host_confirmed_me = False
-                self.slots_meta.pop(0, None)
-                if old_sl != self.my_slot:
-                    self.slots_meta.pop(old_sl, None)
-                    self._meta_sent = False
-                if self._my_meta:
-                    self.slots_meta[self.my_slot] = dict(self._my_meta)
-            for s in msg.get("slots", []):
-                sl = int(s)
-                if sl != self.my_slot:
-                    self.clients[sl] = True
-            self.connected = bool(self.clients)
-            if self.role == "host" and self.clients:
-                for sl in list(self.clients.keys()):
-                    self.send_json({"type": "assign", "slot": sl, "mode": self.lan_mode, "arena": self.arena_mode}, sl)
-                self._broadcast_lobby()
-            elif self.role == "client" and 1 in self.clients and self._my_meta and not self._meta_sent:
-                self.send_meta(self._my_meta)
-                self._meta_sent = True
-            return
-        if t == "joined":
-            sl = int(msg.get("slot", 0))
-            if sl and sl != self.my_slot:
-                self.clients[sl] = True
-                self.connected = True
-                if self.role == "host":
-                    self.send_json({"type": "assign", "slot": sl, "mode": self.lan_mode, "arena": self.arena_mode}, sl)
-                    self._broadcast_lobby()
-                elif self.role == "client" and sl == 1 and self._my_meta and not self._meta_sent:
-                    self.send_meta(self._my_meta)
-                    self._meta_sent = True
-            return
-        if t == "left":
-            sl = int(msg.get("slot", 0))
-            for d in (self.clients, self.slots_meta, self.client_inputs):
-                d.pop(sl, None)
-            self.rematch_slots.discard(sl)
-            if self.role == "host":
-                if self._host_rematch and self.clients and all(s in self.rematch_slots for s in self.clients):
-                    self.peer_wants_rematch = True
-                    self.send_json({"type": "rematch", "v": True, "all": True})
-                self._broadcast_lobby()
-                self.connected = bool(self.clients)
-            elif sl == 1:
-                self._meta_sent = False
-                self._host_confirmed_me = False
-                self.connected = False
-            return
-        if t == "aud":
-            pkt = msg.get("d", {})
-            if isinstance(pkt, dict):
-                pkt["slot"] = int(msg.get("_slot", 2))
-                self._audio.append(pkt)
-            return
-        if "_slot" not in msg:
-            return
-        src = int(msg["_slot"])
-        if self.role == "client" and src != 1 and t in ("start", "over", "st", "lobby", "assign", "ev", "rematch"):
-            return
-        if self.role == "host":
-            self._handle_host_msg(src, msg)
-        else:
-            self._handle_client_msg(msg)
-
-    def _handle_host_msg(self, slot, msg):
-        t = msg.get("type")
-        if t == "meta":
-            d = msg.get("d")
-            if isinstance(d, dict):
-                self.slots_meta[slot] = d
-            self.peer_meta = d
-            self._broadcast_lobby()
-        elif t == "in":
-            self.client_inputs[slot] = _san_in(msg.get("d"))
-            if slot == 2:
-                self.latest_input = self.client_inputs[slot]
-        elif t == "ping":
-            pkt = {"slot": slot, "txt": str(msg.get("txt", ""))[:18]}
-            self._pings.append(pkt)
-            self.send_json({"type": "ping", **pkt})
-        elif t == "chat":
-            pkt = {"slot": slot, "name": str(msg.get("name", f"P{slot}"))[:12], "txt": str(msg.get("txt", ""))[:36]}
-            self._chats.append(pkt)
-            self.send_json({"type": "chat", **pkt})
-        elif t == "rematch":
-            if msg.get("v", True):
-                self.rematch_slots.add(slot)
-            else:
-                self.rematch_slots.discard(slot)
-            if self._host_rematch and self.clients and all(s in self.rematch_slots for s in self.clients):
-                self.peer_wants_rematch = True
-                self.send_json({"type": "rematch", "v": True, "all": True})
-
-    def _handle_client_msg(self, msg):
-        t = msg.get("type")
-        if t == "assign":
-            old_sl = self.my_slot
-            new_sl = int(msg.get("slot", 2))
-            if old_sl != new_sl:
-                self.slots_meta.pop(old_sl, None)
-                self._host_confirmed_me = False
-                self._meta_sent = False
-            self.my_slot = new_sl
-            self.lan_mode = msg.get("mode", self.lan_mode)
-            self.arena_mode = msg.get("arena", self.arena_mode)
-            if self._my_meta:
-                self.slots_meta[self.my_slot] = dict(self._my_meta)
-            if self.my_slot and self._my_meta and not self._host_confirmed_me and not self._meta_sent:
-                self.send_meta(self._my_meta)
-                self._meta_sent = True
-        elif t == "lobby":
-            self.lan_mode = msg.get("mode", self.lan_mode)
-            self.arena_mode = msg.get("arena", self.arena_mode)
-            raw_slots = {int(k): v for k, v in msg.get("slots", {}).items()}
-            self._host_confirmed_me = (self.my_slot in raw_slots)
-            self.slots_meta = raw_slots
-            if self._my_meta and self.my_slot not in self.slots_meta:
-                self.slots_meta[self.my_slot] = dict(self._my_meta)
-        elif t == "start":
-            self.match_started, self.start_payload = True, msg
-        elif t == "st":
-            self.latest_state = msg.get("d", {})
-        elif t == "ev":
-            self._events.append(msg.get("d", {}))
-        elif t == "over":
-            self.latest_match_over = msg.get("d", {})
-        elif t == "ping":
-            self._pings.append({"slot": int(msg.get("slot", 1)), "txt": str(msg.get("txt", ""))[:18]})
-        elif t == "chat":
-            self._chats.append({"slot": int(msg.get("slot", 1)), "name": str(msg.get("name", "PILOT"))[:12], "txt": str(msg.get("txt", ""))[:36]})
-        elif t == "rematch":
-            if msg.get("all"):
-                self.peer_wants_rematch = True
-            elif not msg.get("v", True):
-                self.peer_wants_rematch = False
-
-    def send_meta(self, meta):
-        self.send_json({"type": "meta", "d": meta})
-
-    def send_start_match(self, lan_mode, arena_mode):
-        self.lan_mode, self.arena_mode, self.match_started = lan_mode, arena_mode, True
-        self.send_json({
-            "type": "start", "mode": lan_mode, "arena": arena_mode,
-            "slots": {str(k): v for k, v in self.slots_meta.items()},
-        })
-
-    def send_input(self, inp):
-        now = time.monotonic()
-        if now - self._last_input_ts >= 0.04:
-            self._last_input_ts = now
-            self.send_json({"type": "in", "d": inp}, droppable=True)
-
-    def send_state(self, state):
-        now = time.monotonic()
-        if now - self._last_state_ts >= 0.048:
-            self._last_state_ts = now
-            self.send_json({"type": "st", "d": state}, droppable=True)
-
-    def send_event(self, ev):
-        self.send_json({"type": "ev", "d": ev})
-
-    def send_audio(self, pkt): self.send_json({"type": "aud", "d": pkt}, droppable=True)
-    def pop_audio(self): a = list(self._audio); self._audio.clear(); return a
-    def pop_events(self):
-        evs = list(self._events)
-        self._events.clear()
-        return evs
-
-    def close(self):
-        self._manual_close = True
-        if self.ws:
-            try:
-                self.ws.close()
-            except Exception:
-                pass
-            self.ws = None
-        for d in (self.clients, self.slots_meta, self.client_inputs):
-            d.clear()
-        for lst in (self._events, self._pings, self._audio, self._chats):
-            lst.clear()
-        self.rematch_slots.clear()
-        self.connected = False
-        self.match_started = False
-        self.start_payload = self.peer_meta = self.latest_match_over = None
-        self.latest_input, self.latest_state = {}, {}
-        self.peer_wants_rematch = self.peer_perk_ready = self.host_wave_go = self._host_rematch = False
-        self._meta_sent = self._host_confirmed_me = False
-        self.error = ""
-        self.role, self.my_slot, self.room_id, self._ws_path = None, 1, "", ""
-        self._reconnect_tries = 0
-        self._next_reconnect_at = 0.0
-
-    def send_ping(self, txt):
-        pkt = {"slot": self.my_slot, "txt": str(txt)[:18]}
-        if self.role == "host":
-            self._pings.append(pkt)
-        self.send_json({"type": "ping", "txt": pkt["txt"]})
-
-    def pop_pings(self):
-        out = list(self._pings); self._pings.clear(); return out
-
-    def send_chat(self, name, txt):
-        pkt = {"slot": self.my_slot, "name": str(name)[:12], "txt": str(txt)[:36]}
-        if self.role == "host": self._chats.append(pkt)
-        self.send_json({"type": "chat", "name": pkt["name"], "txt": pkt["txt"]})
-
-    def pop_chat(self):
-        out = list(self._chats); self._chats.clear(); return out
-
-    def send_match_over(self, payload): self.send_json({"type": "over", "d": payload})
-
-    def flush_tx_wait(self, sec=0.4):
-        t0 = time.monotonic()
-        while time.monotonic() - t0 < min(0.6, float(sec)):
-            self.poll()
-            ws = self.ws
-            if ws:
-                with ws._lock:
-                    if not ws._tx_norm:
-                        break
-            time.sleep(0.02)
-        time.sleep(0.04)
-
-    def send_rematch(self, val=True):
-        if self.role == "host":
-            self._host_rematch = bool(val)
-            if not val: self.send_json({"type": "rematch", "v": False, "all": False})
-            elif self.clients and all(s in self.rematch_slots for s in self.clients):
-                self.peer_wants_rematch = True; self.send_json({"type": "rematch", "v": True, "all": True})
-        else:
-            self.send_json({"type": "rematch", "v": bool(val)})
-
-    def reset_match_flags(self):
-        self.latest_match_over, self.latest_state = None, {}
-        self.peer_wants_rematch = self.peer_perk_ready = self.host_wave_go = self._host_rematch = False
-        self.rematch_slots.clear(); self._events.clear()'''
-
-replace_span(
-    "net_online.py",
-    "class OnlineSession:",
-    "self.rematch_slots.clear(); self._events.clear()",
-    NEW_ONLINE_SESSION,
-    '"ROOM_READY"',
-)
-
-replace_exact(
-    "ui_world_online.py",
-    "elif st == 'CONNECTED' and info['role'] == 'client':",
-    "elif st in ('WAITING_HOST', 'ROOM_READY', 'CONNECTED') and info['role'] == 'client':",
-    "'ROOM_READY'",
-)
-replace_exact(
-    "ui_world_online.py",
-    'if is_pub and info["role"] == "host" and st == "CONNECTED":',
-    'if is_pub and info["role"] == "host" and st in ("WAITING_HOST", "ROOM_READY", "CONNECTED"):',
-    '("WAITING_HOST", "ROOM_READY", "CONNECTED")',
-)
-replace_exact(
-    "ui_world_online.py",
-    'can_start = info["role"] == "host" and st == "CONNECTED" and len(sess.clients) >= 1 and meta_ready',
-    'can_start = info["role"] == "host" and st == "ROOM_READY" and len(sess.clients) >= 1 and meta_ready',
-    'st == "ROOM_READY"',
-)
-replace_exact(
-    "ui_world_online.py",
-    'draw_aaa_btn(canvas, go_r, "WAITING FOR FRIEND..." if st == "CONNECTED" else "CONNECTING...", fonts["small"], CYAN)',
-    'draw_aaa_btn(canvas, go_r, "WAITING FOR FRIEND..." if st in ("WAITING_HOST", "ROOM_READY", "CONNECTED") else "CONNECTING...", fonts["small"], CYAN)',
-    '"WAITING FOR FRIEND..." if st in',
-)
-
-NEW_AI_FN = '''WEAPON_PROJ_SPEED = {
-    "twin": 15.3, "spread": 14.4, "rapid": 17.7, "single_heavy": 16.8,
-    "katana": 18.3, "flak": 13.2, "swarm": 15.5, "chain": 42.0, "beam": 42.0,
-}
-
-
-def update_ai_ship(ship, target, asteroids, powerups, bullets, missiles, arena_mode, diff, fx, sfx, personality=None, hazards=None):
-    if not ship or ship.health <= 0:
-        return
-    if not target or target.health <= 0 or getattr(target, "downed_timer", 0) > 0:
-        ship.move(0.28, False, 0.25, arena_mode, fx)
-        return
-    cfg = DIFF_PARAMS.get(str(diff).upper(), DIFF_PARAMS["NORMAL"])
-    pers_key = str(personality or getattr(ship, "personality", "BALANCED")).upper()
-    prof = dict(PERSONALITY_PROFILES.get(pers_key, PERSONALITY_PROFILES["BALANCED"]))
-    w_mode = getattr(ship, "weapon_mode", "twin")
-    if w_mode in ("flak", "spread"):
-        prof["pref_dist"] *= 0.74
-        prof["min_dist"] *= 0.76
-    elif w_mode in ("beam", "chain"):
-        prof["pref_dist"] *= 0.96
-        prof["strafe"] *= 0.65
-    elif w_mode == "swarm":
-        prof["pref_dist"] = max(prof["pref_dist"], 360.0)
-        prof["min_dist"] = max(prof["min_dist"], 230.0)
-
-    hp_ratio = ship.health / max(1.0, ship.max_hp)
-    dx, dy = wrapped_delta(ship.x, ship.y, target.x, target.y, arena_mode)
-    dist = max(1.0, math.hypot(dx, dy))
-    proj_spd = WEAPON_PROJ_SPEED.get(w_mode, 15.0)
-    lead_t = min(24.0, dist / proj_spd) * cfg["lead"]
-    pdx, pdy = wrapped_delta(ship.x, ship.y, target.x + target.vx * lead_t, target.y + target.vy * lead_t, arena_mode)
-    aim_ang = math.degrees(math.atan2(-pdy, pdx)) % 360
-
-    mx, my, threat_w = 0.0, 0.0, 0.0
-    pref_d = prof["pref_dist"] * (1.24 if (pers_key == "BALANCED" and hp_ratio < 0.35) else 1.0)
-    if dist > pref_d + 45:
-        mx += dx / dist
-        my += dy / dist
-    elif dist < prof["min_dist"]:
-        mx -= (dx / dist) * 1.15
-        my -= (dy / dist) * 1.15
-    else:
-        ship._strafe_t = (getattr(ship, "_strafe_t", id(ship) % 180) + 1) % 180
-        sd = 1.0 if ship._strafe_t < 90 else -1.0
-        mx += (-dy / dist) * prof["strafe"] * sd
-        my += (dx / dist) * prof["strafe"] * sd
-
-    if powerups and hp_ratio < 0.85:
-        def _pu_xy(p):
-            return (float(p["x"]), float(p["y"])) if isinstance(p, dict) else (float(p.x), float(p.y))
-        npu = min(powerups, key=lambda p: wrapped_dist(ship.x, ship.y, *_pu_xy(p), arena_mode))
-        px_u, py_u = _pu_xy(npu)
-        pud = wrapped_dist(ship.x, ship.y, px_u, py_u, arena_mode)
-        if pud < 250.0:
-            ux, uy = wrapped_delta(ship.x, ship.y, px_u, py_u, arena_mode)
-            mx += (ux / max(1.0, pud)) * 1.05
-            my += (uy / max(1.0, pud)) * 1.05
-
-    for ast in asteroids:
-        ad = wrapped_dist(ship.x, ship.y, ast.x, ast.y, arena_mode)
-        if ad < ast.radius + 94.0:
-            ax, ay = wrapped_delta(ast.x, ast.y, ship.x, ship.y, arena_mode)
-            w_a = (ast.radius + 94.0 - ad) / 45.0
-            mx += (ax / max(1.0, ad)) * 1.65 * w_a
-            my += (ay / max(1.0, ad)) * 1.65 * w_a
-            threat_w += 0.45 * w_a
-
-    enemy_bullets = [b for b in bullets if b.get("side") != ship.side]
-    if len(enemy_bullets) > 10:
-        enemy_bullets.sort(key=lambda b: wrapped_dist(ship.x, ship.y, b["x"], b["y"], arena_mode))
-        enemy_bullets = enemy_bullets[:10]
-    urgent_bullet = False
-    for b in enemy_bullets:
-        bd = wrapped_dist(ship.x, ship.y, b["x"], b["y"], arena_mode)
-        if bd < cfg["dodge_r"]:
-            sp = max(1.0, math.hypot(b["vx"], b["vy"]))
-            bux, buy = b["vx"] / sp, b["vy"] / sp
-            rx, ry = wrapped_delta(b["x"], b["y"], ship.x, ship.y, arena_mode)
-            cross = bux * ry - buy * rx
-            side_sign = 1.0 if cross >= 0.0 else -1.0
-            mx += (-buy * side_sign) * 1.55 * prof["dodge_w"]
-            my += (bux * side_sign) * 1.55 * prof["dodge_w"]
-            threat_w += 0.85 * prof["dodge_w"]
-            if bd < 68.0:
-                urgent_bullet = True
-
-    if hazards and getattr(hazards, "active_kind", None):
-        hk = hazards.active_kind
-        if hk == "solar_flare" and abs(ship.y - hazards.flare_y) < 76:
-            my += 2.6 if ship.y >= hazards.flare_y else -2.6
-            threat_w += 1.4
-        elif hk == "black_hole":
-            bhx, bhy = hazards.pos1
-            bd = wrapped_dist(bhx, bhy, ship.x, ship.y, arena_mode)
-            if bd < 150.0:
-                hx, hy = wrapped_delta(bhx, bhy, ship.x, ship.y, arena_mode)
-                mx += (hx / max(1.0, bd)) * 2.2
-                my += (hy / max(1.0, bd)) * 2.2
-                threat_w += 1.1
-        elif hk == "mines":
-            for m in getattr(hazards, "mines", ()):
-                md = wrapped_dist(m[0], m[1], ship.x, ship.y, arena_mode)
-                if md < 96.0:
-                    hx, hy = wrapped_delta(m[0], m[1], ship.x, ship.y, arena_mode)
-                    mx += (hx / max(1.0, md)) * 2.4
-                    my += (hy / max(1.0, md)) * 2.4
-                    threat_w += 1.2
-
-    if arena_mode != "warp":
-        if ship.x < 115:
-            mx += 1.8
-            threat_w += 0.6
-        elif ship.x > ARENA_W - 115:
-            mx -= 1.8
-            threat_w += 0.6
-        if ship.y < 165:
-            my += 1.8
-            threat_w += 0.6
-        elif ship.y > ARENA_H - 110:
-            my -= 1.8
-            threat_w += 0.6
-
-    if getattr(ship, "dash_cd", 0) <= 0 and ((urgent_bullet and hp_ratio < 0.55) or (hp_ratio < 0.28 and dist < 170.0)):
-        if random.random() < cfg["ab_p"] * 2.6:
-            ev_ang = math.degrees(math.atan2(-my, mx)) % 360 if (mx != 0 or my != 0) else (aim_ang + 90) % 360
-            ship.activate_dash(fx, sfx, ev_ang)
-
-    spd_now = math.hypot(ship.vx, ship.vy)
-    ship._stuck_t = (getattr(ship, "_stuck_t", 0) + 1) if spd_now < 0.65 else 0
-    if ship._stuck_t > 24:
-        if getattr(ship, "dash_cd", 0) <= 0:
-            ship.activate_dash(fx, sfx)
-        turn = 1.0 if (id(ship) % 2 == 0) else -1.0
-        thrust = 1.0
-        ship.move(thrust, False, turn, arena_mode, fx)
-    else:
-        aim_rad = math.radians(aim_ang)
-        ax_v, ay_v = math.cos(aim_rad), -math.sin(aim_rad)
-        m_mag = math.hypot(mx, my)
-        if m_mag > 0.01:
-            mx_n, my_n = mx / m_mag, my / m_mag
-            evade_w = min(0.88, threat_w * 0.42)
-            bx = ax_v * (1.0 - evade_w) + mx_n * evade_w
-            by = ay_v * (1.0 - evade_w) + my_n * evade_w
-            des_ang = math.degrees(math.atan2(-by, bx)) % 360
-        else:
-            des_ang = aim_ang
-        ang_diff = (des_ang - ship.angle + 180) % 360 - 180
-        turn = max(-1.0, min(1.0, ang_diff / max(8.0, 40.0 - cfg["turn_gain"]))) * cfg["turn_sc"]
-        base_thr = prof["thrust"] if (dist > prof["min_dist"] or threat_w > 0.35) else 0.42
-        thrust = max(0.36, base_thr) * cfg["spd_sc"]
-        aim_diff = (aim_ang - ship.angle + 180) % 360 - 180
-        use_brake = (dist < prof["min_dist"] * 0.55 and abs(aim_diff) < 20.0 and threat_w < 0.25)
-        ship.move(thrust, use_brake, turn, arena_mode, fx)
-
-    aim_diff = (aim_ang - ship.angle + 180) % 360 - 180
-    if abs(aim_diff) <= max(10.0, cfg["fire_ang"] + prof["fire_bonus"]) and random.random() < cfg["fire_p"]:
-        ship.shoot(bullets, fx, sfx, [target], missiles, arena_mode)
-    if getattr(ship, "ult_ready", False) and (dist < 540.0 or hp_ratio < 0.45) and random.random() < max(0.012, cfg["ab_p"] * 1.8):
-        ship.activate_ultimate(bullets, missiles, [target], fx, sfx, arena_mode)
-    if dist < 330.0 and random.random() < cfg["ab_p"] * prof["ab_mult"]:
-        ship.activate_ability(bullets, [target], fx, sfx, arena_mode, missiles=missiles)
-    if dist < 580.0 and getattr(ship, "missiles", 0) > 0 and random.random() < cfg["msl_p"] * prof["msl_mult"]:
-        ship.shoot_missile(missiles, [target], fx, sfx, arena_mode)'''
-
-replace_span(
-    "ai.py",
-    "def update_ai_ship(",
-    "ship.shoot_missile(missiles, [target], fx, sfx, arena_mode)",
-    NEW_AI_FN,
-    "WEAPON_PROJ_SPEED",
-)
-
-OLD_BOSS_UPDATE = '''    def update_boss(self, players, bullets, fx, sfx):
+                    fx.add_lightning(mx, my, mx + math.cos(rad) * 260, my - math.sin(rad) * 260, CYAN, 6)
+            sfx.play("chain")
+            cd = 13
+        elif wm == "beam":
+            mx, my = self._hardpoint_pos(34, 0)
+            rad = math.radians(self.angle)
+            _emit_wrapped_beam(fx, mx, my, rad, 620, GOLD if self.overdrive_timer > 0 else CYAN, 9, 5, arena_mode)
+            for en in (enemies or ()):
+                if en.health > 0:
+                    dx, dy = wrapped_delta(mx, my, en.x, en.y, arena_mode)
+                    if 0 < dx * math.cos(rad) - dy * math.sin(rad) < 620 and abs(dx * math.sin(rad) + dy * math.cos(rad)) < 14 + en.radius:
+                        dm, ic = self._dmg_mult(); en.take_damage(10.5 * dm, fx, sfx, self, False, ic)
+            for ast in (asteroids or ()):
+                if ast.hp > 0:
+                    dx, dy = wrapped_delta(mx, my, ast.x, ast.y, arena_mode)
+                    if 0 < dx * math.cos(rad) - dy * math.sin(rad) < 620 and abs(dx * math.sin(rad) + dy * math.cos(rad)) < 12 + ast.radius:
+                        dm, _ = self._dmg_mult()
+                        ast.hp -= 10.5 * dm
+                        ast.hit_flash = 3
+                        ast._last_hitter = self
+                        fx.add_hitmarker(ast.x, ast.y, False)
+            sfx.play("beam", min_gap=0.08)
+            cd = 7'''
+
+replace_exact("entities.py", OLD_SHOOT_HEAD, NEW_SHOOT_HEAD, "_emit_wrapped_beam(fx, mx, my, rad, 620")
+
+OLD_BOSS_UPD = r'''    def update_boss(self, players, bullets, fx, sfx):
         if self.stagger_cd > 0: self.stagger_cd -= 1
         if self.stagger_timer > 0: self.stagger_timer -= 1; return
         hp_pct = self.health / max(1.0, self.max_hp)
@@ -1500,7 +309,7 @@ OLD_BOSS_UPDATE = '''    def update_boss(self, players, bullets, fx, sfx):
                                 "radius": 4.4, "side": "right", "owner": self, "color": MAGENTA, "shape": "tri", "crit": False, "bounce": 0})
             sfx.play("heavy")'''
 
-NEW_BOSS_UPDATE = '''    def update_boss(self, players, bullets, fx, sfx, arena_mode="walls"):
+NEW_BOSS_UPD = r'''    def update_boss(self, players, bullets, fx, sfx, arena_mode="walls"):
         if self.stagger_cd > 0: self.stagger_cd -= 1
         if self.stagger_timer > 0: self.stagger_timer -= 1; return
         hp_pct = self.health / max(1.0, self.max_hp)
@@ -1560,195 +369,719 @@ NEW_BOSS_UPDATE = '''    def update_boss(self, players, bullets, fx, sfx, arena_
                                 "radius": 4.8, "side": "right", "owner": self, "color": GOLD, "shape": "orb", "crit": False, "bounce": 0})
             sfx.play("boss")'''
 
-replace_exact("entities.py", OLD_BOSS_UPDATE, NEW_BOSS_UPDATE, 'arena_mode="walls"')
+replace_exact("entities.py", OLD_BOSS_UPD, NEW_BOSS_UPD, "elif turrets_alive == 0 and self.boss_phase >= 2")
 
-OLD_MAIN_AI = '''                        if isinstance(en, BossShip): en.update_boss(allies, bullets, fx, sfx)
-                        else: update_ai_ship(en, min((a for a in allies if a.health > 0 and a.downed_timer == 0), key=lambda a: wrapped_dist(en.x, en.y, a.x, a.y, arena_mode), default=p1), asteroids, powerups, bullets, missiles, arena_mode, eff_ai_diff, fx, sfx, getattr(en, "personality", "BALANCED"))'''
+replace_exact(
+    "ai.py",
+    r'''        ship.shoot(bullets, fx, sfx, [target], missiles, arena_mode)''',
+    r'''        ship.shoot(bullets, fx, sfx, [target], missiles, arena_mode, asteroids=asteroids)''',
+    "asteroids=asteroids)",
+)
 
-NEW_MAIN_AI = '''                        if isinstance(en, BossShip): en.update_boss(allies, bullets, fx, sfx, arena_mode)
+OLD_CONSENT_EV = r'''        for ev in pygame.event.get():
+            if handle_common_event(ev, sfx, viewport) or is_back_event(ev):
+                return False
+            if ev.type == pygame.FINGERUP:
+                clicked = viewport.norm_to_logical(ev.x, ev.y)
+            elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and not getattr(ev, "touch", False):
+                clicked = viewport.screen_to_logical(*ev.pos)'''
+
+NEW_CONSENT_EV = r'''        for ev in pygame.event.get():
+            if handle_common_event(ev, sfx, viewport) or is_back_event(ev):
+                return False
+            if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and (viewport.sdl_scaled or not getattr(ev, "touch", False)):
+                clicked = viewport.screen_to_logical(*ev.pos)
+            elif ev.type == pygame.FINGERUP and not viewport.sdl_scaled:
+                clicked = viewport.norm_to_logical(ev.x, ev.y)'''
+
+replace_exact("lifecycle.py", OLD_CONSENT_EV, NEW_CONSENT_EV, "viewport.sdl_scaled or not getattr")
+
+OLD_MATCH_DEEP = r'''from config import ARENA_W, ARENA_H, WIDTH, BOSS_KEYS, CYAN, GOLD, GREEN, MAGENTA, ORANGE, RED, WHITE
+from entities import Spaceship
+from entities_world import PowerUp, HomingMissile'''
+
+NEW_MATCH_DEEP = r'''from config import ARENA_W, ARENA_H, WIDTH, BOSS_KEYS, CYAN, GOLD, GREEN, MAGENTA, ORANGE, RED, WHITE
+from entities import Spaceship
+from entities_world import PowerUp'''
+
+replace_exact("match_deep.py", OLD_MATCH_DEEP, NEW_MATCH_DEEP, "from entities_world import PowerUp\n")
+
+OLD_DEEP_STEP = r'''def step_deep_combat(me_ship, enemies, missiles, fx, sfx, db, allow_meta, arena_mode):
+    if "hellfire" in getattr(me_ship, "synergies", ()):
+        acd = getattr(me_ship, "ability_cd", 0)
+        if acd >= max(1, me_ship.ability_max_cd - 4) and not getattr(me_ship, "_hf_fired", False):
+            me_ship._hf_fired = True; valid = [e for e in enemies if e.health > 0]
+            tgt = min(valid, key=lambda e: math.hypot(e.x - me_ship.x, e.y - me_ship.y)) if valid else None
+            for off in (-18, 18): missiles.append(HomingMissile(me_ship.x, me_ship.y, (me_ship.angle + off) % 360, me_ship.side, tgt, ORANGE, me_ship, 16.0, True, getattr(me_ship, "proj_assets", None)))
+        elif acd < max(1, me_ship.ability_max_cd - 6): me_ship._hf_fired = False
+    for en in enemies[:]:
+        bt = getattr(en, "bounty_timer", 0)
+        if bt > 0 and en.health > 0:
+            en.bounty_timer = bt - 1
+            if en.bounty_timer <= 0:
+                fx.add_shockwave(en.x, en.y, CYAN, 100)
+                fx.add_text(en.x, en.y - 26, "BOUNTY WARPED!", RED)
+                enemies.remove(en)
+        elif en.health <= 0 and getattr(en, "elite_tag", None) == "BOUNTY" and not getattr(en, "_bounty_paid", False):
+            en._bounty_paid = True
+            if allow_meta:
+                db["shards"] = db.get("shards", 0) + 150
+                db["gems"] = db.get("gems", 0) + 3
+                fx.add_text(en.x, en.y - 46, "+150 SH & +3 CORES!", GOLD)'''
+
+NEW_DEEP_STEP = r'''def grant_bounty_reward(en, fx, db, allow_meta):
+    if getattr(en, "elite_tag", None) == "BOUNTY" and not getattr(en, "_bounty_paid", False):
+        en._bounty_paid = True
+        if allow_meta:
+            db["shards"] = db.get("shards", 0) + 150
+            db["gems"] = db.get("gems", 0) + 3
+            fx.add_text(en.x, en.y - 46, "+150 SH & +3 CORES!", GOLD)
+
+
+def step_deep_combat(me_ship, enemies, missiles, fx, sfx, db, allow_meta, arena_mode):
+    for en in enemies[:]:
+        bt = getattr(en, "bounty_timer", 0)
+        if bt > 0 and en.health > 0:
+            en.bounty_timer = bt - 1
+            if en.bounty_timer <= 0:
+                fx.add_shockwave(en.x, en.y, CYAN, 100)
+                fx.add_text(en.x, en.y - 26, "BOUNTY WARPED!", RED)
+                enemies.remove(en)
+        elif en.health <= 0:
+            grant_bounty_reward(en, fx, db, allow_meta)'''
+
+replace_exact("match_deep.py", OLD_DEEP_STEP, NEW_DEEP_STEP, "def grant_bounty_reward(")
+
+OLD_MC_HDR = r'''import math
+import random
+import pygame'''
+
+NEW_MC_HDR = r'''import math
+import random
+import time
+import pygame'''
+
+replace_exact("match_combat.py", OLD_MC_HDR, NEW_MC_HDR, "import time\nimport pygame")
+
+OLD_MC_AST = r'''def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, fx, sfx, db, allow_meta,
+                              is_lan_host, lan_sess, haptics_on, p1_ref, p2_ref, arena_mode, on_shard_cb):
+    for b in bullets[:]:'''
+
+NEW_MC_AST = r'''def _destroy_asteroid(ast, asteroids, assets, fx, sfx, db, allow_meta, is_lan_host, lan_sess, on_shard_cb, p1_ref):
+    if ast not in asteroids:
+        return
+    asteroids.remove(ast)
+    fx.add_explosion_sprite(ast.x, ast.y, 115 if ast.size_tier == "large" else 76)
+    fx.add_particles(ast.x, ast.y, GRAY, 12, (1.5, 5))
+    sfx.play("explosion")
+    fx.spawn_orbs(ast.x, ast.y, 1, 0)
+    if is_lan_host:
+        emit_lan_fx(lan_sess, {"t": "exp", "x": round(ast.x, 1), "y": round(ast.y, 1), "c": list(GRAY), "r": 50, "sh": 4})
+    hitter = getattr(ast, "_last_hitter", None)
+    credit_ok = hitter is None or hitter is p1_ref or (p1_ref and getattr(hitter, "side", None) == p1_ref.side)
+    if allow_meta and credit_ok:
+        db["asteroids_destroyed"] = db.get("asteroids_destroyed", 0) + 1
+        advance_daily_mission(db, "asteroids", 1)
+        on_shard_cb(SHARD_REWARDS["asteroid"])
+        if db["asteroids_destroyed"] >= 10:
+            unlock_achievement(db, "asteroid_miner", fx.add_achievement_toast)
+    if ast.size_tier == "large":
+        for _ in range(2):
+            asteroids.append(AnimatedAsteroid(assets["ast_large"], assets["ast_small"], ast.x, ast.y, "small"))
+
+
+def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, fx, sfx, db, allow_meta,
+                              is_lan_host, lan_sess, haptics_on, p1_ref, p2_ref, arena_mode, on_shard_cb):
+    for ast in asteroids[:]:
+        if ast.hp <= 0:
+            _destroy_asteroid(ast, asteroids, assets, fx, sfx, db, allow_meta, is_lan_host, lan_sess, on_shard_cb, p1_ref)
+    for b in bullets[:]:'''
+
+replace_exact("match_combat.py", OLD_MC_AST, NEW_MC_AST, "def _destroy_asteroid(")
+
+OLD_MC_AST_HIT = r'''            if ast.hits_point(b["x"], b["y"], b["radius"], arena_mode):
+                ast.hp -= b["damage"]
+                ast.hit_flash = 3
+                if b in bullets:
+                    bullets.remove(b)
+                if ast.hp <= 0:
+                    asteroids.remove(ast)
+                    fx.add_explosion_sprite(ast.x, ast.y, 115 if ast.size_tier == "large" else 76)
+                    fx.add_particles(ast.x, ast.y, GRAY, 12, (1.5, 5))
+                    sfx.play("explosion")
+                    fx.spawn_orbs(ast.x, ast.y, 1, 0)
+                    if is_lan_host:
+                        emit_lan_fx(lan_sess, {"t": "exp", "x": round(ast.x, 1), "y": round(ast.y, 1), "c": list(GRAY), "r": 50, "sh": 4})
+                    if allow_meta:
+                        db["asteroids_destroyed"] = db.get("asteroids_destroyed", 0) + 1
+                        advance_daily_mission(db, "asteroids", 1)
+                        on_shard_cb(SHARD_REWARDS["asteroid"])
+                        if db["asteroids_destroyed"] >= 10:
+                            unlock_achievement(db, "asteroid_miner", fx.add_achievement_toast)
+                    if ast.size_tier == "large":
+                        for _ in range(2):
+                            asteroids.append(AnimatedAsteroid(assets["ast_large"], assets["ast_small"], ast.x, ast.y, "small"))
+                break'''
+
+NEW_MC_AST_HIT = r'''            if ast.hits_point(b["x"], b["y"], b["radius"], arena_mode):
+                ast.hp -= b["damage"]
+                ast.hit_flash = 3
+                ast._last_hitter = b.get("owner")
+                if b in bullets:
+                    bullets.remove(b)
+                if ast.hp <= 0:
+                    _destroy_asteroid(ast, asteroids, assets, fx, sfx, db, allow_meta, is_lan_host, lan_sess, on_shard_cb, p1_ref)
+                break'''
+
+replace_exact("match_combat.py", OLD_MC_AST_HIT, NEW_MC_AST_HIT, 'ast._last_hitter = b.get("owner")')
+
+OLD_PACK_AND_DRAW = r'''def pack_lan_state(p1, p2, enemies, bullets, asteroids, missiles, powerups, fx, hazards, wave_num, score, players_map=None):
+    def _ps(s):
+        return {"x": round(s.x, 1), "y": round(s.y, 1), "a": round(s.angle, 1), "vx": round(s.vx, 2), "vy": round(s.vy, 2),
+                "hp": round(s.health, 1), "mhp": round(s.max_hp, 1), "sh": round(s.shield, 1), "msh": round(s.max_shield, 1), "od": s.overdrive_timer,
+                "odc": round(s.overdrive_charge, 1), "ur": bool(s.ult_ready), "rf": s.reflect_timer, "msl": s.missiles,
+                "acd": s.ability_cd, "thr": s.thrusting, "inv": s.invuln_timer, "hf": s.hit_flash, "dn": s.downed_timer,
+                "rp": s.revive_prog, "dmg": int(s.damage_dealt), "dr": 1 if s.drone else 0,
+                "da": round(s.drone.orbit_ang, 2) if s.drone else 0, "sd": s.side}
+
+    pmap = players_map or {k: v for k, v in ((1, p1), (2, p2)) if v is not None}
+    pl_set = set(pmap.values())
+    en_pkt = [{"x": round(e.x, 1), "y": round(e.y, 1), "a": round(e.angle, 1), "hp": round(e.health, 1), "mhp": round(e.max_hp, 1),
+               "sh": round(e.shield, 1), "key": e.image_key, "b": 1 if e.__class__.__name__ == "BossShip" else 0,
+               "tl": int(getattr(e, "turret_l_hp", 0)), "tr": int(getattr(e, "turret_r_hp", 0)), "hf": e.hit_flash,
+               "el": 1 if getattr(e, "elite_tag", None) else 0}
+              for e in enemies if e not in pl_set and e.health > 0]
+    hz_pkt = {"k": hazards.active_kind, "t": hazards.timer, "p1": list(hazards.pos1), "p2": list(hazards.pos2),
+              "fy": hazards.flare_y, "m": hazards.mines} if hazards.active_kind else None
+    return {
+        "p1": _ps(p1), "p2": _ps(p2) if p2 else None, "pl": {str(k): _ps(v) for k, v in pmap.items()},
+        "en": en_pkt, "w": wave_num, "sc": score,
+        "b": [{"x": round(b["x"], 1), "y": round(b["y"], 1), "vx": round(b["vx"], 1), "vy": round(b["vy"], 1),
+               "shape": b.get("shape", "bolt"), "angle": round(b.get("angle", 0.0), 1), "radius": b["radius"], "color": list(b["color"])} for b in bullets[:88]],
+        "ast": [{"x": round(a.x, 1), "y": round(a.y, 1), "r": int(a.radius), "t": 1 if a.size_tier == "large" else 0, "f": int(a.frame_idx)} for a in asteroids[:8]],
+        "msl": [{"x": round(m.x, 1), "y": round(m.y, 1), "a": round(m.angle, 1), "c": list(m.color)} for m in missiles[:12]],
+        "pu": [{"x": round(p.x, 1), "y": round(p.y, 1), "k": p.kind, "l": int(p.life)} for p in powerups[:5]],
+        "orbs": [[round(o[0], 1), round(o[1], 1), "s" if o[4] == "shard" else "e"] for o in fx.orbs[:32]],
+        "hz": hz_pkt,
+    }
+
+
+def draw_lan_enemies(surface, ships_assets, en_snap, arena_mode):
+    for e in en_snap:
+        key = e.get("key") or "ship_first.png"
+        if key not in ships_assets:
+            key = next(iter(ships_assets))
+        pack = ensure_ship_rot_cache(ships_assets[key])
+        ang = int(round(float(e["a"]) / float(ROT_STEP)) * ROT_STEP) % 360
+        is_b = bool(e.get("b"))
+        if is_b:
+            ck = (key, ang, 1 if e.get("hf", 0) > 0 else 0)
+            rot = _LAN_BOSS_ROT.get(ck)
+            if rot is None:
+                if len(_LAN_BOSS_ROT) > 120:
+                    _LAN_BOSS_ROT.clear()
+                rot = pygame.transform.rotozoom(pack[1] if e.get("hf", 0) > 0 else pack[0], ang - 90, 0.66)
+                _LAN_BOSS_ROT[ck] = rot
+        else:
+            rot = (pack[5] if e.get("hf", 0) > 0 else pack[4])[ang]
+        sx, sy = int(e["x"]), int(e["y"])
+        surface.blit(rot, rot.get_rect(center=(sx, sy)).topleft)
+        if e.get("el"):
+            pygame.draw.circle(surface, GOLD, (sx, sy), 38, 2)
+        if is_b:
+            pygame.draw.circle(surface, RED, (sx, sy), 60, 2)
+            if e.get("tl", 0) > 0:
+                pygame.draw.circle(surface, ORANGE, (sx - 42, sy), 7, 2)
+            if e.get("tr", 0) > 0:
+                pygame.draw.circle(surface, ORANGE, (sx + 42, sy), 7, 2)
+        else:
+            hp_r = max(0.0, e["hp"] / max(1.0, e["mhp"]))
+            pygame.draw.rect(surface, (30, 14, 22), (sx - 22, sy - 34, 44, 5))
+            pygame.draw.rect(surface, RED, (sx - 22, sy - 34, int(44 * hp_r), 5))
+            sh_v = float(e.get("sh", 0))
+            if sh_v > 0: pygame.draw.rect(surface, CYAN, (sx - 22, sy - 28, int(44 * min(1.0, sh_v / max(1.0, e["mhp"] * 0.6))), 3))'''
+
+NEW_PACK_AND_DRAW = r'''def pack_lan_state(p1, p2, enemies, bullets, asteroids, missiles, powerups, fx, hazards, wave_num, score, players_map=None):
+    def _ps(s):
+        return {
+            "x": round(s.x, 1), "y": round(s.y, 1), "a": round(s.angle, 1),
+            "vx": round(s.vx, 2), "vy": round(s.vy, 2),
+            "hp": round(s.health, 1), "mhp": round(s.max_hp, 1),
+            "sh": round(s.shield, 1), "msh": round(s.max_shield, 1),
+            "od": s.overdrive_timer, "odc": round(s.overdrive_charge, 1),
+            "ur": bool(s.ult_ready), "rf": s.reflect_timer, "msl": s.missiles,
+            "acd": s.ability_cd, "amcd": s.ability_max_cd, "dcd": getattr(s, "dash_cd", 0),
+            "jm": getattr(s, "jam_timer", 0), "ch": getattr(s, "chrono_timer", 0),
+            "fv": getattr(s, "fever_timer", 0), "gz": getattr(s, "graze_count", 0),
+            "thr": s.thrusting, "inv": s.invuln_timer, "hf": s.hit_flash,
+            "dn": s.downed_timer, "rp": s.revive_prog, "dmg": int(s.damage_dealt),
+            "dr": 1 if s.drone else 0, "da": round(s.drone.orbit_ang, 2) if s.drone else 0, "sd": s.side,
+        }
+
+    def _pb(b):
+        d = {"x": round(b["x"], 1), "y": round(b["y"], 1), "vx": round(b["vx"], 1), "vy": round(b["vy"], 1), "c": list(b["color"])}
+        sh = b.get("shape", "bolt")
+        if sh != "bolt":
+            d["s"] = sh
+        if sh in ("rail", "tri", "flak"):
+            d["a"] = round(b.get("angle", 0.0), 1)
+        r = float(b.get("radius", 4.0))
+        if abs(r - 4.0) > 0.2:
+            d["r"] = round(r, 1)
+        return d
+
+    pmap = players_map or {k: v for k, v in ((1, p1), (2, p2)) if v is not None}
+    pl_set = set(pmap.values())
+    en_pkt = []
+    for e in enemies:
+        if e not in pl_set and e.health > 0:
+            et = str(getattr(e, "elite_tag", "") or "")
+            en_pkt.append({
+                "x": round(e.x, 1), "y": round(e.y, 1), "a": round(e.angle, 1),
+                "vx": round(e.vx, 2), "vy": round(e.vy, 2),
+                "hp": round(e.health, 1), "mhp": round(e.max_hp, 1),
+                "sh": round(e.shield, 1), "msh": round(e.max_shield, 1),
+                "key": e.image_key, "b": 1 if e.__class__.__name__ == "BossShip" else 0,
+                "bp": int(getattr(e, "boss_phase", 1)), "sg": int(getattr(e, "stagger_timer", 0)),
+                "jm": int(getattr(e, "jam_timer", 0)), "ch": int(getattr(e, "chrono_timer", 0)),
+                "tl": int(getattr(e, "turret_l_hp", 0)), "tr": int(getattr(e, "turret_r_hp", 0)),
+                "hf": e.hit_flash, "el": 1 if et else 0, "et": et,
+            })
+    hz_pkt = {"k": hazards.active_kind, "t": hazards.timer, "p1": list(hazards.pos1), "p2": list(hazards.pos2),
+              "fy": hazards.flare_y, "m": hazards.mines} if hazards.active_kind else None
+    return {
+        "v": 2, "ts": int(time.monotonic() * 1000) & 0xFFFFFF,
+        "pl": {str(k): _ps(v) for k, v in pmap.items()},
+        "en": en_pkt, "w": wave_num, "sc": score,
+        "b": [_pb(b) for b in bullets[:88]],
+        "ast": [{"x": round(a.x, 1), "y": round(a.y, 1), "r": int(a.radius), "t": 1 if a.size_tier == "large" else 0, "f": int(a.frame_idx)} for a in asteroids[:8]],
+        "msl": [{"x": round(m.x, 1), "y": round(m.y, 1), "a": round(m.angle, 1), "c": list(m.color)} for m in missiles[:12]],
+        "pu": [{"x": round(p.x, 1), "y": round(p.y, 1), "k": p.kind, "l": int(p.life)} for p in powerups[:5]],
+        "orbs": [[round(o[0], 1), round(o[1], 1), "s" if o[4] == "shard" else "e"] for o in fx.orbs[:32]],
+        "hz": hz_pkt,
+    }
+
+
+def draw_lan_enemies(surface, ships_assets, en_snap, arena_mode):
+    for e in en_snap:
+        key = e.get("key") or "ship_first.png"
+        if key not in ships_assets:
+            key = next(iter(ships_assets))
+        pack = ensure_ship_rot_cache(ships_assets[key])
+        ang = int(round(float(e["a"]) / float(ROT_STEP)) * ROT_STEP) % 360
+        is_b = bool(e.get("b"))
+        if is_b:
+            ck = (key, ang, 1 if e.get("hf", 0) > 0 else 0)
+            rot = _LAN_BOSS_ROT.get(ck)
+            if rot is None:
+                if len(_LAN_BOSS_ROT) > 120:
+                    _LAN_BOSS_ROT.clear()
+                rot = pygame.transform.rotozoom(pack[1] if e.get("hf", 0) > 0 else pack[0], ang - 90, 0.66)
+                _LAN_BOSS_ROT[ck] = rot
+        else:
+            rot = (pack[5] if e.get("hf", 0) > 0 else pack[4])[ang]
+        sx, sy = int(e["x"]), int(e["y"])
+        surface.blit(rot, rot.get_rect(center=(sx, sy)).topleft)
+        if e.get("el") or e.get("et"):
+            pygame.draw.circle(surface, GOLD, (sx, sy), 38, 2)
+        if is_b:
+            bp = int(e.get("bp", 1))
+            sg = int(e.get("sg", 0))
+            bc = GOLD if sg > 0 else (ORANGE if bp == 2 else RED)
+            pygame.draw.circle(surface, bc, (sx, sy), 64 if sg > 0 else 60, 3 if sg > 0 else 2)
+            if e.get("tl", 0) > 0:
+                pygame.draw.circle(surface, ORANGE, (sx - 42, sy), 7, 2)
+            if e.get("tr", 0) > 0:
+                pygame.draw.circle(surface, ORANGE, (sx + 42, sy), 7, 2)
+        else:
+            hp_r = max(0.0, e["hp"] / max(1.0, e["mhp"]))
+            pygame.draw.rect(surface, (30, 14, 22), (sx - 22, sy - 34, 44, 5))
+            pygame.draw.rect(surface, RED, (sx - 22, sy - 34, int(44 * hp_r), 5))
+            sh_v = float(e.get("sh", 0))
+            if sh_v > 0:
+                msh = max(1.0, float(e.get("msh", e["mhp"] * 0.6)))
+                pygame.draw.rect(surface, CYAN, (sx - 22, sy - 28, int(44 * min(1.0, sh_v / msh)), 3))'''
+
+replace_exact("match_combat.py", OLD_PACK_AND_DRAW, NEW_PACK_AND_DRAW, '"bp": int(getattr(e, "boss_phase"')
+
+OLD_SYNC_HELP = r'''def sync_lan_ship_visuals(shp, sd, fx):
+    ox, oy, nx, ny = shp.x, shp.y, float(sd["x"]), float(sd["y"])
+    if abs(nx - ox) > ARENA_W * 0.4 or abs(ny - oy) > ARENA_H * 0.4: shp.trail.clear()
+    shp.x, shp.y, shp.angle = nx, ny, float(sd["a"]); shp.vx, shp.vy = float(sd.get("vx", 0.0)), float(sd.get("vy", 0.0))
+    shp.max_hp, shp.max_shield = max(1.0, float(sd.get("mhp", shp.max_hp))), max(1.0, float(sd.get("msh", shp.max_shield))); shp.health, shp.shield = float(sd["hp"]), float(sd["sh"]); shp.overdrive_timer, shp.overdrive_charge = int(sd.get("od", 0)), float(sd.get("odc", shp.overdrive_charge))
+    shp.ult_ready, shp.reflect_timer, shp.missiles, shp.ability_cd = bool(sd.get("ur", False)), int(sd.get("rf", 0)), int(sd.get("msl", shp.missiles)), int(sd.get("acd", 0))
+    shp.thrusting, shp.invuln_timer, shp.hit_flash = bool(sd.get("thr", False)), int(sd.get("inv", 0)), int(sd.get("hf", 0))
+    shp.downed_timer, shp.revive_prog, shp.damage_dealt = int(sd.get("dn", 0)), int(sd.get("rp", 0)), int(sd.get("dmg", shp.damage_dealt))
+    shp.trail.append(shp._hardpoint_pos(shp.thrusters[0][0] + 4, 0))
+    if sd.get("dr"):
+        if shp.drone is None: shp.drone = DefenseDrone(shp)
+        ang = float(sd.get("da", 0.0)); shp.drone.orbit_ang, shp.drone.x, shp.drone.y = ang, shp.x + math.cos(ang) * 52, shp.y + math.sin(ang) * 52
+    else: shp.drone = None'''
+
+NEW_SYNC_HELP = r'''def unpack_lan_state(st):
+    if not isinstance(st, dict):
+        return {}
+    out = dict(st)
+    if "pl" not in out:
+        pl = {}
+        if isinstance(out.get("p1"), dict):
+            pl["1"] = out["p1"]
+        if isinstance(out.get("p2"), dict):
+            pl["2"] = out["p2"]
+        out["pl"] = pl
+    raw_b = out.get("b") or []
+    norm_b = []
+    for b in raw_b:
+        if not isinstance(b, dict):
+            continue
+        nb = {
+            "x": float(b.get("x", 0.0)), "y": float(b.get("y", 0.0)),
+            "vx": float(b.get("vx", 0.0)), "vy": float(b.get("vy", 0.0)),
+            "shape": b.get("shape", b.get("s", "bolt")),
+            "angle": float(b.get("angle", b.get("a", 0.0))),
+            "radius": float(b.get("radius", b.get("r", 4.0))),
+            "color": list(b.get("color", b.get("c", [0, 245, 255]))),
+        }
+        norm_b.append(nb)
+    out["b"] = norm_b
+    return out
+
+
+def sync_lan_ship_visuals(shp, sd, fx):
+    ox, oy = shp.x, shp.y
+    nx, ny, na = float(sd["x"]), float(sd["y"]), float(sd["a"])
+    nvx, nvy = float(sd.get("vx", 0.0)), float(sd.get("vy", 0.0))
+    first_init = not getattr(shp, "_lan_init", False)
+    shp._lan_init = True
+    big_jump = abs(nx - ox) > ARENA_W * 0.35 or abs(ny - oy) > ARENA_H * 0.35 or math.hypot(nx - ox, ny - oy) > 170.0
+    if first_init or big_jump:
+        shp.trail.clear()
+        shp.x, shp.y, shp.angle = nx, ny, na
+    else:
+        shp.x += (nx - ox) * 0.48
+        shp.y += (ny - oy) * 0.48
+        da = (na - shp.angle + 180.0) % 360.0 - 180.0
+        shp.angle = (shp.angle + da * 0.52) % 360.0
+    shp._net_tx, shp._net_ty, shp._net_ta = nx, ny, na
+    shp.vx, shp.vy = nvx, nvy
+    shp.max_hp, shp.max_shield = max(1.0, float(sd.get("mhp", shp.max_hp))), max(1.0, float(sd.get("msh", shp.max_shield)))
+    shp.health, shp.shield = float(sd["hp"]), float(sd["sh"])
+    shp.overdrive_timer, shp.overdrive_charge = int(sd.get("od", 0)), float(sd.get("odc", shp.overdrive_charge))
+    shp.ult_ready, shp.reflect_timer, shp.missiles, shp.ability_cd = bool(sd.get("ur", False)), int(sd.get("rf", 0)), int(sd.get("msl", shp.missiles)), int(sd.get("acd", 0))
+    if "amcd" in sd:
+        shp.ability_max_cd = max(1, int(sd["amcd"]))
+    shp.dash_cd = int(sd.get("dcd", getattr(shp, "dash_cd", 0)))
+    shp.jam_timer = int(sd.get("jm", 0))
+    shp.chrono_timer = int(sd.get("ch", 0))
+    shp.fever_timer = int(sd.get("fv", 0))
+    shp.graze_count = int(sd.get("gz", getattr(shp, "graze_count", 0)))
+    shp.thrusting, shp.invuln_timer, shp.hit_flash = bool(sd.get("thr", False)), int(sd.get("inv", 0)), int(sd.get("hf", 0))
+    shp.downed_timer, shp.revive_prog, shp.damage_dealt = int(sd.get("dn", 0)), int(sd.get("rp", 0)), int(sd.get("dmg", shp.damage_dealt))
+    shp.trail.append(shp._hardpoint_pos(shp.thrusters[0][0] + 4, 0))
+    if sd.get("dr"):
+        if shp.drone is None:
+            shp.drone = DefenseDrone(shp)
+        ang = float(sd.get("da", 0.0))
+        shp.drone.orbit_ang, shp.drone.x, shp.drone.y = ang, shp.x + math.cos(ang) * 52, shp.y + math.sin(ang) * 52
+    else:
+        shp.drone = None
+
+
+def step_lan_client_interp(players_map, lan_en, bullets, lan_st_age):
+    if lan_st_age > 6:
+        return
+    decay = 0.85 if lan_st_age <= 3 else 0.55
+    for b in bullets:
+        b["x"] += b.get("vx", 0.0) * decay
+        b["y"] += b.get("vy", 0.0) * decay
+    for shp in players_map.values():
+        if shp.health > 0 and shp.downed_timer == 0:
+            shp.x += shp.vx * 0.78 * decay
+            shp.y += shp.vy * 0.78 * decay
+    for e in lan_en:
+        if e.get("hp", 0) > 0:
+            e["x"] = float(e.get("x", 0.0)) + float(e.get("vx", 0.0)) * 0.75 * decay
+            e["y"] = float(e.get("y", 0.0)) + float(e.get("vy", 0.0)) * 0.75 * decay'''
+
+replace_exact("match_helpers.py", OLD_SYNC_HELP, NEW_SYNC_HELP, "def step_lan_client_interp(")
+
+OLD_MAIN_IMP = r'''from match_helpers import (
+    get_arena_bg, handle_ship_pair_collision, draw_match_hud, draw_bullet_fx,
+    draw_announcer_banner, draw_tutorial_banner, apply_powerup_pickup,
+    spawn_wave_enemies, emit_lan_fx, apply_lan_fx, sync_lan_ship_visuals,
+    draw_lan_asteroids, draw_lan_powerups, draw_lan_missiles, draw_lan_orbs,
+    trigger_killstreak, draw_threat_arrows,
+    VOICE_MIC_RECT, VOICE_SPK_RECT, draw_voice_hud,
+)
+from match_combat import step_bullets_and_missiles, step_coop_revive_and_orbs, pack_lan_state, draw_lan_enemies
+from match_deep import spawn_test_targets, maybe_spawn_wave_event, step_deep_combat, draw_deep_hud
+
+class _HudEnemyProxy:
+    def __init__(self, e):
+        self.name = "OVERLORD BOSS" if e.get("b") else "ENEMY ACE"
+        self.health, self.max_hp = float(e.get("hp", 1)), float(e.get("mhp", 1))
+        self.shield, self.max_shield, self.is_boss = float(e.get("sh", 0)), max(50.0, float(e.get("sh", 0))), bool(e.get("b"))'''
+
+NEW_MAIN_IMP = r'''from match_helpers import (
+    get_arena_bg, handle_ship_pair_collision, draw_match_hud, draw_bullet_fx,
+    draw_announcer_banner, draw_tutorial_banner, apply_powerup_pickup,
+    spawn_wave_enemies, emit_lan_fx, apply_lan_fx, sync_lan_ship_visuals,
+    unpack_lan_state, step_lan_client_interp,
+    draw_lan_asteroids, draw_lan_powerups, draw_lan_missiles, draw_lan_orbs,
+    trigger_killstreak, draw_threat_arrows,
+    VOICE_MIC_RECT, VOICE_SPK_RECT, draw_voice_hud,
+)
+from match_combat import step_bullets_and_missiles, step_coop_revive_and_orbs, pack_lan_state, draw_lan_enemies
+from match_deep import spawn_test_targets, maybe_spawn_wave_event, step_deep_combat, draw_deep_hud, grant_bounty_reward
+
+class _HudEnemyProxy:
+    def __init__(self, e):
+        et = str(e.get("et", "") or "")
+        self.name = "BOUNTY ACE" if et == "BOUNTY" else (f"ELITE {et}" if et else ("OVERLORD BOSS" if e.get("b") else "ENEMY ACE"))
+        self.health, self.max_hp = float(e.get("hp", 1)), float(e.get("mhp", 1))
+        self.shield = float(e.get("sh", 0))
+        self.max_shield = max(50.0, float(e.get("msh", self.shield)))
+        self.is_boss = bool(e.get("b"))
+        self.boss_phase = int(e.get("bp", 1))
+        self.stagger_timer = int(e.get("sg", 0))'''
+
+replace_exact("main.py", OLD_MAIN_IMP, NEW_MAIN_IMP, "unpack_lan_state, step_lan_client_interp")
+
+OLD_MAIN_KILL = r'''        if allow_meta:
+            db["best_combo"] = max(db.get("best_combo", 0), combo); mult = 2 if getattr(me_ship, "fever_timer", 0) > 0 else 1'''
+
+NEW_MAIN_KILL = r'''        grant_bounty_reward(en, fx, db, allow_meta)
+        if allow_meta:
+            db["best_combo"] = max(db.get("best_combo", 0), combo); mult = 2 if getattr(me_ship, "fever_timer", 0) > 0 else 1'''
+
+replace_exact("main.py", OLD_MAIN_KILL, NEW_MAIN_KILL, "grant_bounty_reward(en, fx, db, allow_meta)")
+
+OLD_MAIN_VOICE_EV = r'''            if mode == "LAN" and ev.type in (pygame.FINGERDOWN, pygame.MOUSEBUTTONDOWN) and lan_sess:
+                lp = viewport.norm_to_logical(ev.x, ev.y) if ev.type == pygame.FINGERDOWN else viewport.screen_to_logical(*ev.pos)
+                if VOICE_MIC_RECT.inflate(16, 12).collidepoint(*lp):
+                    voice.toggle_mic_quick(); sfx.play("click"); continue
+                if VOICE_SPK_RECT.inflate(16, 12).collidepoint(*lp):
+                    voice.toggle_speaker(); sfx.play("click"); continue
+                hit_q = False
+                for pi, pt in enumerate(("HELP!", "BOSS!", "ULT!", "NICE!")):
+                    if pygame.Rect(420 + pi * 112, HEIGHT - 48, 102, 34).collidepoint(*lp):
+                        lan_sess.send_ping(pt); sfx.play("click"); hit_q = True; break
+                if hit_q: continue'''
+
+NEW_MAIN_VOICE_EV = r'''            if mode == "LAN" and lan_sess:
+                lp = None
+                if ev.type == pygame.FINGERDOWN and not viewport.sdl_scaled:
+                    lp = viewport.norm_to_logical(ev.x, ev.y)
+                elif ev.type == pygame.MOUSEBUTTONDOWN and getattr(ev, "button", 1) == 1 and (viewport.sdl_scaled or not getattr(ev, "touch", False)):
+                    lp = viewport.screen_to_logical(*ev.pos)
+                if lp is not None:
+                    if voice and VOICE_MIC_RECT.inflate(16, 12).collidepoint(*lp):
+                        voice.toggle_mic_quick(); sfx.play("click"); continue
+                    if voice and VOICE_SPK_RECT.inflate(16, 12).collidepoint(*lp):
+                        voice.toggle_speaker(); sfx.play("click"); continue
+                    hit_q = False
+                    for pi, pt in enumerate(("HELP!", "BOSS!", "ULT!", "NICE!")):
+                        if pygame.Rect(420 + pi * 112, HEIGHT - 48, 102, 34).collidepoint(*lp):
+                            lan_sess.send_ping(pt); sfx.play("click"); hit_q = True; break
+                    if hit_q: continue'''
+
+replace_exact("main.py", OLD_MAIN_VOICE_EV, NEW_MAIN_VOICE_EV, "and not viewport.sdl_scaled:")
+
+OLD_MAIN_CLIENT = r'''                lan_sess.send_input(t_act); st = lan_sess.latest_state
+                if st and st is not last_lan_st:
+                    last_lan_st = st; lan_st_age = 0; pl_snap = st.get("pl") or {}
+                    for sl, shp in players_map.items():
+                        if pl_snap and str(sl) not in pl_snap: shp.health = 0.0; continue
+                        sd = pl_snap.get(str(sl)) or (st.get("p1") if sl == 1 else st.get("p2"))
+                        if sd: sync_lan_ship_visuals(shp, sd, fx)
+                    bullets = [dict(b) for b in st.get("b", [])]; lan_ast, lan_msl, lan_pu, lan_en, lan_orbs = st.get("ast", []), st.get("msl", []), st.get("pu", []), st.get("en", []), st.get("orbs", [])
+                    wave_num, score = int(st.get("w", wave_num)), int(st.get("sc", score)); hz = st.get("hz"); hazards.pulse += 0.08
+                    if hz: hazards.active_kind, hazards.timer, hazards.pos1, hazards.pos2, hazards.flare_y, hazards.mines = hz.get("k"), hz.get("t", 0), tuple(hz.get("p1", (ARENA_W // 2, ARENA_H // 2))), tuple(hz.get("p2", (ARENA_W // 2, ARENA_H // 2))), hz.get("fy", ARENA_H // 2), hz.get("m", [])
+                    else: hazards.active_kind = None
+                elif st:
+                    lan_st_age += 1
+                    if lan_st_age <= 2:
+                        for b in bullets:
+                            b["x"] += b.get("vx", 0.0) * 0.85
+                            b["y"] += b.get("vy", 0.0) * 0.85
+                        for shp in players_map.values():
+                            if shp.health > 0 and shp.downed_timer == 0:
+                                shp.x += shp.vx * 0.72
+                                shp.y += shp.vy * 0.72'''
+
+NEW_MAIN_CLIENT = r'''                lan_sess.send_input(t_act); raw_st = lan_sess.latest_state
+                if raw_st and raw_st is not last_lan_st:
+                    last_lan_st = raw_st; lan_st_age = 0; st = unpack_lan_state(raw_st); pl_snap = st.get("pl") or {}
+                    for sl, shp in players_map.items():
+                        if pl_snap and str(sl) not in pl_snap: shp.health = 0.0; continue
+                        sd = pl_snap.get(str(sl)) or (st.get("p1") if sl == 1 else st.get("p2"))
+                        if sd: sync_lan_ship_visuals(shp, sd, fx)
+                    bullets = st.get("b", []); lan_ast, lan_msl, lan_pu, lan_en, lan_orbs = st.get("ast", []), st.get("msl", []), st.get("pu", []), [dict(e) for e in st.get("en", [])], st.get("orbs", [])
+                    wave_num, score = int(st.get("w", wave_num)), int(st.get("sc", score)); hz = st.get("hz"); hazards.pulse += 0.08
+                    if hz: hazards.active_kind, hazards.timer, hazards.pos1, hazards.pos2, hazards.flare_y, hazards.mines = hz.get("k"), hz.get("t", 0), tuple(hz.get("p1", (ARENA_W // 2, ARENA_H // 2))), tuple(hz.get("p2", (ARENA_W // 2, ARENA_H // 2))), hz.get("fy", ARENA_H // 2), hz.get("m", [])
+                    else: hazards.active_kind = None
+                elif raw_st:
+                    lan_st_age += 1
+                    step_lan_client_interp(players_map, lan_en, bullets, lan_st_age)'''
+
+replace_exact("main.py", OLD_MAIN_CLIENT, NEW_MAIN_CLIENT, "step_lan_client_interp(players_map")
+
+OLD_MAIN_SIM_LOOP = r'''                        p1.shoot(bullets, fx, sfx, p1_tgts, missiles, arena_mode)
+                    if bool(keys[c1["ability"]]) or t_act["ability"]: p1.activate_ability(bullets, p1_tgts, fx, sfx, arena_mode, missiles=missiles)
+                    if bool(keys[c1["missile"]]) or t_act["missile"]: p1.shoot_missile(missiles, p1_tgts, fx, sfx, arena_mode)
+                    if bool(keys[pygame.K_r]) or t_act.get("ult"): p1.activate_ultimate(bullets, missiles, p1_tgts, fx, sfx, arena_mode)
+                    if bool(keys[pygame.K_LSHIFT]) or t_act.get("dash"): p1.activate_dash(fx, sfx, (aim_a if aim_a is not None else (touch_ctrl.joy_angle if touch_ctrl.joy_mag > 0.1 else None)))
+                if p1.drone: p1.drone.update(p1_tgts, bullets, arena_mode, sfx, fx, missiles)
+            if is_lan_host:
+                lan_sess.poll()
+                for pg in lan_sess.pop_pings(): lan_pings[int(pg["slot"])] = [pg["txt"], 150]
+                for ks_p in list(lan_pings):
+                    lan_pings[ks_p][1] -= 1
+                    if lan_pings[ks_p][1] <= 0: del lan_pings[ks_p]
+                if not lan_sess.connected:
+                    et = fonts["h2"].render("SQUAD DISCONNECTED" + (f": {lan_sess.error[:24]}" if getattr(lan_sess, "error", "") else ""), True, RED)
+                    canvas.blit(et, (WIDTH // 2 - et.get_width() // 2, HEIGHT // 2 - 14)); viewport.present(screen, canvas); pygame.time.wait(900)
+                    return "MENU", sector_idx
+                for dead_sl in [k for k in list(players_map) if k != 1 and k not in lan_sess.clients]:
+                    rm = players_map.pop(dead_sl, None)
+                    if rm in allies: allies.remove(rm)
+                    if rm in enemies: enemies.remove(rm)
+                    if rm is opp_ship: opp_ship = None
+                for sl, shp in players_map.items():
+                    if sl == 1 or shp.health <= 0: continue
+                    rin = lan_sess.client_inputs.get(sl) or (lan_sess.latest_input if sl == 2 else {})
+                    if rin:
+                        ra = rin.get("aim_angle"); rt = max(-1.5, min(1.5, ((ra - shp.angle + 180) % 360 - 180) / 14.0)) if ra is not None else rin.get("turn", 0.0)
+                        shp.move(rin.get("thrust", 0.0), rin.get("brake", False), rt, arena_mode, fx)
+                        tgts = enemies if is_coop else [o for o in players_map.values() if o.side != shp.side and o.health > 0]
+                        if shp.downed_timer == 0:
+                            if rin.get("fire"): shp.shoot(bullets, fx, sfx, tgts, missiles, arena_mode)
+                            if rin.get("ability"): shp.activate_ability(bullets, tgts, fx, sfx, arena_mode, missiles=missiles)
+                            if rin.get("missile"): shp.shoot_missile(missiles, tgts, fx, sfx, arena_mode)
+                            if rin.get("ult"): shp.activate_ultimate(bullets, missiles, tgts, fx, sfx, arena_mode)
+                            if rin.get("dash"): shp.activate_dash(fx, sfx)
+                        if shp.drone: shp.drone.update(tgts, bullets, arena_mode, sfx, fx, missiles)
+            elif mode == "LOCAL2P" and p2 and p2.health > 0:
+                c2 = settings["controls"]["p2"]
+                p2.move(1.0 if keys[c2["thrust"]] else 0.0, bool(keys[c2["brake"]]), (1.0 if keys[c2["left"]] else 0.0) - (1.0 if keys[c2["right"]] else 0.0), arena_mode, fx)
+                if keys[c2["fire"]]: p2.shoot(bullets, fx, sfx, [p1], missiles, arena_mode)
+                if keys[c2["ability"]]: p2.activate_ability(bullets, [p1], fx, sfx, arena_mode, missiles=missiles)
+                if keys[c2["missile"]]: p2.shoot_missile(missiles, [p1], fx, sfx, arena_mode)
+                if p2.drone: p2.drone.update([p1], bullets, arena_mode, sfx, fx, missiles)
+            else:
+                for en in enemies:
+                    if en.health > 0:
+                        if isinstance(en, BossShip): en.update_boss(allies, bullets, fx, sfx, arena_mode)
                         else: update_ai_ship(en, min((a for a in allies if a.health > 0 and a.downed_timer == 0), key=lambda a: wrapped_dist(en.x, en.y, a.x, a.y, arena_mode), default=p1), asteroids, powerups, bullets, missiles, arena_mode, eff_ai_diff, fx, sfx, getattr(en, "personality", "BALANCED"), hazards=hazards)'''
 
-replace_exact("main.py", OLD_MAIN_AI, NEW_MAIN_AI, "hazards=hazards")
+NEW_MAIN_SIM_LOOP = r'''                        p1.shoot(bullets, fx, sfx, p1_tgts, missiles, arena_mode, asteroids=asteroids)
+                    if bool(keys[c1["ability"]]) or t_act["ability"]: p1.activate_ability(bullets, p1_tgts, fx, sfx, arena_mode, missiles=missiles)
+                    if bool(keys[c1["missile"]]) or t_act["missile"]: p1.shoot_missile(missiles, p1_tgts, fx, sfx, arena_mode)
+                    if bool(keys[pygame.K_r]) or t_act.get("ult"): p1.activate_ultimate(bullets, missiles, p1_tgts, fx, sfx, arena_mode, asteroids=asteroids)
+                    if bool(keys[pygame.K_LSHIFT]) or t_act.get("dash"): p1.activate_dash(fx, sfx, (aim_a if aim_a is not None else (touch_ctrl.joy_angle if touch_ctrl.joy_mag > 0.1 else None)))
+                if p1.drone: p1.drone.update(p1_tgts, bullets, arena_mode, sfx, fx, missiles)
+            if is_lan_host:
+                lan_sess.poll()
+                for pg in lan_sess.pop_pings(): lan_pings[int(pg["slot"])] = [pg["txt"], 150]
+                for ks_p in list(lan_pings):
+                    lan_pings[ks_p][1] -= 1
+                    if lan_pings[ks_p][1] <= 0: del lan_pings[ks_p]
+                if not lan_sess.connected:
+                    et = fonts["h2"].render("SQUAD DISCONNECTED" + (f": {lan_sess.error[:24]}" if getattr(lan_sess, "error", "") else ""), True, RED)
+                    canvas.blit(et, (WIDTH // 2 - et.get_width() // 2, HEIGHT // 2 - 14)); viewport.present(screen, canvas); pygame.time.wait(900)
+                    return "MENU", sector_idx
+                for dead_sl in [k for k in list(players_map) if k != 1 and k not in lan_sess.clients]:
+                    rm = players_map.pop(dead_sl, None)
+                    if rm in allies: allies.remove(rm)
+                    if rm in enemies: enemies.remove(rm)
+                    if rm is opp_ship: opp_ship = None
+                for sl, shp in players_map.items():
+                    if sl == 1 or shp.health <= 0: continue
+                    rin = lan_sess.client_inputs.get(sl) or (lan_sess.latest_input if sl == 2 else {})
+                    if rin:
+                        ra = rin.get("aim_angle"); rt = max(-1.5, min(1.5, ((ra - shp.angle + 180) % 360 - 180) / 14.0)) if ra is not None else rin.get("turn", 0.0)
+                        shp.move(rin.get("thrust", 0.0), rin.get("brake", False), rt, arena_mode, fx)
+                        tgts = enemies if is_coop else [o for o in players_map.values() if o.side != shp.side and o.health > 0]
+                        if shp.downed_timer == 0:
+                            if rin.get("fire"): shp.shoot(bullets, fx, sfx, tgts, missiles, arena_mode, asteroids=asteroids)
+                            if rin.get("ability"): shp.activate_ability(bullets, tgts, fx, sfx, arena_mode, missiles=missiles)
+                            if rin.get("missile"): shp.shoot_missile(missiles, tgts, fx, sfx, arena_mode)
+                            if rin.get("ult"): shp.activate_ultimate(bullets, missiles, tgts, fx, sfx, arena_mode, asteroids=asteroids)
+                            if rin.get("dash"): shp.activate_dash(fx, sfx)
+                        if shp.drone: shp.drone.update(tgts, bullets, arena_mode, sfx, fx, missiles)
+            elif mode == "LOCAL2P" and p2 and p2.health > 0:
+                c2 = settings["controls"]["p2"]
+                p2.move(1.0 if keys[c2["thrust"]] else 0.0, bool(keys[c2["brake"]]), (1.0 if keys[c2["left"]] else 0.0) - (1.0 if keys[c2["right"]] else 0.0), arena_mode, fx)
+                if keys[c2["fire"]]: p2.shoot(bullets, fx, sfx, [p1], missiles, arena_mode, asteroids=asteroids)
+                if keys[c2["ability"]]: p2.activate_ability(bullets, [p1], fx, sfx, arena_mode, missiles=missiles)
+                if keys[c2["missile"]]: p2.shoot_missile(missiles, [p1], fx, sfx, arena_mode)
+                if p2.drone: p2.drone.update([p1], bullets, arena_mode, sfx, fx, missiles)
+            if not is_lan_client and mode != "LOCAL2P":
+                pl_humans = set(players_map.values())
+                for en in enemies:
+                    if en.health > 0 and en not in pl_humans:
+                        if isinstance(en, BossShip): en.update_boss(allies, bullets, fx, sfx, arena_mode)
+                        else: update_ai_ship(en, min((a for a in allies if a.health > 0 and a.downed_timer == 0), key=lambda a: wrapped_dist(en.x, en.y, a.x, a.y, arena_mode), default=p1), asteroids, powerups, bullets, missiles, arena_mode, eff_ai_diff, fx, sfx, getattr(en, "personality", "BALANCED"), hazards=hazards)'''
 
-OLD_REFLECT_GRAZE = '''                if shp.reflect_timer > 0:
-                    b["side"], b["vx"], b["vy"], b["color"] = shp.side, -b["vx"], -b["vy"], GREEN
-                    sfx.play("shield")
-                    if shp is p1_ref and allow_meta:
-                        unlock_achievement(db, "reflect_master", fx.add_achievement_toast)
-                    break'''
+replace_exact("main.py", OLD_MAIN_SIM_LOOP, NEW_MAIN_SIM_LOOP, "if not is_lan_client and mode != \"LOCAL2P\":")
 
-NEW_REFLECT_GRAZE = '''                if shp.reflect_timer > 0:
-                    b["side"], b["vx"], b["vy"], b["color"] = shp.side, -b["vx"], -b["vy"], GREEN
-                    b["owner"] = shp
-                    b["angle"] = (b.get("angle", 0.0) + 180.0) % 360.0
-                    b["life"] = max(int(b.get("life", 20)), 36)
-                    sfx.play("shield")
-                    if shp is p1_ref and allow_meta:
-                        unlock_achievement(db, "reflect_master", fx.add_achievement_toast)
-                    break'''
+OLD_MAIN_EXIT = r'''def _log_crash(exc):
+    try:
+        with open(os.path.join(get_user_data_dir(), "crash.log"), "a", encoding="utf-8") as f: f.write("\n--- CRASH ---\n" + traceback.format_exc())
+    except Exception: pass'''
 
-replace_exact("match_combat.py", OLD_REFLECT_GRAZE, NEW_REFLECT_GRAZE, 'b["owner"] = shp')
+NEW_MAIN_EXIT = r'''def _cleanup_net(lan_sess=None, db=None, stop_lobby=False):
+    if lan_sess is not None:
+        try: lan_sess.close()
+        except Exception: pass
+    try: get_voice_chat().stop()
+    except Exception: pass
+    if lan_sess is not None and getattr(lan_sess, "is_online", False) and db is not None:
+        try:
+            from network_guard import get_ad_guard as _gag_c
+            from ui_world_online import sync_lobby_profile as _slp_c
+            _slp_c(db, db.get("last_ship", "ship_first.png"), "IDLE", _gag_c().get_device_id())
+        except Exception: pass
+    if stop_lobby:
+        try:
+            from net_online import get_world_lobby
+            get_world_lobby().stop()
+        except Exception: pass
 
-OLD_GRAZE = '''            elif (shp is p1_ref or (p2_ref and shp is p2_ref and shp.side == "left")) and not b.get("grazed") and dist_s < (shp.radius + b["radius"] + 26.0):
-                b["grazed"] = True
-                shp.graze_count = getattr(shp, "graze_count", 0) + 1; shp.charge_overdrive(6.5, fx, sfx)
-                shp.shield = min(shp.max_shield, shp.shield + 1.5)
-                fx.add_particles(b["x"], b["y"], CYAN, 3, (1, 3), 8)
-                fx.add_text(shp.x, shp.y - 34, "GRAZE +ULT", CYAN)
-                if shp is p1_ref: fx.trigger_edge_flash(CYAN, 4); trigger_haptic(haptics_on, 8)
-                sfx.play("click", min_gap=0.14)
-                if shp is p1_ref and allow_meta:
-                    on_shard_cb(2)'''
 
-NEW_GRAZE = '''            elif (shp in (p1_ref, p2_ref) or (p1_ref and shp.side == p1_ref.side)) and not b.get("grazed") and dist_s < (shp.radius + b["radius"] + 26.0):
-                b["grazed"] = True
-                shp.graze_count = getattr(shp, "graze_count", 0) + 1; shp.charge_overdrive(6.5, fx, sfx)
-                shp.shield = min(shp.max_shield, shp.shield + 1.5)
-                fx.add_particles(b["x"], b["y"], CYAN, 3, (1, 3), 8)
-                fx.add_text(shp.x, shp.y - 34, "GRAZE +ULT", CYAN)
-                if shp is p1_ref: fx.trigger_edge_flash(CYAN, 4); trigger_haptic(haptics_on, 8)
-                sfx.play("click", min_gap=0.14)
-                gs = getattr(shp, "_graze_shards", 0)
-                if (shp is p1_ref or (p1_ref and shp.side == p1_ref.side)) and allow_meta and gs < 120:
-                    shp._graze_shards = gs + 2
-                    on_shard_cb(2)'''
+def _log_crash(exc):
+    try:
+        with open(os.path.join(get_user_data_dir(), "crash.log"), "a", encoding="utf-8") as f: f.write("\n--- CRASH ---\n" + traceback.format_exc())
+    except Exception: pass'''
 
-replace_exact("match_combat.py", OLD_GRAZE, NEW_GRAZE, "_graze_shards")
+replace_exact("main.py", OLD_MAIN_EXIT, NEW_MAIN_EXIT, "def _cleanup_net(")
 
-replace_exact(
-    "match_combat.py",
-    'if m.side == "left" and allow_meta and not m.is_drone:',
-    'if (m.owner is p1_ref or (p1_ref and m.side == p1_ref.side)) and allow_meta and not m.is_drone:',
-    'm.owner is p1_ref',
-)
+OLD_MAIN_FIN = r'''        except Exception as exc:
+            if locals().get("lan_info"): lan_info[0].close()
+            _log_crash(exc)
+            try:
+                canvas.fill((12, 10, 22)); et = assets["fonts"]["small"].render(f"RECOVERED FROM ERROR: {str(exc)[:68]}", True, RED)
+                canvas.blit(et, (WIDTH // 2 - et.get_width() // 2, HEIGHT // 2 - 12)); viewport.present(screen, canvas); pygame.time.wait(1400)
+            except Exception: pass
+            sfx.play_bgm("menu"); pygame.time.wait(250)
+    pygame.quit()'''
 
-OLD_SHOP_AD = '''                    if ak == "bundle":
-                        if pl["ad_required"]:
-                            res = [False]; ok = ad_mgr.show_rewarded(screen, canvas, viewport, clock, fonts, sfx, db, pl["desc"], on_reward=lambda: res.__setitem__(0, purchase_store_bundle(db, pl["id"])[0]))'''
+NEW_MAIN_FIN = r'''        except Exception as exc:
+            _li = locals().get("lan_info")
+            _cleanup_net(_li[0] if _li else None, db=db, stop_lobby=False)
+            _log_crash(exc)
+            try:
+                canvas.fill((12, 10, 22)); et = assets["fonts"]["small"].render(f"RECOVERED FROM ERROR: {str(exc)[:68]}", True, RED)
+                canvas.blit(et, (WIDTH // 2 - et.get_width() // 2, HEIGHT // 2 - 12)); viewport.present(screen, canvas); pygame.time.wait(1400)
+            except Exception: pass
+            sfx.play_bgm("menu"); pygame.time.wait(250)
+    _cleanup_net(None, db=db, stop_lobby=True)
+    pygame.quit()'''
 
-NEW_SHOP_AD = '''                    if ak == "bundle":
-                        if pl["ad_required"]:
-                            ok_ad_now, _ = can_claim_ad_pack(db)
-                            if not ok_ad_now:
-                                status_msg, status_col = "AD PACK ON COOLDOWN", RED; sfx.play("error"); break
-                            res = [False]; ok = ad_mgr.show_rewarded(screen, canvas, viewport, clock, fonts, sfx, db, pl["desc"], on_reward=lambda: res.__setitem__(0, purchase_store_bundle(db, pl["id"])[0]))'''
+replace_exact("main.py", OLD_MAIN_FIN, NEW_MAIN_FIN, "_cleanup_net(None, db=db, stop_lobby=True)")
+PYEOF
 
-replace_exact("shop_ui.py", OLD_SHOP_AD, NEW_SHOP_AD, "ok_ad_now")
-
-OLD_ROYALE = '''                    elif ak == "royale":
-                        def _finish_spin(mode_sp):
-                            nonlocal crate_banner, status_msg, status_col
-                            ok, bt, bi, bc = open_supply_crate(db, "cyber", free_ad=True) if mode_sp in ("cyber_done", "free_spin_done") else (luck_royale_spin(db, free_ad=(mode_sp == "free_spin")) if "spin" in mode_sp else open_supply_crate(db, "standard", free_ad=(mode_sp == "free_crate")))
-                            if mode_sp == "free_spin_done" and ok: db["last_free_spin_ts"] = time.time(); save_db(db)
-                            if mode_sp == "free_crate" and ok: mark_free_crate_claimed(db)
-                            if ok: crate_banner = (bt, bi, bc); status_msg, status_col = f"{bt}: {bi}", bc; sfx.play("achievement")
-                            else: status_msg, status_col = bi, RED; sfx.play("error")
-                        if pl == "free_spin":
-                            def _on_free_spin_ad():
-                                nonlocal spin_vel, spin_cb
-                                db["last_free_spin_ts"] = time.time(); spin_vel, spin_cb = 0.65, (lambda: _finish_spin("cyber_done"))
-                            ad_mgr.show_rewarded(screen, canvas, viewport, clock, fonts, sfx, db, "LUCK ROYALE SPIN", on_reward=_on_free_spin_ad)
-                            if getattr(ad_mgr, "last_status", "") == "QUIT": return QUIT_TOKEN
-                        elif pl == "free_crate":
-                            ad_mgr.show_rewarded(screen, canvas, viewport, clock, fonts, sfx, db, "FREE RECON CRATE", on_reward=lambda: _finish_spin("free_crate"))
-                            if getattr(ad_mgr, "last_status", "") == "QUIT": return QUIT_TOKEN
-                        elif pl == "cyber_spin":
-                            if db.get("gems", 0) < 15: status_msg, status_col = "NEED 15 NOVA CORES", RED; sfx.play("error")
-                            else: db["gems"] -= 15; spin_vel, spin_cb = 0.65, (lambda: _finish_spin("cyber_done"))
-                        else: _finish_spin("recon")'''
-
-NEW_ROYALE = '''                    elif ak == "royale":
-                        def _reveal_spin(bt, bi, bc):
-                            nonlocal crate_banner, status_msg, status_col
-                            crate_banner = (bt, bi, bc); status_msg, status_col = f"{bt}: {bi}", bc; sfx.play("achievement")
-                        def _start_aligned_spin(is_free):
-                            nonlocal wheel_ang, spin_vel, spin_cb, status_msg, status_col
-                            ok, bt, bi, bc = luck_royale_spin(db, free_ad=is_free)
-                            if not ok:
-                                status_msg, status_col = bi, RED; sfx.play("error"); return
-                            if is_free:
-                                db["last_free_spin_ts"] = time.time(); save_db(db)
-                            sl_map = {"MYTHIC DROP!": 5, "CHROMA SKIN!": 4, "KILL EFFECT!": 3, "NOVA CORES!": 1, "SHARD JACKPOT!": 0}
-                            s_idx = sl_map.get(bt, 2)
-                            v_sim, tot_d = 0.65, 0.0
-                            while v_sim > 0.02:
-                                tot_d += v_sim
-                                v_sim *= 0.93
-                                if v_sim <= 0.04:
-                                    break
-                            tgt_a = (-math.pi / 2.0 - (s_idx + 0.5) * (math.pi / 4.0)) % (math.pi * 2)
-                            wheel_ang = (tgt_a - tot_d) % (math.pi * 2)
-                            spin_vel, spin_cb = 0.65, (lambda bt=bt, bi=bi, bc=bc: _reveal_spin(bt, bi, bc))
-                        if pl == "free_spin":
-                            if not can_claim_free_spin(db)[0]:
-                                status_msg, status_col = "FREE SPIN ON COOLDOWN", RED; sfx.play("error"); break
-                            ad_mgr.show_rewarded(screen, canvas, viewport, clock, fonts, sfx, db, "LUCK ROYALE SPIN", on_reward=lambda: _start_aligned_spin(True))
-                            if getattr(ad_mgr, "last_status", "") == "QUIT": return QUIT_TOKEN
-                        elif pl == "free_crate":
-                            if not can_claim_free_crate(db)[0]:
-                                status_msg, status_col = "FREE CRATE ON COOLDOWN", RED; sfx.play("error"); break
-                            def _on_fc():
-                                nonlocal crate_banner, status_msg, status_col
-                                ok, bt, bi, bc = open_supply_crate(db, "standard", free_ad=True)
-                                if ok:
-                                    mark_free_crate_claimed(db); crate_banner = (bt, bi, bc); status_msg, status_col = f"{bt}: {bi}", bc; sfx.play("achievement")
-                                else:
-                                    status_msg, status_col = bi, RED; sfx.play("error")
-                            ad_mgr.show_rewarded(screen, canvas, viewport, clock, fonts, sfx, db, "FREE RECON CRATE", on_reward=_on_fc)
-                            if getattr(ad_mgr, "last_status", "") == "QUIT": return QUIT_TOKEN
-                        elif pl == "cyber_spin":
-                            _start_aligned_spin(False)
-                        else:
-                            ok, bt, bi, bc = open_supply_crate(db, "standard", free_ad=False)
-                            if ok: crate_banner = (bt, bi, bc); status_msg, status_col = f"{bt}: {bi}", bc; sfx.play("achievement")
-                            else: status_msg, status_col = bi, RED; sfx.play("error")'''
-
-replace_exact("shop_ui.py", OLD_ROYALE, NEW_ROYALE, "_start_aligned_spin")
-
-replace_exact(
-    "entities_world.py",
-    "if self.target and self.target.health > 0:",
-    'if self.target and self.target.health > 0 and getattr(self.target, "downed_timer", 0) == 0:',
-    'getattr(self.target, "downed_timer", 0) == 0',
-)
-
-OLD_BEACON = '''        if self.owner_side is None:
-            near = any(a.health > 0 and getattr(a, "downed_timer", 0) == 0 and wrapped_dist(self.x, self.y, a.x, a.y, arena_mode) < self.radius for a in allies)
-            if near:
-                self.prog += 1.5
-                if self.prog >= 100.0:
-                    self.owner_side, self.life = allies[0].side, 480
-                    for a in allies:
-                        if a.health > 0: a.health = min(a.max_hp, a.health + 18); a.shield = min(a.max_shield, a.shield + 28)
-                    fx.add_shockwave(self.x, self.y, GREEN, 130); fx.add_text(self.x, self.y - 36, "BEACON CAPTURED! +TURRET", GREEN); sfx.play("upgrade")
-            else: self.prog = max(0.0, self.prog - 0.5)
-        else:
-            self.fire_t += 1
-            if self.fire_t % 22 == 0 and enemies:
-                tgt = min((e for e in enemies if e.health > 0), key=lambda e: wrapped_dist(self.x, self.y, e.x, e.y, arena_mode), default=None)'''
-
-NEW_BEACON = '''        if self.owner_side is None:
-            capturer = next((a for a in allies if a and a.health > 0 and getattr(a, "downed_timer", 0) == 0 and wrapped_dist(self.x, self.y, a.x, a.y, arena_mode) < self.radius), None)
-            if capturer is not None:
-                self.prog += 1.5
-                if self.prog >= 100.0:
-                    self.owner_side, self.life = capturer.side, 480
-                    for a in allies:
-                        if a and a.side == capturer.side and a.health > 0 and getattr(a, "downed_timer", 0) == 0:
-                            a.health = min(a.max_hp, a.health + 18)
-                            a.shield = min(a.max_shield, a.shield + 28)
-                    fx.add_shockwave(self.x, self.y, GREEN, 130); fx.add_text(self.x, self.y - 36, "BEACON CAPTURED! +TURRET", GREEN); sfx.play("upgrade")
-            else:
-                self.prog = max(0.0, self.prog - 0.5)
-        else:
-            self.fire_t += 1
-            if self.fire_t % 22 == 0 and enemies:
-                tgt = min((e for e in enemies if e.health > 0 and getattr(e, "downed_timer", 0) == 0 and e.side != self.owner_side and wrapped_dist(self.x, self.y, e.x, e.y, arena_mode) < 580), key=lambda e: wrapped_dist(self.x, self.y, e.x, e.y, arena_mode), default=None)'''
-
-replace_exact("entities_world.py", OLD_BEACON, NEW_BEACON, "capturer = next(")
-PY
-
-echo "[COMPILE] Checking Python bytecode syntax..."
+echo "[COMPILE] Compiling all root Python files..."
 python3 -m py_compile *.py
 echo "[PASS] py_compile passed on all root .py files"
 
@@ -1760,9 +1093,8 @@ else
   echo "[SKIP] node not installed; skipped worker.js syntax check"
 fi
 
-echo "[TEST] Running Termux-safe behavioral smoke tests..."
-python3 - <<'PY'
-import json
+echo "[TEST] Running Termux-safe P2A behavioral smoke tests..."
+python3 - << 'PYEOF'
 import sys
 import types
 
@@ -1827,127 +1159,116 @@ except ImportError:
     pg.event = types.SimpleNamespace(get=lambda: [], clear=lambda: None)
     pg.mixer = types.SimpleNamespace(get_init=lambda: None)
     pg.image = types.SimpleNamespace(fromstring=lambda *a: _Surf((64, 64)))
+    pg.mask = types.SimpleNamespace(from_surface=lambda s: types.SimpleNamespace(to_surface=lambda **kw: _Surf(s.get_size())))
     pg.error = RuntimeError
     sys.modules["pygame"] = pg
+    pygame = pg
 
-from net_lan import LanSession
-from net_online import OnlineSession
-from ai import update_ai_ship
-from match_combat import step_bullets_and_missiles
-from entities_world import CaptureBeacon, HomingMissile
+import entities
+from entities import Spaceship, BossShip, is_blue_side
+from match_deep import grant_bounty_reward, step_deep_combat
+from match_combat import pack_lan_state, step_bullets_and_missiles
+from match_helpers import unpack_lan_state, sync_lan_ship_visuals, step_lan_client_interp
+from main import _HudEnemyProxy
 
-class _FakeSock:
-    def __init__(self, chunks):
-        self._chunks = list(chunks)
-        self.sent = []
-    def send(self, b):
-        self.sent.append(b)
-        return len(b)
-    def recv(self, n):
-        if self._chunks:
-            return self._chunks.pop(0)
-        raise BlockingIOError()
-    def close(self): pass
+assert is_blue_side("left") and is_blue_side("p1") and is_blue_side("p3")
+assert not is_blue_side("right") and not is_blue_side("p2") and not is_blue_side("p4")
+print("[PASS] entities.is_blue_side supports left/p1/p3 vs right/p2/p4")
 
-s_lan = LanSession()
-s_lan.role, s_lan.connected = "client", True
-msg_bytes = (json.dumps({"type": "chat", "slot": 1, "name": "ACE", "txt": "GO\U0001f680"}) + "\n").encode("utf-8")
-cut = msg_bytes.index(b"\xf0") + 2
-s_lan.conn_sock = _FakeSock([msg_bytes[:cut], msg_bytes[cut:]])
-s_lan._last_rx_ts = 1e12
-s_lan.poll()
-chats = s_lan.pop_chat()
-assert len(chats) == 1 and chats[0]["txt"] == "GO\U0001f680", f"UTF-8 framing failed: {chats}"
-s_lan.error = "OLD_ERR"
-s_lan.discovered_rooms["1.2.3.4"] = {"name": "X", "cnt": 1, "max": 4, "ts": 0}
-s_lan.close()
-assert s_lan.error == "" and s_lan.role is None and not s_lan.discovered_rooms
-print("[PASS] net_lan UTF-8 framing + close() cleanup")
+class _MockFX:
+    def __init__(self):
+        self.beams, self.texts, self.orbs, self.shocks, self.exps, self.hits = [], [], [], [], [], []
+    def add_beam(self, x1, y1, x2, y2, c, w, l): self.beams.append((x1, y1, x2, y2))
+    def add_text(self, x, y, t, c): self.texts.append(t)
+    def add_shockwave(self, *a): self.shocks.append(a)
+    def add_explosion_sprite(self, *a): self.exps.append(a)
+    def add_particles(self, *a): pass
+    def add_hitmarker(self, *a): self.hits.append(a)
+    def trigger_shake(self, *a): pass
+    def add_lightning(self, *a): pass
+    def spawn_orbs(self, *a): pass
+    def add_achievement_toast(self, *a): pass
 
-osess = OnlineSession()
-osess.role, osess.my_slot, osess._my_meta = "client", 2, {"name": "ACE"}
-osess.slots_meta[2] = {"name": "ACE"}
-osess._handle_ws_msg({"type": "start", "mode": "DUEL"})
-assert not osess.match_started, "Forged message without _slot should be dropped"
-osess._handle_ws_msg({"_slot": 1, "type": "assign", "slot": 3, "mode": "DUEL", "arena": "walls"})
-assert osess.my_slot == 3 and 2 not in osess.slots_meta and 3 in osess.slots_meta
-osess.ws = types.SimpleNamespace(state="OPEN", error="", close=lambda: None)
-assert osess.poll_connect() == "WAITING_HOST"
-osess.connected = True
-assert osess.poll_connect() == "ROOM_READY"
-osess.close()
-assert osess.role is None and not osess.slots_meta and osess.poll_connect() == "IDLE"
-print("[PASS] net_online host authority + assign migration + poll_connect + close()")
-
-class _DummyShip:
-    def __init__(self, x, y, side="right"):
-        self.x, self.y, self.vx, self.vy, self.angle = float(x), float(y), 0.0, 0.0, 180.0
-        self.health, self.max_hp, self.shield, self.max_shield = 100.0, 100.0, 50.0, 50.0
-        self.side, self.radius, self.weapon_mode = side, 24, "twin"
-        self.missiles, self.dash_cd, self.ult_ready = 2, 0, False
-        self.reflect_timer, self.downed_timer = 0, 0
-        self.moved = []
-        self.dashed = False
-        self.damage_dealt = 0
-        self.chips = ()
-    def move(self, thr, brk, trn, am, fx):
-        self.moved.append((thr, brk, trn))
-    def shoot(self, *a): pass
-    def activate_ability(self, *a, **kw): pass
-    def shoot_missile(self, *a): pass
-    def activate_ultimate(self, *a): pass
-    def activate_dash(self, *a): self.dashed = True
-    def take_damage(self, *a, **kw): pass
-    def charge_overdrive(self, *a): pass
+class _MockAst:
+    def __init__(self, x, y):
+        self.x, self.y, self.radius, self.hp, self.hit_flash, self.size_tier = float(x), float(y), 35, 20.0, 0, "small"
     def hits_point(self, *a): return False
 
-class _DummyFX:
-    def __init__(self):
-        self.texts, self.orbs = [], []
-    def add_particles(self, *a): pass
-    def add_text(self, x, y, t, c): self.texts.append(t)
-    def add_shockwave(self, *a): pass
-    def add_hitmarker(self, *a): pass
-    def trigger_shake(self, *a): pass
-    def trigger_edge_flash(self, *a): pass
-    def add_explosion_sprite(self, *a): pass
+sfx_m = types.SimpleNamespace(play=lambda *a, **kw: None)
+fx_m = _MockFX()
+dummy_surf = pygame.Surface((210, 210))
+fake_assets = {"ship_overlord.png": (dummy_surf, dummy_surf, dummy_surf, dummy_surf, {}, {})}
+fake_assets["ship_prism.png"] = fake_assets["ship_overlord.png"]
 
-fx_d = _DummyFX()
-sfx_d = types.SimpleNamespace(play=lambda *a, **kw: None)
-ai_s = _DummyShip(600, 360, "right")
-dead_t = _DummyShip(200, 360, "left"); dead_t.health = 0.0
-update_ai_ship(ai_s, dead_t, [], [], [], [], "walls", "NORMAL", fx_d, sfx_d)
-assert len(ai_s.moved) == 1, "AI froze on dead target!"
+boss = BossShip(fake_assets, 5, "ship_overlord.png")
+boss.turret_l_hp = 0.0
+boss.turret_r_hp = 0.0
+boss.boss_phase = 2
+boss.phase_timer = 89
+p_t = Spaceship(fake_assets, 300.0, 300.0, "ship_prism.png", "p1")
+boss_bul = []
+boss.update_boss([p_t], boss_bul, fx_m, sfx_m, "warp")
+assert len(boss_bul) >= 10, f"Core rage spiral did not fire at turrets_alive==0: {len(boss_bul)}"
+print("[PASS] BossShip.update_boss Core Rage burst + arena_mode wrap")
 
-live_t = _DummyShip(200, 360, "left")
-friendly_spam = [{"x": 100, "y": 100, "vx": 10, "vy": 0, "side": "right"} for _ in range(20)]
-threat = [{"x": 620, "y": 360, "vx": -12, "vy": 0, "side": "left"}]
-ai_s.moved.clear()
-update_ai_ship(ai_s, live_t, [], [], friendly_spam + threat, [], "walls", "HARD", fx_d, sfx_d)
-assert ai_s.moved, "AI failed bullet evasion step"
-for _ in range(26):
-    update_ai_ship(ai_s, live_t, [], [], [], [], "walls", "HARD", fx_d, sfx_d)
-assert ai_s.dashed and ai_s.moved[-1][0] == 1.0, "AI anti-stuck breakout did not fire!"
-print("[PASS] ai.py dead-target tick + bullet filter + anti-stuck")
+beam_ship = Spaceship(fake_assets, 1200.0, 360.0, "ship_prism.png", "p1")
+beam_ship.angle = 0.0
+beam_ship.cooldown = 0
+ast = _MockAst(80.0, 360.0)
+beam_ship.shoot([], fx_m, sfx_m, [], [], "warp", asteroids=[ast])
+assert len(fx_m.beams) == 2, f"Expected wrapped beam segments in warp mode, got {len(fx_m.beams)}"
+assert ast.hp < 20.0, "Beam did not damage asteroid across warp boundary"
 
-ref_s = _DummyShip(300, 300, "left"); ref_s.reflect_timer = 60
-atk_s = _DummyShip(500, 300, "right")
-bul = [{"x": 305.0, "y": 300.0, "vx": -10.0, "vy": 0.0, "angle": 180.0, "life": 5, "damage": 10.0, "radius": 4.0, "side": "right", "color": (255, 0, 0), "owner": atk_s}]
-step_bullets_and_missiles(bul, [], [ref_s, atk_s], [], {"ast_large": [], "ast_small": []}, fx_d, sfx_d, {}, False, False, None, False, ref_s, atk_s, "walls", lambda *a: None)
-assert bul[0]["side"] == "left" and bul[0]["owner"] is ref_s and bul[0]["angle"] == 0.0 and bul[0]["life"] >= 36
-print("[PASS] match_combat.py Reflect Shield owner/angle/life")
+beam_ship.synergies = {"hellfire"}
+beam_ship.ability_cd = 0
+msl_out = []
+beam_ship.activate_ability([], [boss], fx_m, sfx_m, "walls", missiles=msl_out)
+assert len(msl_out) == 2, f"Hellfire synergy did not fire in activate_ability: {len(msl_out)}"
+print("[PASS] Beam warp wrap + asteroid damage + Hellfire activate_ability hook")
 
-p_p3 = _DummyShip(500, 300, "p3")
-p_p1 = _DummyShip(100, 100, "left")
-bc = CaptureBeacon(500, 300); bc.prog = 99.0
-bc.update([p_p1, p_p3], [], [], fx_d, sfx_d, "walls")
-assert bc.owner_side == "p3", f"CaptureBeacon wrong owner_side: {bc.owner_side}"
-hm = HomingMissile(100, 100, 0, "left", p_p3, (255, 255, 0))
-p_p3.downed_timer = 100
-hm.update("walls", fx_d)
-print("[PASS] entities_world.py CaptureBeacon & HomingMissile downed skip")
+b_en = types.SimpleNamespace(x=400.0, y=300.0, health=0.0, elite_tag="BOUNTY", bounty_timer=120)
+db_m = {"shards": 0, "gems": 0, "asteroids_destroyed": 0}
+grant_bounty_reward(b_en, fx_m, db_m, True)
+step_deep_combat(beam_ship, [b_en], [], fx_m, sfx_m, db_m, True, "walls")
+assert db_m["shards"] == 150 and db_m["gems"] == 3, f"Bounty payout error: {db_m}"
+
+dead_ast = _MockAst(500.0, 300.0); dead_ast.hp = -5.0; dead_ast._last_hitter = p_t
+ast_list = [dead_ast]
+sh_got = []
+step_bullets_and_missiles([], [], [p_t], ast_list, {"ast_large": [], "ast_small": []}, fx_m, sfx_m, db_m, True, False, None, False, p_t, None, "walls", lambda a: sh_got.append(a))
+assert len(ast_list) == 0 and db_m["asteroids_destroyed"] == 1 and len(sh_got) == 1
+print("[PASS] Bounty Ace idempotent payout + beam asteroid sweep destruction")
+
+boss.stagger_timer = 45
+p_t.graze_count = 7
+p_t.jam_timer = 15
+b_ship_pkt = [{"x": 120.0, "y": 240.0, "vx": 10.0, "vy": 0.0, "shape": "bolt", "angle": 0.0, "radius": 4.0, "color": (0, 245, 255)}]
+pkt = pack_lan_state(p_t, None, [boss], b_ship_pkt, [], [], [], fx_m, types.SimpleNamespace(active_kind=None), 3, 900, players_map={1: p_t})
+assert pkt["v"] == 2 and pkt["pl"]["1"]["gz"] == 7 and pkt["pl"]["1"]["jm"] == 15 and pkt["en"][0]["bp"] == 2 and pkt["en"][0]["sg"] == 45
+dec = unpack_lan_state(pkt)
+assert dec["b"][0]["shape"] == "bolt" and dec["b"][0]["radius"] == 4.0
+proxy = _HudEnemyProxy(dec["en"][0])
+assert proxy.boss_phase == 2 and proxy.stagger_timer == 45
+print("[PASS] pack_lan_state v2 + unpack_lan_state + _HudEnemyProxy sync")
+
+cli = Spaceship(fake_assets, 100.0, 100.0, "ship_prism.png", "p1")
+sd1 = {"x": 200.0, "y": 200.0, "a": 0.0, "vx": 5.0, "vy": 0.0, "hp": 100, "mhp": 100, "sh": 50, "msh": 50, "jm": 9, "gz": 3}
+sync_lan_ship_visuals(cli, sd1, fx_m)
+assert cli.x == 200.0 and cli.jam_timer == 9 and cli.graze_count == 3
+sd2 = dict(sd1, x=240.0, y=200.0)
+sync_lan_ship_visuals(cli, sd2, fx_m)
+assert 200.0 < cli.x < 240.0, f"Expected smooth lerp, got {cli.x}"
+sd3 = dict(sd1, x=900.0, y=200.0)
+sync_lan_ship_visuals(cli, sd3, fx_m)
+assert cli.x == 900.0, f"Expected warp snap on large jump, got {cli.x}"
+en_snap = [{"x": 500.0, "y": 200.0, "vx": 4.0, "vy": 0.0, "hp": 50.0}]
+step_lan_client_interp({1: cli}, en_snap, dec["b"], 1)
+assert en_snap[0]["x"] > 500.0
+print("[PASS] sync_lan_ship_visuals smooth lerp + warp snap + client interp")
+
 if not has_real_pygame:
-    print("[INFO] Ran with Termux in-memory pygame stub (SDL2 rendering skipped as expected)")
-PY
+    print("[INFO] Ran with Termux in-memory pygame stub (SDL2 surface rendering skipped)")
+PYEOF
 
-echo "[DONE] upgrade_p1_core.sh completed cleanly."
+trap - ERR
+echo "[DONE] upgrade_p2a_sync_entities.sh completed cleanly."

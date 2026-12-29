@@ -176,7 +176,7 @@ def update_ai_ship(ship, target, asteroids, powerups, bullets, missiles, arena_m
 
     aim_diff = (aim_ang - ship.angle + 180) % 360 - 180
     if abs(aim_diff) <= max(10.0, cfg["fire_ang"] + prof["fire_bonus"]) and random.random() < cfg["fire_p"]:
-        ship.shoot(bullets, fx, sfx, [target], missiles, arena_mode)
+        ship.shoot(bullets, fx, sfx, [target], missiles, arena_mode, asteroids=asteroids)
     if getattr(ship, "ult_ready", False) and (dist < 540.0 or hp_ratio < 0.45) and random.random() < max(0.012, cfg["ab_p"] * 1.8):
         ship.activate_ultimate(bullets, missiles, [target], fx, sfx, arena_mode)
     if dist < 330.0 and random.random() < cfg["ab_p"] * prof["ab_mult"]:

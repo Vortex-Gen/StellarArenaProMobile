@@ -265,19 +265,90 @@ def apply_lan_fx(ev, fx, sfx):
     elif t == "vtx": fx.add_vortex_fx(ev["x"], ev["y"], ev.get("r", 200), ev.get("l", 40))
     elif t == "sfx": sfx.play(ev["k"], min_gap=0.05)
 
+def unpack_lan_state(st):
+    if not isinstance(st, dict):
+        return {}
+    out = dict(st)
+    if "pl" not in out:
+        pl = {}
+        if isinstance(out.get("p1"), dict):
+            pl["1"] = out["p1"]
+        if isinstance(out.get("p2"), dict):
+            pl["2"] = out["p2"]
+        out["pl"] = pl
+    raw_b = out.get("b") or []
+    norm_b = []
+    for b in raw_b:
+        if not isinstance(b, dict):
+            continue
+        nb = {
+            "x": float(b.get("x", 0.0)), "y": float(b.get("y", 0.0)),
+            "vx": float(b.get("vx", 0.0)), "vy": float(b.get("vy", 0.0)),
+            "shape": b.get("shape", b.get("s", "bolt")),
+            "angle": float(b.get("angle", b.get("a", 0.0))),
+            "radius": float(b.get("radius", b.get("r", 4.0))),
+            "color": list(b.get("color", b.get("c", [0, 245, 255]))),
+        }
+        norm_b.append(nb)
+    out["b"] = norm_b
+    return out
+
+
 def sync_lan_ship_visuals(shp, sd, fx):
-    ox, oy, nx, ny = shp.x, shp.y, float(sd["x"]), float(sd["y"])
-    if abs(nx - ox) > ARENA_W * 0.4 or abs(ny - oy) > ARENA_H * 0.4: shp.trail.clear()
-    shp.x, shp.y, shp.angle = nx, ny, float(sd["a"]); shp.vx, shp.vy = float(sd.get("vx", 0.0)), float(sd.get("vy", 0.0))
-    shp.max_hp, shp.max_shield = max(1.0, float(sd.get("mhp", shp.max_hp))), max(1.0, float(sd.get("msh", shp.max_shield))); shp.health, shp.shield = float(sd["hp"]), float(sd["sh"]); shp.overdrive_timer, shp.overdrive_charge = int(sd.get("od", 0)), float(sd.get("odc", shp.overdrive_charge))
+    ox, oy = shp.x, shp.y
+    nx, ny, na = float(sd["x"]), float(sd["y"]), float(sd["a"])
+    nvx, nvy = float(sd.get("vx", 0.0)), float(sd.get("vy", 0.0))
+    first_init = not getattr(shp, "_lan_init", False)
+    shp._lan_init = True
+    big_jump = abs(nx - ox) > ARENA_W * 0.35 or abs(ny - oy) > ARENA_H * 0.35 or math.hypot(nx - ox, ny - oy) > 170.0
+    if first_init or big_jump:
+        shp.trail.clear()
+        shp.x, shp.y, shp.angle = nx, ny, na
+    else:
+        shp.x += (nx - ox) * 0.48
+        shp.y += (ny - oy) * 0.48
+        da = (na - shp.angle + 180.0) % 360.0 - 180.0
+        shp.angle = (shp.angle + da * 0.52) % 360.0
+    shp._net_tx, shp._net_ty, shp._net_ta = nx, ny, na
+    shp.vx, shp.vy = nvx, nvy
+    shp.max_hp, shp.max_shield = max(1.0, float(sd.get("mhp", shp.max_hp))), max(1.0, float(sd.get("msh", shp.max_shield)))
+    shp.health, shp.shield = float(sd["hp"]), float(sd["sh"])
+    shp.overdrive_timer, shp.overdrive_charge = int(sd.get("od", 0)), float(sd.get("odc", shp.overdrive_charge))
     shp.ult_ready, shp.reflect_timer, shp.missiles, shp.ability_cd = bool(sd.get("ur", False)), int(sd.get("rf", 0)), int(sd.get("msl", shp.missiles)), int(sd.get("acd", 0))
+    if "amcd" in sd:
+        shp.ability_max_cd = max(1, int(sd["amcd"]))
+    shp.dash_cd = int(sd.get("dcd", getattr(shp, "dash_cd", 0)))
+    shp.jam_timer = int(sd.get("jm", 0))
+    shp.chrono_timer = int(sd.get("ch", 0))
+    shp.fever_timer = int(sd.get("fv", 0))
+    shp.graze_count = int(sd.get("gz", getattr(shp, "graze_count", 0)))
     shp.thrusting, shp.invuln_timer, shp.hit_flash = bool(sd.get("thr", False)), int(sd.get("inv", 0)), int(sd.get("hf", 0))
     shp.downed_timer, shp.revive_prog, shp.damage_dealt = int(sd.get("dn", 0)), int(sd.get("rp", 0)), int(sd.get("dmg", shp.damage_dealt))
     shp.trail.append(shp._hardpoint_pos(shp.thrusters[0][0] + 4, 0))
     if sd.get("dr"):
-        if shp.drone is None: shp.drone = DefenseDrone(shp)
-        ang = float(sd.get("da", 0.0)); shp.drone.orbit_ang, shp.drone.x, shp.drone.y = ang, shp.x + math.cos(ang) * 52, shp.y + math.sin(ang) * 52
-    else: shp.drone = None
+        if shp.drone is None:
+            shp.drone = DefenseDrone(shp)
+        ang = float(sd.get("da", 0.0))
+        shp.drone.orbit_ang, shp.drone.x, shp.drone.y = ang, shp.x + math.cos(ang) * 52, shp.y + math.sin(ang) * 52
+    else:
+        shp.drone = None
+
+
+def step_lan_client_interp(players_map, lan_en, bullets, lan_st_age):
+    if lan_st_age > 6:
+        return
+    decay = 0.85 if lan_st_age <= 3 else 0.55
+    for b in bullets:
+        b["x"] += b.get("vx", 0.0) * decay
+        b["y"] += b.get("vy", 0.0) * decay
+    for shp in players_map.values():
+        if shp.health > 0 and shp.downed_timer == 0:
+            shp.x += shp.vx * 0.78 * decay
+            shp.y += shp.vy * 0.78 * decay
+    for e in lan_en:
+        if e.get("hp", 0) > 0:
+            e["x"] = float(e.get("x", 0.0)) + float(e.get("vx", 0.0)) * 0.75 * decay
+            e["y"] = float(e.get("y", 0.0)) + float(e.get("vy", 0.0)) * 0.75 * decay
 
 def draw_lan_asteroids(arena_surf, assets, lan_ast_snap, arena_mode):
     for a in lan_ast_snap:

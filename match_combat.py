@@ -1,5 +1,6 @@
 import math
 import random
+import time
 import pygame
 from assets_loader import ensure_ship_rot_cache
 from config import ARENA_W, ARENA_H, ROT_STEP, CYAN, GOLD, GRAY, GREEN, ORANGE, RED, SHARD_REWARDS
@@ -21,8 +22,34 @@ def _burst_flak(b, bullets):
                         "color": ORANGE, "shape": "tri", "crit": False, "bounce": 0})
 
 
+def _destroy_asteroid(ast, asteroids, assets, fx, sfx, db, allow_meta, is_lan_host, lan_sess, on_shard_cb, p1_ref):
+    if ast not in asteroids:
+        return
+    asteroids.remove(ast)
+    fx.add_explosion_sprite(ast.x, ast.y, 115 if ast.size_tier == "large" else 76)
+    fx.add_particles(ast.x, ast.y, GRAY, 12, (1.5, 5))
+    sfx.play("explosion")
+    fx.spawn_orbs(ast.x, ast.y, 1, 0)
+    if is_lan_host:
+        emit_lan_fx(lan_sess, {"t": "exp", "x": round(ast.x, 1), "y": round(ast.y, 1), "c": list(GRAY), "r": 50, "sh": 4})
+    hitter = getattr(ast, "_last_hitter", None)
+    credit_ok = hitter is None or hitter is p1_ref or (p1_ref and getattr(hitter, "side", None) == p1_ref.side)
+    if allow_meta and credit_ok:
+        db["asteroids_destroyed"] = db.get("asteroids_destroyed", 0) + 1
+        advance_daily_mission(db, "asteroids", 1)
+        on_shard_cb(SHARD_REWARDS["asteroid"])
+        if db["asteroids_destroyed"] >= 10:
+            unlock_achievement(db, "asteroid_miner", fx.add_achievement_toast)
+    if ast.size_tier == "large":
+        for _ in range(2):
+            asteroids.append(AnimatedAsteroid(assets["ast_large"], assets["ast_small"], ast.x, ast.y, "small"))
+
+
 def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, fx, sfx, db, allow_meta,
                               is_lan_host, lan_sess, haptics_on, p1_ref, p2_ref, arena_mode, on_shard_cb):
+    for ast in asteroids[:]:
+        if ast.hp <= 0:
+            _destroy_asteroid(ast, asteroids, assets, fx, sfx, db, allow_meta, is_lan_host, lan_sess, on_shard_cb, p1_ref)
     for b in bullets[:]:
         b["x"] += b["vx"]
         b["y"] += b["vy"]
@@ -112,25 +139,11 @@ def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, f
             if ast.hits_point(b["x"], b["y"], b["radius"], arena_mode):
                 ast.hp -= b["damage"]
                 ast.hit_flash = 3
+                ast._last_hitter = b.get("owner")
                 if b in bullets:
                     bullets.remove(b)
                 if ast.hp <= 0:
-                    asteroids.remove(ast)
-                    fx.add_explosion_sprite(ast.x, ast.y, 115 if ast.size_tier == "large" else 76)
-                    fx.add_particles(ast.x, ast.y, GRAY, 12, (1.5, 5))
-                    sfx.play("explosion")
-                    fx.spawn_orbs(ast.x, ast.y, 1, 0)
-                    if is_lan_host:
-                        emit_lan_fx(lan_sess, {"t": "exp", "x": round(ast.x, 1), "y": round(ast.y, 1), "c": list(GRAY), "r": 50, "sh": 4})
-                    if allow_meta:
-                        db["asteroids_destroyed"] = db.get("asteroids_destroyed", 0) + 1
-                        advance_daily_mission(db, "asteroids", 1)
-                        on_shard_cb(SHARD_REWARDS["asteroid"])
-                        if db["asteroids_destroyed"] >= 10:
-                            unlock_achievement(db, "asteroid_miner", fx.add_achievement_toast)
-                    if ast.size_tier == "large":
-                        for _ in range(2):
-                            asteroids.append(AnimatedAsteroid(assets["ast_large"], assets["ast_small"], ast.x, ast.y, "small"))
+                    _destroy_asteroid(ast, asteroids, assets, fx, sfx, db, allow_meta, is_lan_host, lan_sess, on_shard_cb, p1_ref)
                 break
 
     for m in missiles[:]:
@@ -185,27 +198,57 @@ def step_coop_revive_and_orbs(allies, fx, sfx, arena_mode, on_shard_cb, shard_si
 
 def pack_lan_state(p1, p2, enemies, bullets, asteroids, missiles, powerups, fx, hazards, wave_num, score, players_map=None):
     def _ps(s):
-        return {"x": round(s.x, 1), "y": round(s.y, 1), "a": round(s.angle, 1), "vx": round(s.vx, 2), "vy": round(s.vy, 2),
-                "hp": round(s.health, 1), "mhp": round(s.max_hp, 1), "sh": round(s.shield, 1), "msh": round(s.max_shield, 1), "od": s.overdrive_timer,
-                "odc": round(s.overdrive_charge, 1), "ur": bool(s.ult_ready), "rf": s.reflect_timer, "msl": s.missiles,
-                "acd": s.ability_cd, "thr": s.thrusting, "inv": s.invuln_timer, "hf": s.hit_flash, "dn": s.downed_timer,
-                "rp": s.revive_prog, "dmg": int(s.damage_dealt), "dr": 1 if s.drone else 0,
-                "da": round(s.drone.orbit_ang, 2) if s.drone else 0, "sd": s.side}
+        return {
+            "x": round(s.x, 1), "y": round(s.y, 1), "a": round(s.angle, 1),
+            "vx": round(s.vx, 2), "vy": round(s.vy, 2),
+            "hp": round(s.health, 1), "mhp": round(s.max_hp, 1),
+            "sh": round(s.shield, 1), "msh": round(s.max_shield, 1),
+            "od": s.overdrive_timer, "odc": round(s.overdrive_charge, 1),
+            "ur": bool(s.ult_ready), "rf": s.reflect_timer, "msl": s.missiles,
+            "acd": s.ability_cd, "amcd": s.ability_max_cd, "dcd": getattr(s, "dash_cd", 0),
+            "jm": getattr(s, "jam_timer", 0), "ch": getattr(s, "chrono_timer", 0),
+            "fv": getattr(s, "fever_timer", 0), "gz": getattr(s, "graze_count", 0),
+            "thr": s.thrusting, "inv": s.invuln_timer, "hf": s.hit_flash,
+            "dn": s.downed_timer, "rp": s.revive_prog, "dmg": int(s.damage_dealt),
+            "dr": 1 if s.drone else 0, "da": round(s.drone.orbit_ang, 2) if s.drone else 0, "sd": s.side,
+        }
+
+    def _pb(b):
+        d = {"x": round(b["x"], 1), "y": round(b["y"], 1), "vx": round(b["vx"], 1), "vy": round(b["vy"], 1), "c": list(b["color"])}
+        sh = b.get("shape", "bolt")
+        if sh != "bolt":
+            d["s"] = sh
+        if sh in ("rail", "tri", "flak"):
+            d["a"] = round(b.get("angle", 0.0), 1)
+        r = float(b.get("radius", 4.0))
+        if abs(r - 4.0) > 0.2:
+            d["r"] = round(r, 1)
+        return d
 
     pmap = players_map or {k: v for k, v in ((1, p1), (2, p2)) if v is not None}
     pl_set = set(pmap.values())
-    en_pkt = [{"x": round(e.x, 1), "y": round(e.y, 1), "a": round(e.angle, 1), "hp": round(e.health, 1), "mhp": round(e.max_hp, 1),
-               "sh": round(e.shield, 1), "key": e.image_key, "b": 1 if e.__class__.__name__ == "BossShip" else 0,
-               "tl": int(getattr(e, "turret_l_hp", 0)), "tr": int(getattr(e, "turret_r_hp", 0)), "hf": e.hit_flash,
-               "el": 1 if getattr(e, "elite_tag", None) else 0}
-              for e in enemies if e not in pl_set and e.health > 0]
+    en_pkt = []
+    for e in enemies:
+        if e not in pl_set and e.health > 0:
+            et = str(getattr(e, "elite_tag", "") or "")
+            en_pkt.append({
+                "x": round(e.x, 1), "y": round(e.y, 1), "a": round(e.angle, 1),
+                "vx": round(e.vx, 2), "vy": round(e.vy, 2),
+                "hp": round(e.health, 1), "mhp": round(e.max_hp, 1),
+                "sh": round(e.shield, 1), "msh": round(e.max_shield, 1),
+                "key": e.image_key, "b": 1 if e.__class__.__name__ == "BossShip" else 0,
+                "bp": int(getattr(e, "boss_phase", 1)), "sg": int(getattr(e, "stagger_timer", 0)),
+                "jm": int(getattr(e, "jam_timer", 0)), "ch": int(getattr(e, "chrono_timer", 0)),
+                "tl": int(getattr(e, "turret_l_hp", 0)), "tr": int(getattr(e, "turret_r_hp", 0)),
+                "hf": e.hit_flash, "el": 1 if et else 0, "et": et,
+            })
     hz_pkt = {"k": hazards.active_kind, "t": hazards.timer, "p1": list(hazards.pos1), "p2": list(hazards.pos2),
               "fy": hazards.flare_y, "m": hazards.mines} if hazards.active_kind else None
     return {
-        "p1": _ps(p1), "p2": _ps(p2) if p2 else None, "pl": {str(k): _ps(v) for k, v in pmap.items()},
+        "v": 2, "ts": int(time.monotonic() * 1000) & 0xFFFFFF,
+        "pl": {str(k): _ps(v) for k, v in pmap.items()},
         "en": en_pkt, "w": wave_num, "sc": score,
-        "b": [{"x": round(b["x"], 1), "y": round(b["y"], 1), "vx": round(b["vx"], 1), "vy": round(b["vy"], 1),
-               "shape": b.get("shape", "bolt"), "angle": round(b.get("angle", 0.0), 1), "radius": b["radius"], "color": list(b["color"])} for b in bullets[:88]],
+        "b": [_pb(b) for b in bullets[:88]],
         "ast": [{"x": round(a.x, 1), "y": round(a.y, 1), "r": int(a.radius), "t": 1 if a.size_tier == "large" else 0, "f": int(a.frame_idx)} for a in asteroids[:8]],
         "msl": [{"x": round(m.x, 1), "y": round(m.y, 1), "a": round(m.angle, 1), "c": list(m.color)} for m in missiles[:12]],
         "pu": [{"x": round(p.x, 1), "y": round(p.y, 1), "k": p.kind, "l": int(p.life)} for p in powerups[:5]],
@@ -234,10 +277,13 @@ def draw_lan_enemies(surface, ships_assets, en_snap, arena_mode):
             rot = (pack[5] if e.get("hf", 0) > 0 else pack[4])[ang]
         sx, sy = int(e["x"]), int(e["y"])
         surface.blit(rot, rot.get_rect(center=(sx, sy)).topleft)
-        if e.get("el"):
+        if e.get("el") or e.get("et"):
             pygame.draw.circle(surface, GOLD, (sx, sy), 38, 2)
         if is_b:
-            pygame.draw.circle(surface, RED, (sx, sy), 60, 2)
+            bp = int(e.get("bp", 1))
+            sg = int(e.get("sg", 0))
+            bc = GOLD if sg > 0 else (ORANGE if bp == 2 else RED)
+            pygame.draw.circle(surface, bc, (sx, sy), 64 if sg > 0 else 60, 3 if sg > 0 else 2)
             if e.get("tl", 0) > 0:
                 pygame.draw.circle(surface, ORANGE, (sx - 42, sy), 7, 2)
             if e.get("tr", 0) > 0:
@@ -247,4 +293,6 @@ def draw_lan_enemies(surface, ships_assets, en_snap, arena_mode):
             pygame.draw.rect(surface, (30, 14, 22), (sx - 22, sy - 34, 44, 5))
             pygame.draw.rect(surface, RED, (sx - 22, sy - 34, int(44 * hp_r), 5))
             sh_v = float(e.get("sh", 0))
-            if sh_v > 0: pygame.draw.rect(surface, CYAN, (sx - 22, sy - 28, int(44 * min(1.0, sh_v / max(1.0, e["mhp"] * 0.6))), 3))
+            if sh_v > 0:
+                msh = max(1.0, float(e.get("msh", e["mhp"] * 0.6)))
+                pygame.draw.rect(surface, CYAN, (sx - 22, sy - 28, int(44 * min(1.0, sh_v / msh)), 3))
