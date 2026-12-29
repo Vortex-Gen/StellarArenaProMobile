@@ -11,7 +11,10 @@ from storage import save_settings, save_db
 from tutorial_ui import draw_spotlight_overlay
 from ui_armory import loadout_armory_screen
 from ui_hangar import hangar_select, _persist_bg
-from ui_kit import fit_surf, draw_aaa_btn, draw_aaa_card, draw_glass_panel, draw_rank_badge, draw_volumetric_rays, ScrollView, UITapTracker, hit_tap, edit_callsign_modal
+from fx import _get_glow
+from perks import get_vector_icon
+from platform_android import get_display_cutout_insets
+from ui_kit import fit_surf, draw_aaa_btn, draw_glass_card, draw_glass_panel, draw_glass_pill, draw_rank_badge, draw_volumetric_rays, ScrollView, UITapTracker, hit_tap, edit_callsign_modal
 from net_online import get_world_lobby
 from ui_world_online import ONLINE_MODES, build_online_meta, draw_invite_popup, draw_world_drawer, sync_lobby_profile
 
@@ -107,9 +110,11 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         draw_aaa_btn(canvas, pygame.Rect(cur_box.right - 92, cur_box.y + 14, 80, 40), "+SHOP", fonts["tiny"], GOLD, (34, 42, 72))
 
         cx, cy = 465, 314
+        h_col = SHIP_CONFIG.get(demo_key, {}).get("color", CYAN)
+        hg = _get_glow(h_col, 92, max_alpha=54)
+        canvas.blit(hg, (cx - hg.get_width() // 2, cy + 28 - hg.get_height() // 2))
         if ped_im: canvas.blit(ped_im, ped_im.get_rect(center=(cx, cy + 92)).topleft)
-        h_col = SHIP_CONFIG.get(demo_key, {}).get('color', CYAN)
-        for k in range(3): pygame.draw.arc(canvas, h_col, (cx - 138, cy + 28, 276, 118), pulse * 0.7 + k * 2.09, pulse * 0.7 + k * 2.09 + 1.25, 2)
+        for k in range(3): pygame.draw.arc(canvas, h_col, (cx - 138, cy + 28, 276, 118), pulse * 0.7 + k * 2.09, pulse * 0.7 + k * 2.09 + 1.05, 1)
         if abs(spin_vel) > 0.03: spin_ang = (spin_ang + spin_vel) % 360.0; spin_vel *= 0.945
         else: spin_vel = 0.0
         bob = math.sin(pulse * 1.35) * 6.0; show_ang = (spin_ang + math.sin(pulse * 0.85) * 9.0) % 360.0
@@ -144,7 +149,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
             lt = fit_surf(blbl, fonts["tiny"], bcol, dr.width - 12); canvas.blit(lt, (dr.centerx - lt.get_width() // 2, dr.bottom - 24))
 
         cur_m_id, cur_m_t, cur_m_d, cur_m_col = modes[sel_mode_idx]
-        draw_aaa_card(canvas, mode_card_r, cur_m_col, True, 14, 222)
+        draw_glass_card(canvas, mode_card_r, cur_m_col, True, 14, 218)
         canvas.blit(fit_surf("BATTLE MODE", fonts["tiny"], GRAY, 220), (mode_card_r.x + 18, mode_card_r.y + 14))
         canvas.blit(fit_surf(cur_m_t, fonts["h2"], cur_m_col, 255), (mode_card_r.x + 18, mode_card_r.y + 40))
         canvas.blit(fit_surf(cur_m_d, fonts["small"], WHITE, 255), (mode_card_r.x + 18, mode_card_r.y + 78))
@@ -164,16 +169,17 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         draw_aaa_btn(canvas, cmd_tab_r.move(int(l_anim * 316), 0), "<" if cmd_open else ">", fonts["h2"], CYAN, (18, 34, 64))
         cmd_arm_r = cmd_store_r = None
         if l_anim > 0.04:
-            dx_l = int((1.0 - l_anim) * -320); cbox = pygame.Rect(16 + dx_l, 110, 312, 464); canvas.blit(dim_veil, (0, 0)); draw_aaa_card(canvas, cbox, CYAN, True, 16, 252)
+            dx_l = int((1.0 - l_anim) * -320); cbox = pygame.Rect(16 + dx_l, 110, 312, 464); canvas.blit(dim_veil, (0, 0)); draw_glass_card(canvas, cbox, CYAN, True, 16, 246)
             canvas.blit(fonts["h2"].render("COMMANDER LOADOUT", True, GOLD), (cbox.x + 18, cbox.y + 16))
             pil_nm, pet_nm = PILOTS_CONFIG.get(eq_p, {}).get("name", ""), PETS_CONFIG.get(eq_pet, {}).get("name", "")
             canvas.blit(fit_surf(f"PILOT: {pil_nm}", fonts["small"], CYAN, 276), (cbox.x + 18, cbox.y + 58))
             canvas.blit(fit_surf(f"DRONE: {pet_nm}", fonts["small"], GREEN, 276), (cbox.x + 18, cbox.y + 88))
             ch_l = db.get("equipped_chips", []); canvas.blit(fit_surf(f"TECH CHIPS ({len(ch_l)}/4):", fonts["small"], MAGENTA, 276), (cbox.x + 18, cbox.y + 124))
             for ci, cid in enumerate(ch_l[:4]):
-                cr_i = pygame.Rect(cbox.x + 18 + ci * 68, cbox.y + 158, 60, 60); draw_glass_panel(canvas, cr_i, CHIPS_CONFIG.get(cid, {}).get("col", CYAN), 220, 8)
-                cic = get_ui_icon(assets, f"chip_{cid}", 46)
-                if cic: canvas.blit(cic, cic.get_rect(center=cr_i.center).topleft)
+                ccol = CHIPS_CONFIG.get(cid, {}).get("col", CYAN)
+                cr_i = pygame.Rect(cbox.x + 18 + ci * 68, cbox.y + 158, 60, 60); draw_glass_panel(canvas, cr_i, ccol, 220, 8)
+                cic = get_ui_icon(assets, f"chip_{cid}", 46) or get_vector_icon(cid, 44, ccol)
+                canvas.blit(cic, cic.get_rect(center=cr_i.center).topleft)
             bond = SQUAD_BONDS.get((eq_p, eq_pet))
             canvas.blit(fit_surf(f"BOND: {bond['name']}" if bond else "NO SQUAD BOND", fonts["small"], GOLD if bond else GRAY, 276), (cbox.x + 18, cbox.y + 236))
             canvas.blit(fit_surf(f"WINS: {db.get('p1_wins', 0)}  |  STREAK: {db.get('best_streak', 0)}", fonts["small"], WHITE, 276), (cbox.x + 18, cbox.y + 272))
@@ -183,7 +189,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
 
         m_rects, close_m = [], None
         if r_anim > 0.04:
-            dx_m = int((1.0 - r_anim) * 490); md_box = pygame.Rect(776 + dx_m, 110, 474, 448); canvas.blit(dim_veil, (0, 0)); draw_aaa_card(canvas, md_box, GOLD, True, 16, 252)
+            dx_m = int((1.0 - r_anim) * 490); md_box = pygame.Rect(776 + dx_m, 110, 474, 448); canvas.blit(dim_veil, (0, 0)); draw_glass_card(canvas, md_box, GOLD, True, 16, 246)
             canvas.blit(fonts["h2"].render("SELECT BATTLE MODE", True, GOLD), (md_box.x + 22, md_box.y + 14))
             close_m = pygame.Rect(md_box.right - 92, md_box.y + 12, 74, 38); draw_aaa_btn(canvas, close_m, "CLOSE", fonts["tiny"], RED)
             mode_sv.rect.x = md_box.x + 12; canvas.set_clip(mode_sv.rect)
@@ -206,7 +212,7 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         if w_snap.get('toast') and not world_open:
             tw = fit_surf(w_snap['toast'], fonts['ui_bold'], GOLD, 440)
             tp = pygame.Rect(WIDTH // 2 - tw.get_width() // 2 - 22, 102, tw.get_width() + 44, 38)
-            draw_glass_panel(canvas, tp, GOLD, 230, cut=10)
+            draw_glass_pill(canvas, tp, GOLD, 230)
             canvas.blit(tw, (tp.centerx - tw.get_width() // 2, tp.centery - tw.get_height() // 2))
         if exit_warn_t > 0:
             exit_warn_t -= 1; ew = fit_surf("PRESS BACK AGAIN TO EXIT", fonts["ui_bold"], GOLD, 420); ep = pygame.Rect(WIDTH // 2 - ew.get_width() // 2 - 24, HEIGHT - 122, ew.get_width() + 48, 42)

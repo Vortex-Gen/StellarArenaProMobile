@@ -96,7 +96,7 @@ class TouchControls:
         self.fire_aim_vec, self.fire_aim_angle, self._fire_origin = (0.0, 0.0), None, None
         self._pause_trig = self._af_trig = False
         self._buf_ab = self._buf_msl = self._buf_ult = self._buf_dash = 0
-        self._drag_role, self._drag_off = None, (0.0, 0.0)
+        self._drag_role, self._drag_fid, self._drag_off = None, None, (0.0, 0.0)
         self._btn_cache, self._lbl_cache, self._knob_cache = {}, {}, {}
         self.get_layout(); self.sync_from_settings()
 
@@ -121,14 +121,17 @@ class TouchControls:
     def reset(self):
         self.fingers.clear(); self.joy_vec, self.joy_mag, self._joy_origin = (0.0, 0.0), 0.0, None
         self.fire_aim_vec, self.fire_aim_angle, self._fire_origin = (0.0, 0.0), None, None
-        self._pause_trig = self._af_trig = False; self._buf_ab = self._buf_msl = self._buf_ult = self._buf_dash = 0; self._drag_role = None
+        self._pause_trig = self._af_trig = False; self._buf_ab = self._buf_msl = self._buf_ult = self._buf_dash = 0; self._drag_role = self._drag_fid = None
     def consume_pause(self): v = self._pause_trig; self._pause_trig = False; return v
     def consume_autofire(self): v = self._af_trig; self._af_trig = False; return v
 
     def _ev_pos(self, ev):
-        if ev.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP): return ("f", getattr(ev, "touch_id", 0), ev.finger_id), self.viewport.norm_to_logical(ev.x, ev.y)
+        sdl_sc = getattr(self.viewport, "sdl_scaled", False)
+        if ev.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
+            if sdl_sc: return None, None
+            return ("f", getattr(ev, "touch_id", 0), ev.finger_id), self.viewport.norm_to_logical(ev.x, ev.y)
         if ev.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEMOTION, pygame.MOUSEBUTTONUP):
-            if getattr(ev, "touch", False) or (ev.type != pygame.MOUSEMOTION and getattr(ev, "button", 1) != 1) or (ev.type == pygame.MOUSEMOTION and not getattr(ev, "buttons", (0,))[0]): return None, None
+            if (not sdl_sc and getattr(ev, "touch", False)) or (ev.type != pygame.MOUSEMOTION and getattr(ev, "button", 1) != 1) or (ev.type == pygame.MOUSEMOTION and not getattr(ev, "buttons", (0,))[0]): return None, None
             return "mouse", self.viewport.screen_to_logical(*ev.pos)
         return None, None
 
@@ -146,12 +149,20 @@ class TouchControls:
         lx, ly = pos; lay = self.get_layout()
         if edit_mode:
             if ev.type in (pygame.FINGERDOWN, pygame.MOUSEBUTTONDOWN):
-                role = self._hit_role(lx, ly, 1.32)
-                if role: self._drag_role, self._drag_off = role, (lay[role][0] - lx, lay[role][1] - ly)
-            elif ev.type in (pygame.FINGERMOTION, pygame.MOUSEMOTION) and self._drag_role:
-                lay[self._drag_role][0] = round(max(52.0, min(float(WIDTH - 52), lx + self._drag_off[0])), 1)
-                lay[self._drag_role][1] = round(max(114.0, min(float(HEIGHT - 48), ly + self._drag_off[1])), 1)
-            elif ev.type in (pygame.FINGERUP, pygame.MOUSEBUTTONUP) and self._drag_role: self._drag_role = None; save_settings(self.settings)
+                if self._drag_fid is None:
+                    role = self._hit_role(lx, ly, 1.32)
+                    if role:
+                        self._drag_role, self._drag_fid = role, fid
+                        self._drag_off = (lay[role][0] - lx, lay[role][1] - ly)
+            elif ev.type in (pygame.FINGERMOTION, pygame.MOUSEMOTION):
+                if self._drag_role and fid == self._drag_fid:
+                    lay[self._drag_role][0] = round(max(52.0, min(float(WIDTH - 52), lx + self._drag_off[0])), 1)
+                    lay[self._drag_role][1] = round(max(114.0, min(float(HEIGHT - 48), ly + self._drag_off[1])), 1)
+            elif ev.type in (pygame.FINGERUP, pygame.MOUSEBUTTONUP):
+                if self._drag_role and fid == self._drag_fid:
+                    self._drag_role = None
+                    self._drag_fid = None
+                    save_settings(self.settings)
             return
         if ev.type in (pygame.FINGERDOWN, pygame.MOUSEBUTTONDOWN):
             active_roles = {info[2] for info in self.fingers.values()}

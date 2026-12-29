@@ -4,17 +4,17 @@ try:
     _HAS_PIL = True
 except Exception:
     _HAS_PIL = False
+from assets_loader import LRUDict
 from config import WIDTH, HEIGHT, PANEL_BG, CYAN, GOLD, GREEN, WHITE, GRAY, DARK_GRAY, RED, ORANGE
 from lifecycle import handle_common_event, is_back_event, QUIT_TOKEN
 from storage import save_db
 
-_FIT_CACHE, _GLASS_CACHE, _SHEEN_CACHE, _BTN_CACHE = {}, {}, {}, {}
+_FIT_CACHE, _GLASS_CACHE, _SHEEN_CACHE, _BTN_CACHE = LRUDict(280), LRUDict(220), LRUDict(32), LRUDict(400)
 
 def fit_surf(text, font, color, max_w, alt_font=None):
     key = (id(font), str(text), tuple(color[:3]), int(max_w), id(alt_font) if alt_font else 0)
-    hit = _FIT_CACHE.get(key)
+    hit = _FIT_CACHE.get_hit(key)
     if hit is not None: return hit
-    if len(_FIT_CACHE) > 280: _FIT_CACHE.clear()
     surf = font.render(str(text), True, color)
     if max_w > 0 and surf.get_width() > max_w:
         if alt_font is not None: surf = alt_font.render(str(text), True, color)
@@ -43,42 +43,65 @@ def _chamfer_pts(r, cut=10):
 def draw_volumetric_rays(surf, pulse=0.0):
     return
 
-def draw_glass_panel(surf, rect, border_col=CYAN, alpha=145, cut=12):
-    key = ("gp8", rect.width, rect.height, tuple(border_col[:3]), int(alpha), int(cut))
-    panel = _GLASS_CACHE.get(key)
+def _fin_alpha(surf):
+    return surf.convert_alpha() if pygame.display.get_surface() is not None else surf
+
+
+def draw_glass_panel(surf, rect, border_col=CYAN, alpha=145, cut=12, radius=None, accent=None, border_alpha=185):
+    col = accent if accent is not None else border_col
+    rad = max(0, int(cut if radius is None else radius))
+    al = max(24, min(255, int(alpha)))
+    ba = max(30, min(255, int(border_alpha)))
+    rw, rh = max(14, int(rect.width)), max(14, int(rect.height))
+    key = ("gp9", rw, rh, rad, tuple(col[:3]), al, ba)
+    panel = _GLASS_CACHE.get_hit(key)
     if panel is None:
-        if len(_GLASS_CACHE) > 220:
-            for dk in list(_GLASS_CACHE.keys())[:32]: _GLASS_CACHE.pop(dk, None)
-        rw, rh = max(14, rect.width), max(14, rect.height)
-        lr = pygame.Rect(4, 2, rw, rh); pts = _chamfer_pts(lr, cut)
+        lr = pygame.Rect(4, 2, rw, rh)
+        pts = _chamfer_pts(lr, rad)
         if _HAS_PIL:
             im = Image.new("RGBA", (rw + 8, rh + 10), (0, 0, 0, 0))
             sh = Image.new("RGBA", (rw + 8, rh + 10), (0, 0, 0, 0))
-            ImageDraw.Draw(sh).polygon(_chamfer_pts(lr.move(0, 4), cut), fill=(2, 4, 12, min(200, alpha)))
+            ImageDraw.Draw(sh).polygon(_chamfer_pts(lr.move(0, 4), rad), fill=(2, 4, 12, min(200, al)))
             im = Image.alpha_composite(im, sh.filter(ImageFilter.GaussianBlur(3)))
             ov = Image.new("RGBA", (rw + 8, rh + 10), (0, 0, 0, 0))
             od = ImageDraw.Draw(ov)
-            od.polygon(pts, fill=(8, 14, 30, int(alpha)))
-            od.polygon([(4 + cut, 3), (rw + 4 - cut, 3), (rw, min(28, rh // 3)), (8, min(28, rh // 3))], fill=(90, 160, 240, 20))
-            for sy in range(6, rh - 4, 5): od.line([(8, sy), (rw, sy)], fill=(255, 255, 255, 6), width=1)
-            od.polygon(pts, outline=(*border_col[:3], 185), width=1)
-            c = max(4, min(cut, rw // 4, rh // 3)); bl = min(24, rw // 5)
-            od.line([(4 + c, 2), (4 + c + bl, 2)], fill=(*border_col[:3], 255), width=2)
-            od.line([(rw + 4 - c - bl, rh + 1), (rw + 4 - c, rh + 1)], fill=(*border_col[:3], 255), width=2)
+            od.polygon(pts, fill=(8, 14, 30, al))
+            c = max(2, min(rad, rw // 4, rh // 3))
+            sheen_h = max(8, min(28, rh // 3))
+            od.polygon([(4 + c, 3), (rw + 4 - c, 3), (rw, sheen_h), (8, sheen_h)], fill=(120, 195, 255, 22))
+            for sy in range(8, rh - 4, 6):
+                od.line([(8, sy), (rw, sy)], fill=(255, 255, 255, 5), width=1)
+            od.polygon(pts, outline=(*col[:3], ba), width=1)
+            bl = min(22, rw // 5)
+            od.line([(4 + c, 2), (4 + c + bl, 2)], fill=(255, 255, 255, min(255, ba + 45)), width=1)
+            od.line([(rw + 4 - c - bl, rh + 1), (rw + 4 - c, rh + 1)], fill=(*col[:3], min(255, ba + 50)), width=2)
             im = Image.alpha_composite(im, ov)
-            panel = pygame.image.fromstring(im.tobytes(), im.size, "RGBA").convert_alpha()
+            panel = _fin_alpha(pygame.image.fromstring(im.tobytes(), im.size, "RGBA"))
         else:
-            panel = pygame.Surface((rw + 8, rh + 10), pygame.SRCALPHA)
-            pygame.draw.polygon(panel, (8, 14, 30, alpha), pts)
-            pygame.draw.polygon(panel, (*border_col[:3], 210), pts, 2)
+            panel = _fin_alpha(pygame.Surface((rw + 8, rh + 10), pygame.SRCALPHA))
+            pygame.draw.polygon(panel, (8, 14, 30, al), pts)
+            pygame.draw.polygon(panel, (*col[:3], ba), pts, 1)
+            c = max(2, min(rad, rw // 4, rh // 3))
+            pygame.draw.line(panel, (220, 240, 255, min(255, ba)), (4 + c, 2), (4 + c + min(20, rw // 5), 2), 1)
         _GLASS_CACHE[key] = panel
     surf.blit(panel, (rect.x - 4, rect.y - 2))
 
-def draw_aaa_card(surf, rect, accent_col=CYAN, active=False, cut=14, alpha=210):
-    draw_glass_panel(surf, rect, accent_col, alpha, cut)
+
+def draw_glass_card(surf, rect, accent_col=CYAN, active=False, cut=14, alpha=210, border_alpha=205):
+    draw_glass_panel(surf, rect, accent_col, alpha, cut, border_alpha=240 if active else border_alpha)
     if active:
-        pygame.draw.polygon(surf, accent_col, _chamfer_pts(rect, cut), 2)
-        pygame.draw.circle(surf, accent_col, (rect.right - 14, rect.y + 12), 3)
+        c = max(4, min(int(cut), rect.width // 4, rect.height // 3))
+        pygame.draw.line(surf, accent_col, (rect.x + c, rect.y), (rect.x + c + min(26, rect.width // 4), rect.y), 2)
+        pygame.draw.line(surf, accent_col, (rect.right - c - min(26, rect.width // 4), rect.bottom), (rect.right - c, rect.bottom), 2)
+        pygame.draw.polygon(surf, accent_col, [(rect.right - 14, rect.y + 8), (rect.right - 10, rect.y + 12), (rect.right - 14, rect.y + 16), (rect.right - 18, rect.y + 12)])
+
+
+def draw_glass_pill(surf, rect, accent_col=CYAN, alpha=215, border_alpha=200):
+    draw_glass_panel(surf, rect, accent_col, alpha, max(6, rect.height // 3), border_alpha=border_alpha)
+
+
+def draw_aaa_card(surf, rect, accent_col=CYAN, active=False, cut=14, alpha=210):
+    draw_glass_card(surf, rect, accent_col, active, cut, alpha)
 
 def _get_sheen(w, h, col):
     k = (w, h, tuple(col[:3])); s = _SHEEN_CACHE.get(k)
@@ -145,10 +168,8 @@ def draw_aaa_btn(surf, rect, text, font, border_col, bg_col=(16, 26, 50), text_c
     base = (min(255, bg_col[0] + 24), min(255, bg_col[1] + 28), min(255, bg_col[2] + 40)) if pressed else bg_col
     rw, rh = max(12, r.width), max(12, r.height)
     bk = (rw, rh, tuple(base[:3]), tuple(border_col[:3]), int(bg_alpha), bool(pressed), bool(accent_bar))
-    gp = _BTN_CACHE.get(bk)
+    gp = _BTN_CACHE.get_hit(bk)
     if gp is None:
-        if len(_BTN_CACHE) > 420:
-            for dk in list(_BTN_CACHE.keys())[:60]: _BTN_CACHE.pop(dk, None)
         gp = _BTN_CACHE[bk] = _bake_btn_surf(rw, rh, base, border_col, int(bg_alpha), pressed, accent_bar)
     surf.blit(gp, (r.x - 5, r.y - 3))
     if shimmer_t > 0.0:

@@ -5,16 +5,43 @@ from storage import save_settings, load_db
 from monetization import get_ad_manager
 from network_guard import get_ad_guard
 from lifecycle import PRIVACY_POLICY_URL, handle_common_event, is_back_event, open_external_url, QUIT_TOKEN
-from ui_kit import fit_surf, draw_aaa_btn, draw_aaa_card, draw_tactile_slider, draw_ribbon_banner, draw_safe_header, ScrollView, UITapTracker, hit_tap, edit_callsign_modal
+from perks import get_vector_icon
+from platform_android import get_display_cutout_insets
+from ui_kit import fit_surf, draw_aaa_btn, draw_glass_card, draw_glass_pill, draw_tactile_slider, draw_ribbon_banner, draw_safe_header, ScrollView, UITapTracker, hit_tap, edit_callsign_modal
+
+
+class PointerLock:
+    def __init__(self):
+        self.active_id = None
+        self.role = None
+        self.meta = None
+    def try_acquire(self, pid, role, meta=None):
+        if self.active_id is not None:
+            return False
+        self.active_id, self.role, self.meta = pid, role, meta
+        return True
+    def is_owner(self, pid):
+        return self.active_id is not None and pid == self.active_id
+    def release(self, pid):
+        if self.active_id == pid:
+            self.active_id = self.role = self.meta = None
+            return True
+        return False
+    def reset(self):
+        self.active_id = self.role = self.meta = None
+
 
 def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, sfx, touch_ctrl, db=None):
     fonts, bgs, guard = assets["fonts"], (assets.get("bgs") or []), get_ad_guard()
     guard.refresh_async(force=True)
     active_db = db if db is not None else load_db()
     sfx_ic, bgm_ic = get_ui_icon(assets, "ui_sfx_icon", 30), get_ui_icon(assets, "ui_bgm_icon", 30)
-    edit_hud_rect, policy_rect = pygame.Rect(WIDTH - 320, 18, 276, 52), pygame.Rect(WIDTH // 2 - 180, HEIGHT - 56, 360, 44)
-    sv = ScrollView(pygame.Rect(54, 102, WIDTH - 108, HEIGHT - 170))
-    tracker, hud_edit_mode = UITapTracker(), False
+    l_in, _, r_in, _ = get_display_cutout_insets()
+    sx_pad = max(54, min(76, l_in + 18 if l_in else 54))
+    rx_pad = max(54, min(76, r_in + 18 if r_in else 54))
+    edit_hud_rect, policy_rect = pygame.Rect(WIDTH - rx_pad - 276, 18, 276, 52), pygame.Rect(WIDTH // 2 - 180, HEIGHT - 56, 360, 44)
+    sv = ScrollView(pygame.Rect(sx_pad, 102, WIDTH - sx_pad - rx_pad, HEIGHT - 170))
+    tracker, hud_edit_mode, edit_lock = UITapTracker(), False, PointerLock()
     rows = [
         ("callsign", "PILOT CALLSIGN / NAME"),
         ("bg_idx", "BACKGROUND SECTOR"), ("sfx_volume", "SFX VOLUME"), ("bgm_volume", "MUSIC (BGM) VOLUME"),
@@ -30,17 +57,35 @@ def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, s
     while True:
         draw_screen_bg(canvas, assets, settings.get("bg_idx", 0), dim_alpha=115, use_lobby=True)
         if hud_edit_mode:
-            t1 = fonts["h2"].render("DRAG TOUCH BUTTONS TO REPOSITION", True, GOLD); canvas.blit(t1, (WIDTH // 2 - t1.get_width() // 2, 26))
+            eb_r = pygame.Rect(WIDTH // 2 - 280, 14, 560, 44)
+            draw_glass_pill(canvas, eb_r, GOLD, 215, 220)
+            t1 = fit_surf("DRAG TOUCH BUTTONS TO REPOSITION", fonts["h2"], GOLD, 520)
+            canvas.blit(t1, (eb_r.centerx - t1.get_width() // 2, eb_r.centery - t1.get_height() // 2))
             done_r, rst_r = pygame.Rect(WIDTH // 2 - 210, HEIGHT - 78, 198, 54), pygame.Rect(WIDTH // 2 + 12, HEIGHT - 78, 198, 54)
             draw_aaa_btn(canvas, done_r, "SAVE HUD", fonts["ui_bold"], GREEN, (16, 56, 42)); draw_aaa_btn(canvas, rst_r, "RESET", fonts["ui_bold"], ORANGE)
             touch_ctrl.draw(canvas, fonts, None, edit_mode=True); viewport.present(screen, canvas)
             for ev in pygame.event.get():
-                if handle_common_event(ev, sfx, viewport): touch_ctrl._drag_role = None; save_settings(settings); return QUIT_TOKEN
-                if is_back_event(ev): touch_ctrl._drag_role = None; hud_edit_mode = False; save_settings(settings); sfx.play("click"); break
-                dp = viewport.norm_to_logical(ev.x, ev.y) if ev.type == pygame.FINGERDOWN else (viewport.screen_to_logical(*ev.pos) if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and not getattr(ev, "touch", False) else None)
-                if dp:
-                    if done_r.collidepoint(*dp): touch_ctrl._drag_role = None; hud_edit_mode = False; save_settings(settings); sfx.play("win"); continue
-                    if rst_r.collidepoint(*dp): touch_ctrl._drag_role = None; touch_ctrl.reset_custom_zones(); sfx.play("click"); continue
+                if handle_common_event(ev, sfx, viewport):
+                    edit_lock.reset(); touch_ctrl.reset(); save_settings(settings); return QUIT_TOKEN
+                if is_back_event(ev):
+                    edit_lock.reset(); touch_ctrl.reset(); hud_edit_mode = False; save_settings(settings); sfx.play("click"); break
+                fid, dp = touch_ctrl._ev_pos(ev)
+                if fid is not None and dp is not None:
+                    if ev.type in (pygame.FINGERDOWN, pygame.MOUSEBUTTONDOWN):
+                        if edit_lock.active_id is None:
+                            if done_r.collidepoint(*dp):
+                                edit_lock.reset(); touch_ctrl.reset(); hud_edit_mode = False; save_settings(settings); sfx.play("win"); continue
+                            if rst_r.collidepoint(*dp):
+                                edit_lock.reset(); touch_ctrl.reset(); touch_ctrl.reset_custom_zones(); sfx.play("click"); continue
+                            edit_lock.try_acquire(fid, "hud")
+                        else:
+                            continue
+                    elif ev.type in (pygame.FINGERMOTION, pygame.MOUSEMOTION):
+                        if not edit_lock.is_owner(fid):
+                            continue
+                    elif ev.type in (pygame.FINGERUP, pygame.MOUSEBUTTONUP):
+                        if not edit_lock.release(fid):
+                            continue
                 touch_ctrl.handle_edit_event(ev)
             clock.tick(60); continue
 
@@ -49,9 +94,9 @@ def settings_and_hud_screen(screen, canvas, viewport, clock, assets, settings, s
         draw_aaa_btn(canvas, edit_hud_rect, "CUSTOMIZE TOUCH HUD", fonts["small"], GOLD, pressed=bool(ppos and edit_hud_rect.collidepoint(*ppos)))
         row_rects = []; canvas.set_clip(sv.rect)
         for i, (key, label) in enumerate(rows):
-            rect = pygame.Rect(64, int(106 + i * 66 - sv.scroll_y), WIDTH - 148, 56); row_rects.append((rect, key))
-            draw_aaa_card(canvas, rect, GOLD if key == "callsign" else (CYAN if key == "bg_idx" else GRAY), key in slider_keys or key == "callsign", 10, 200)
-            ric = sfx_ic if key == "sfx_volume" else (bgm_ic if key == "bgm_volume" else None)
+            rect = pygame.Rect(sx_pad + 10, int(106 + i * 66 - sv.scroll_y), sv.rect.width - 28, 56); row_rects.append((rect, key))
+            draw_glass_card(canvas, rect, GOLD if key == "callsign" else (CYAN if key == "bg_idx" else GRAY), key in slider_keys or key == "callsign", 10, 200)
+            ric = sfx_ic if key == "sfx_volume" else (bgm_ic if key == "bgm_volume" else (get_vector_icon(key, 30, CYAN) if key in ("hud_scale", "hud_opacity") else None))
             if ric: canvas.blit(ric, (rect.x + 16, rect.centery - 15))
             canvas.blit(fit_surf(label, fonts["ui_bold"], WHITE, rect.width - 420), (rect.x + (56 if ric else 22), rect.centery - 12))
             val = settings.get(key)
@@ -132,7 +177,7 @@ def pause_modal(screen, canvas, viewport, clock, fonts, sfx, settings, touch_ctr
     while True:
         if bg_changed and bgs: draw_screen_bg(canvas, assets, settings.get("bg_idx", 0), dim_alpha=155)
         else: canvas.blit(snapshot, (0, 0)); canvas.blit(dim, (0, 0))
-        ppos = tracker.pressed_pos(); draw_aaa_card(canvas, box, CYAN, True, 16, 238)
+        ppos = tracker.pressed_pos(); draw_glass_card(canvas, box, CYAN, True, 16, 232)
         draw_ribbon_banner(canvas, box.centerx, box.y + 34, 340, 48, "SYSTEM PAUSED", fonts["h2"], CYAN)
         af_on = bool(settings.get("auto_fire", True))
         draw_aaa_btn(canvas, res_r, "RESUME COMBAT", fonts["ui_bold"], GREEN, (16, 56, 42), pressed=bool(ppos and res_r.collidepoint(*ppos)))

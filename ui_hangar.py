@@ -5,7 +5,10 @@ from lifecycle import QUIT_TOKEN
 from progression import is_ship_unlocked, unlock_ship, get_ship_upgrades, get_upgrade_cost, upgrade_ship_stat, get_ship_evo_level
 from storage import save_settings, save_db, load_settings
 from ui_armory import loadout_armory_screen
-from ui_kit import fit_surf, wrap_text, draw_aaa_btn, draw_aaa_card, draw_glass_panel, draw_stat_bar, draw_volumetric_rays, ScrollView, UITapTracker, hit_tap
+from fx import _get_glow
+from perks import get_vector_icon
+from platform_android import get_display_cutout_insets
+from ui_kit import fit_surf, wrap_text, draw_aaa_btn, draw_glass_card, draw_glass_panel, draw_glass_pill, draw_stat_bar, draw_volumetric_rays, ScrollView, UITapTracker, hit_tap
 
 def _persist_bg(settings, bg_idx):
     if settings is not None: settings["bg_idx"] = int(bg_idx); save_settings(settings); return
@@ -56,14 +59,16 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
         cur_idx = p1_idx if active_slot == 1 else p2_idx
         sel_key = ship_keys[cur_idx]; sel_cfg, unlocked = SHIP_CONFIG.get(sel_key, {}), is_ship_unlocked(db, sel_key)
         scol, eq_skin = sel_cfg.get("color", CYAN), db.get("equipped_skin", "default")
-        draw_glass_panel(canvas, stage_box, scol, 128, cut=16)
+        draw_glass_card(canvas, stage_box, scol, True, cut=16, alpha=145)
         pack = get_tinted_ship_pack(ships, sel_key, eq_skin)
         bob = math.sin(pulse * 1.4) * 5.0; show_ang = (h_ang + math.sin(pulse * 0.75) * 12.0) % 360.0
         scx, scy = int(stage_box.centerx + slide_off), stage_box.y + 236
+        sg = _get_glow(scol, 96, max_alpha=58)
+        canvas.blit(sg, (scx - sg.get_width() // 2, scy + 24 - sg.get_height() // 2))
         if ped_im: canvas.blit(ped_im, ped_im.get_rect(center=(scx, scy + 92)).topleft)
         for k in range(3):
             a0 = pulse * 0.8 + k * 2.09
-            pygame.draw.arc(canvas, scol, (scx - 140, scy + 24, 280, 114), a0, a0 + 1.2, 2)
+            pygame.draw.arc(canvas, scol, (scx - 140, scy + 24, 280, 114), a0, a0 + 1.0, 1)
         rot_s = get_hero_rot(pack[0], show_ang, 1.32)
         canvas.blit(rot_s, rot_s.get_rect(center=(scx, int(scy - 24 + bob))).topleft)
         draw_aaa_btn(canvas, prev_ship_r, "<", fonts["h1"], CYAN, (18, 30, 56))
@@ -76,7 +81,7 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
         hint = fit_surf("< SWIPE LEFT OR RIGHT TO SWAP SHIPS >", fonts["tiny"], CYAN, 480)
         canvas.blit(hint, (stage_box.centerx - hint.get_width() // 2, stage_box.bottom - 52))
 
-        draw_glass_panel(canvas, spec_box, scol, 165, cut=14)
+        draw_glass_card(canvas, spec_box, scol, True, cut=14, alpha=175)
         bx, bw = spec_box.x + 24, spec_box.width - 48
         canvas.blit(fit_surf(f"WEAPON: {sel_cfg.get('weapon', '').upper()}  |  SKILL: {sel_cfg.get('ability', '')}", fonts["hud"], GOLD, bw), (bx, spec_box.y + 20))
         canvas.blit(fit_surf(f"ULTIMATE: {sel_cfg.get('ult', '').replace('_', ' ').upper()}  |  WINS: {wins}/{nxt_w}", fonts["tiny"], CYAN, bw), (bx, spec_box.y + 52))
@@ -89,9 +94,12 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
         for i, (sk_u, slbl) in enumerate(upg_stats):
             ur = pygame.Rect(bx + i * 111, spec_box.y + 306, 103, 92); upg_rects.append((ur, sk_u))
             lv, mlv = upgs.get(sk_u, 0), UPGRADE_CONFIG["max_level"]
-            draw_aaa_btn(canvas, ur, "", fonts["tiny"], GREEN if lv >= mlv else CYAN, (18, 30, 56))
+            uc = GREEN if lv >= mlv else CYAN
+            draw_aaa_btn(canvas, ur, "", fonts["tiny"], uc, (18, 30, 56))
+            uic = get_vector_icon(sk_u, 26, uc)
+            canvas.blit(uic, (ur.centerx - 13, ur.y + 7))
             t1, t2 = fonts["small"].render(f"{slbl} {lv}/{mlv}", True, WHITE), fonts["tiny"].render("MAX" if lv >= mlv else f"{get_upgrade_cost(lv)}SH", True, GOLD if lv >= mlv else YELLOW)
-            canvas.blit(t1, (ur.centerx - t1.get_width() // 2, ur.y + 16)); canvas.blit(t2, (ur.centerx - t2.get_width() // 2, ur.y + 52))
+            canvas.blit(t1, (ur.centerx - t1.get_width() // 2, ur.y + 36)); canvas.blit(t2, (ur.centerx - t2.get_width() // 2, ur.y + 62))
         wl = fit_surf(status_msg or f"SHARDS: {db.get('shards', 0)}  |  CORES: {db.get('gems', 0)}", fonts["hud"], GOLD if status_msg else YELLOW, bw)
         canvas.blit(wl, (spec_box.centerx - wl.get_width() // 2, spec_box.bottom - 44))
 
@@ -99,7 +107,7 @@ def hangar_select(screen, canvas, viewport, clock, assets, db, sfx, two_player=F
         if d_anim > 0.04:
             dx_d = int((1.0 - d_anim) * -460); dr_box = pygame.Rect(34 + dx_d, 104, 434, 510)
             dv = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA); dv.fill((4, 8, 18, 130)); canvas.blit(dv, (0, 0))
-            draw_aaa_card(canvas, dr_box, GOLD, True, 16, 252); canvas.blit(fonts["h2"].render("STARFLEET DRAWER", True, GOLD), (dr_box.x + 20, dr_box.y + 14))
+            draw_glass_card(canvas, dr_box, GOLD, True, 16, 246); canvas.blit(fonts["h2"].render("STARFLEET DRAWER", True, GOLD), (dr_box.x + 20, dr_box.y + 14))
             dr_cls = pygame.Rect(dr_box.right - 90, dr_box.y + 12, 74, 38); draw_aaa_btn(canvas, dr_cls, "CLOSE", fonts["tiny"], RED)
             hangar_sv.rect.x = dr_box.x + 12; canvas.set_clip(hangar_sv.rect)
             for idx, sk in enumerate(ship_keys):
