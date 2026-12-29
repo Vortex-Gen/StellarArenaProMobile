@@ -16,7 +16,7 @@ from perks import perk_draft_overlay, pick_random_perks, apply_perk_to_ship
 from monetization import get_ad_manager
 from platform_android import init_android_platform, apply_immersive_mode, trigger_haptic
 from ai import update_ai_ship
-from camera import Camera2D, draw_tactical_minimap
+from camera import Camera2D, draw_tactical_minimap, draw_radar_arrows
 from voice_chat import get_voice_chat
 from lifecycle import handle_common_event, first_run_consent_modal, is_back_event, is_backgrounded, QUIT_TOKEN
 from paths import is_android, get_user_data_dir
@@ -49,9 +49,10 @@ class _HudEnemyProxy:
         self.stagger_timer = int(e.get("sg", 0))
 
 def _warm_list(ships):
-    if is_android(): return
-    for s in ships:
-        if s: prewarm_ship_rot((s.high_img, s.flash_img, s.prev_img, s.hud_img, s.rot_hi, s.rot_fl))
+    for s in ships[:8]:
+        if s:
+            rhi, rfl = prewarm_ship_rot((s.high_img, s.flash_img, s.prev_img, s.hud_img, s.rot_hi, s.rot_fl))[4:6]
+            s.rot_hi, s.rot_fl = rhi, rfl
 
 def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_ctrl, mode, p1_ship, p2_ship, ai_diff, arena_mode, bg_idx, lan_info=None, sector_idx=0):
     fonts, ships_assets, bgs = assets["fonts"], assets["ships"], assets["bgs"]
@@ -512,7 +513,9 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
         draw_match_hud(canvas, fonts, me_ship, hud_opp, eff_mode, wave_num, score, combo, sec_title, bgs[bg_idx % len(bgs)][0] if bgs else "SPACE", kill_feed, clock.get_fps() if settings.get("show_fps") else 0)
         draw_deep_hud(canvas, fonts, me_ship, enemies, eff_mode)
         if daily_timer > 0: dt_s = fonts["ui_bold"].render(f"DAILY: {daily_timer // 60 + 1}S | {daily_mod['name']}", True, PURPLE); canvas.blit(dt_s, (WIDTH // 2 - dt_s.get_width() // 2, 76))
-        draw_tactical_minimap(canvas, me_ship, allies, (lan_en if is_coop else enemies) if is_lan_client else enemies, lan_pu if is_lan_client else powerups, hazards)
+        radar_tgts = (lan_en if is_coop else enemies) if is_lan_client else enemies
+        draw_radar_arrows(canvas, fonts, me_ship, radar_tgts, cx, cy, WIDTH, HEIGHT, 1.0, arena_mode)
+        draw_tactical_minimap(canvas, me_ship, allies, radar_tgts, lan_pu if is_lan_client else powerups, hazards)
         if mode == "LAN" and voice: draw_voice_hud(canvas, fonts, voice)
         draw_announcer_banner(canvas, fonts, ann_txt, ann_col, ann_timer, ui_icons=ui_icons); draw_tutorial_banner(canvas, fonts, tut_timer)
         if mode != "LOCAL2P": touch_ctrl.draw(canvas, fonts, me_ship, edit_mode=False)

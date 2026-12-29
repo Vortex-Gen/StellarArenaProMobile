@@ -2,16 +2,16 @@ import math
 import random
 import time
 import pygame
-from assets_loader import ensure_ship_rot_cache
+from assets_loader import ensure_ship_rot_cache, LRUDict
 from config import ARENA_W, ARENA_H, ROT_STEP, CYAN, GOLD, GRAY, GREEN, ORANGE, RED, SHARD_REWARDS
 from entities_world import AnimatedAsteroid
-from fx import wrapped_dist
+from fx import wrapped_dist, _get_glow
 from match_helpers import emit_lan_fx
 from platform_android import trigger_haptic
 from progression import advance_daily_mission
 from storage import unlock_achievement
 
-_LAN_BOSS_ROT = {}
+_LAN_BOSS_ROT = LRUDict(120)
 
 
 def _burst_flak(b, bullets):
@@ -50,7 +50,8 @@ def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, f
     for ast in asteroids[:]:
         if ast.hp <= 0:
             _destroy_asteroid(ast, asteroids, assets, fx, sfx, db, allow_meta, is_lan_host, lan_sess, on_shard_cb, p1_ref)
-    for b in bullets[:]:
+    keep_b, flak_b = [], []
+    for b in bullets:
         b["x"] += b["vx"]
         b["y"] += b["vy"]
         b["life"] -= 1
@@ -72,13 +73,11 @@ def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, f
                 b["angle"] = math.degrees(math.atan2(-b["vy"], b["vx"])) % 360
         elif b["x"] < 0 or b["x"] > ARENA_W or b["y"] < 72 or b["y"] > ARENA_H:
             if b.get("shape") == "flak":
-                _burst_flak(b, bullets)
-            bullets.remove(b)
+                _burst_flak(b, flak_b)
             continue
         if b["life"] <= 0:
             if b.get("shape") == "flak":
-                _burst_flak(b, bullets)
-            bullets.remove(b)
+                _burst_flak(b, flak_b)
             continue
 
         hit_done = False
@@ -110,7 +109,7 @@ def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, f
                         fx.add_lightning(shp.x, shp.y, other.x, other.y, CYAN, 8)
                         other.take_damage(7.5, fx, sfx, source_ship=atk, grant_invuln=False)
                 if b.get("shape") == "flak":
-                    _burst_flak(b, bullets)
+                    _burst_flak(b, flak_b)
                 if is_lan_host:
                     emit_lan_fx(lan_sess, {"t": "hit", "x": round(b["x"], 1), "y": round(b["y"], 1), "c": list(b["color"])})
                     emit_lan_fx(lan_sess, {"t": "sfx", "k": "hitmarker"})
@@ -131,25 +130,30 @@ def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, f
                 if (shp is p1_ref or (p1_ref and shp.side == p1_ref.side)) and allow_meta and gs < 120:
                     shp._graze_shards = gs + 2
                     on_shard_cb(2)
-        if hit_done and b in bullets:
-            bullets.remove(b)
+        if hit_done:
             continue
 
+        ast_hit = False
         for ast in asteroids[:]:
             if ast.hits_point(b["x"], b["y"], b["radius"], arena_mode):
                 ast.hp -= b["damage"]
                 ast.hit_flash = 3
                 ast._last_hitter = b.get("owner")
-                if b in bullets:
-                    bullets.remove(b)
+                ast_hit = True
                 if ast.hp <= 0:
                     _destroy_asteroid(ast, asteroids, assets, fx, sfx, db, allow_meta, is_lan_host, lan_sess, on_shard_cb, p1_ref)
                 break
+        if not ast_hit:
+            keep_b.append(b)
+    if flak_b:
+        keep_b.extend(flak_b)
+    bullets[:] = keep_b
 
-    for m in missiles[:]:
+    keep_m = []
+    for m in missiles:
         if not m.update(arena_mode, fx):
-            missiles.remove(m)
             continue
+        m_hit = False
         for shp in all_ships:
             if shp.side != m.side and getattr(shp, "downed_timer", 0) == 0 and shp.hits_point(m.x, m.y, m.radius, arena_mode):
                 shp.take_damage(m.damage, fx, sfx, source_ship=m.owner, grant_invuln=False)
@@ -163,8 +167,11 @@ def step_bullets_and_missiles(bullets, missiles, all_ships, asteroids, assets, f
                     emit_lan_fx(lan_sess, {"t": "sfx", "k": "explosion"})
                 if (m.owner is p1_ref or (p1_ref and m.side == p1_ref.side)) and allow_meta and not m.is_drone:
                     unlock_achievement(db, "missile_ace", fx.add_achievement_toast)
-                missiles.remove(m)
+                m_hit = True
                 break
+        if not m_hit:
+            keep_m.append(m)
+    missiles[:] = keep_m
 
 
 def step_coop_revive_and_orbs(allies, fx, sfx, arena_mode, on_shard_cb, shard_sides=None):
@@ -263,32 +270,47 @@ def draw_lan_enemies(surface, ships_assets, en_snap, arena_mode):
         if key not in ships_assets:
             key = next(iter(ships_assets))
         pack = ensure_ship_rot_cache(ships_assets[key])
-        ang = int(round(float(e["a"]) / float(ROT_STEP)) * ROT_STEP) % 360
+        ang_f = float(e["a"])
+        ang = int(round(ang_f / float(ROT_STEP)) * ROT_STEP) % 360
         is_b = bool(e.get("b"))
         if is_b:
             ck = (key, ang, 1 if e.get("hf", 0) > 0 else 0)
-            rot = _LAN_BOSS_ROT.get(ck)
+            rot = _LAN_BOSS_ROT.get_hit(ck)
             if rot is None:
-                if len(_LAN_BOSS_ROT) > 120:
-                    _LAN_BOSS_ROT.clear()
                 rot = pygame.transform.rotozoom(pack[1] if e.get("hf", 0) > 0 else pack[0], ang - 90, 0.66)
                 _LAN_BOSS_ROT[ck] = rot
         else:
             rot = (pack[5] if e.get("hf", 0) > 0 else pack[4])[ang]
         sx, sy = int(e["x"]), int(e["y"])
-        surface.blit(rot, rot.get_rect(center=(sx, sy)).topleft)
         if e.get("el") or e.get("et"):
-            pygame.draw.circle(surface, GOLD, (sx, sy), 38, 2)
+            eg = _get_glow(GOLD, 36, max_alpha=64)
+            surface.blit(eg, (sx - eg.get_width() // 2, sy - eg.get_height() // 2))
+            for sxb, syb in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+                cxb, cyb = sx + sxb * 34, sy + syb * 34
+                pygame.draw.line(surface, GOLD, (cxb, cyb), (cxb - sxb * 8, cyb), 2)
+                pygame.draw.line(surface, GOLD, (cxb, cyb), (cxb, cyb - syb * 8), 2)
         if is_b:
             bp = int(e.get("bp", 1))
             sg = int(e.get("sg", 0))
-            bc = GOLD if sg > 0 else (ORANGE if bp == 2 else RED)
-            pygame.draw.circle(surface, bc, (sx, sy), 64 if sg > 0 else 60, 3 if sg > 0 else 2)
-            if e.get("tl", 0) > 0:
-                pygame.draw.circle(surface, ORANGE, (sx - 42, sy), 7, 2)
-            if e.get("tr", 0) > 0:
-                pygame.draw.circle(surface, ORANGE, (sx + 42, sy), 7, 2)
+            bc = GOLD if bp == 3 else (ORANGE if bp == 2 else RED)
+            bg_b = _get_glow(bc, 68, max_alpha=64 if bp == 1 else 96)
+            surface.blit(bg_b, (sx - bg_b.get_width() // 2, sy - bg_b.get_height() // 2))
+            surface.blit(rot, rot.get_rect(center=(sx, sy)).topleft)
+            if sg > 0:
+                for sxb, syb in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+                    cxb, cyb = sx + sxb * 60, sy + syb * 60
+                    pygame.draw.line(surface, GOLD, (cxb, cyb), (cxb - sxb * 16, cyb), 3)
+                    pygame.draw.line(surface, GOLD, (cxb, cyb), (cxb, cyb - syb * 16), 3)
+            rad, rad_p = math.radians(ang_f), math.radians(ang_f + 90.0)
+            for so, thp in ((-42.0, e.get("tl", 0)), (42.0, e.get("tr", 0))):
+                if thp > 0:
+                    tx = int(sx + math.cos(rad) * 6.0 + math.cos(rad_p) * so)
+                    ty = int(sy - math.sin(rad) * 6.0 - math.sin(rad_p) * so)
+                    tg = _get_glow(ORANGE, 10, max_alpha=128)
+                    surface.blit(tg, (tx - tg.get_width() // 2, ty - tg.get_height() // 2))
+                    pygame.draw.polygon(surface, ORANGE, [(tx, ty - 6), (tx + 6, ty), (tx, ty + 6), (tx - 6, ty)], 2)
         else:
+            surface.blit(rot, rot.get_rect(center=(sx, sy)).topleft)
             hp_r = max(0.0, e["hp"] / max(1.0, e["mhp"]))
             pygame.draw.rect(surface, (30, 14, 22), (sx - 22, sy - 34, 44, 5))
             pygame.draw.rect(surface, RED, (sx - 22, sy - 34, int(44 * hp_r), 5))

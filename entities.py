@@ -6,11 +6,11 @@ from config import (
     ARENA_W, ARENA_H, ROT_STEP, SHIP_CONFIG, UPGRADE_CONFIG, TRAILS_CONFIG,
     PILOTS_CONFIG, CHIPS_CONFIG, SQUAD_BONDS, BOSS_ASSET_KEY, BOSS_KEYS, WHITE, CYAN, MAGENTA, GREEN, YELLOW, GOLD, ORANGE, RED, PURPLE,
 )
-from assets_loader import get_tinted_ship_pack, ensure_ship_rot_cache
-from fx import wrapped_delta, wrapped_dist, get_wrapped_positions
+from assets_loader import get_tinted_ship_pack, ensure_ship_rot_cache, LRUDict, _LazyRotDict
+from fx import wrapped_delta, wrapped_dist, get_wrapped_positions, _get_glow
 from entities_world import HomingMissile, DefenseDrone
 
-_BOSS_ROT_CACHE = {}
+_BOSS_ROT_CACHE = LRUDict(8)
 BLUE_SIDES = ("left", "p1", "p3")
 
 
@@ -36,8 +36,10 @@ def _boss_rots(hi_img, fl_img):
         return hit[2], hit[3]
     if len(_BOSS_ROT_CACHE) > 8:
         _BOSS_ROT_CACHE.clear()
-    from assets_loader import _LazyRotDict
     r_hi, r_fl = _LazyRotDict(hi_img, 0.66), _LazyRotDict(fl_img, 0.66)
+    for d in range(0, 360, ROT_STEP):
+        if d not in r_hi: _ = r_hi[d]
+        if d not in r_fl: _ = r_fl[d]
     _BOSS_ROT_CACHE[key] = (hi_img, fl_img, r_hi, r_fl)
     return r_hi, r_fl
 
@@ -74,8 +76,8 @@ class Spaceship:
         self.muzzles = cfg.get("muzzles", [(28, -6, 1.0), (28, 6, 1.0)])
         self.thrusters = cfg.get("thrusters", [(-26, 0, 6, ORANGE)])
         self.radius = int(cfg.get("radius", 26))
-        sh_im = self.vfx_assets.get("shield")
-        self._sh_surf = pygame.transform.smoothscale(sh_im, (self.radius * 2 + 20, self.radius * 2 + 20)) if sh_im else None
+        self._sh_flare = None
+        self.shield_flash = 0
         self.side, self.team_color = side, {"left": CYAN, "p1": CYAN, "p2": MAGENTA, "p3": GREEN, "p4": GOLD}.get(side, MAGENTA)
         base_cd = max(110, 235 - upg.get("cd", 0) * bon["cd"]) * p_bon.get("cd", 1.0) * bond.get("cd", 1.0)
         self.cooldown, self.ability_cd, self.ability_max_cd = 0, 0, int(base_cd)
@@ -124,6 +126,8 @@ class Spaceship:
         if source_ship and isinstance(self, BossShip):
             amount *= source_ship.pilot_bonus.get("boss_dmg", 1.0)
         had_sh = self.shield > 0
+        if had_sh:
+            self.shield_flash = 20
         if self.shield > 0:
             abs_d = min(self.shield, amount)
             self.shield -= abs_d
@@ -372,7 +376,7 @@ class Spaceship:
             elif self.y > ARENA_H - self.radius: self.y, self.vy = ARENA_H - self.radius, -abs(self.vy) * 0.75
         self.trail.append(self._hardpoint_pos(self.thrusters[0][0] + 4, 0))
         for attr in ("cooldown", "ability_cd", "missile_cd", "overdrive_timer", "invuln_timer",
-                     "hit_flash", "jam_timer", "reflect_timer", "chrono_timer", "magnet_timer", "dash_cd", "fever_timer"):
+                     "hit_flash", "shield_flash", "jam_timer", "reflect_timer", "chrono_timer", "magnet_timer", "dash_cd", "fever_timer"):
             v = getattr(self, attr)
             if v > 0:
                 setattr(self, attr, v - 1)
@@ -540,10 +544,11 @@ class Spaceship:
     def draw(self, surface, arena_mode, cam_x=0, cam_y=0):
         if self.downed_timer > 0:
             sx, sy = int(self.x - cam_x), int(self.y - cam_y)
-            pygame.draw.circle(surface, (25, 18, 36), (sx, sy), 24)
-            pygame.draw.circle(surface, RED if (self.downed_timer // 8) % 2 == 0 else GOLD, (sx, sy), 24, 3)
+            bcol = RED if (self.downed_timer // 8) % 2 == 0 else GOLD
+            dg = _get_glow(bcol, 24, max_alpha=128)
+            surface.blit(dg, (sx - dg.get_width() // 2, sy - dg.get_height() // 2))
             if self.revive_prog > 0:
-                pygame.draw.arc(surface, GREEN, (sx - 30, sy - 30, 60, 60), math.pi / 2, math.pi / 2 + (self.revive_prog / 150.0) * math.pi * 2, 4)
+                pygame.draw.arc(surface, GREEN, (sx - 28, sy - 28, 56, 56), math.pi / 2, math.pi / 2 + (self.revive_prog / 150.0) * math.pi * 2, 3)
             return
         if len(self.trail) >= 2:
             pts = [(int(tx - cam_x), int(ty - cam_y)) for tx, ty in self.trail]
@@ -556,10 +561,18 @@ class Spaceship:
         rad, rad_p = math.radians(self.angle), math.radians(self.angle + 90)
         for px, py in get_wrapped_positions(self.x, self.y, 46, arena_mode):
             sx, sy = px - cam_x, py - cam_y
-            if getattr(self, "elite_tag", None): pygame.draw.circle(surface, GOLD, (int(sx), int(sy)), self.radius + 10, 2)
+            ix, iy = int(sx), int(sy)
             if self.overdrive_timer > 0 or self.evo_lv >= 3:
-                rr = self.radius + 12; rbox = (int(sx - rr), int(sy - rr), rr * 2, rr * 2); base_a = (pygame.time.get_ticks() * 0.004)
-                for k in range(3): pygame.draw.arc(surface, GOLD, rbox, base_a + k * 2.09, base_a + k * 2.09 + 1.15, 2)
+                ug = _get_glow(GOLD, self.radius + 14, max_alpha=96 if self.overdrive_timer > 0 else 64)
+                surface.blit(ug, (ix - ug.get_width() // 2, iy - ug.get_height() // 2))
+            if getattr(self, "elite_tag", None):
+                eg = _get_glow(GOLD, self.radius + 10, max_alpha=64)
+                surface.blit(eg, (ix - eg.get_width() // 2, iy - eg.get_height() // 2))
+                br = self.radius + 10
+                for sx_b, sy_b in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+                    cx_b, cy_b = ix + sx_b * br, iy + sy_b * br
+                    pygame.draw.line(surface, GOLD, (cx_b, cy_b), (cx_b - sx_b * 8, cy_b), 2)
+                    pygame.draw.line(surface, GOLD, (cx_b, cy_b), (cx_b, cy_b - sy_b * 8), 2)
             if self.thrusting:
                 for bo, so, sz, tcol in self.thrusters:
                     nx, ny = sx + math.cos(rad) * bo + math.cos(rad_p) * so, sy - math.sin(rad) * bo - math.sin(rad_p) * so
@@ -569,13 +582,19 @@ class Spaceship:
                                          (int(nx + math.cos(rad_p) * sz), int(ny - math.sin(rad_p) * sz)),
                                          (int(nx - math.cos(rad_p) * sz), int(ny + math.sin(rad_p) * sz))])
             if self.invuln_timer == 0 or self.hit_flash > 0 or (self.invuln_timer // 2) % 2 == 1:
-                surface.blit(rot, rot.get_rect(center=(int(sx), int(sy))).topleft)
-            if self.shield > 0 or self.reflect_timer > 0:
-                if self._sh_surf:
-                    surface.blit(self._sh_surf, self._sh_surf.get_rect(center=(int(sx), int(sy))).topleft)
-                if self.reflect_timer > 0 or not self._sh_surf:
-                    sr = self.radius + 8; sc_c = GREEN if self.reflect_timer > 0 else (GOLD if self.overdrive_timer > 0 else self.team_color); ba = pygame.time.get_ticks() * 0.005
-                    for k in range(4): pygame.draw.arc(surface, sc_c, (int(sx - sr), int(sy - sr), sr * 2, sr * 2), ba + k * 1.57, ba + k * 1.57 + 0.95, 3 if self.reflect_timer > 0 else 2)
+                surface.blit(rot, rot.get_rect(center=(ix, iy)).topleft)
+            if self.reflect_timer > 0:
+                rg = _get_glow(GREEN, self.radius + 14, max_alpha=96)
+                surface.blit(rg, (ix - rg.get_width() // 2, iy - rg.get_height() // 2))
+                sr = self.radius + 8
+                ba = pygame.time.get_ticks() * 0.006
+                for k in range(4):
+                    pygame.draw.arc(surface, GREEN, (ix - sr, iy - sr, sr * 2, sr * 2), ba + k * 1.57, ba + k * 1.57 + 0.72, 2)
+            elif self.shield_flash > 0 and self.shield > 0:
+                flare = self._sh_flare
+                if flare is None:
+                    flare = self._sh_flare = _get_glow(getattr(self, "team_color", CYAN if is_blue_side(self.side) else ORANGE), self.radius + 14, max_alpha=96)
+                surface.blit(flare, (ix - flare.get_width() // 2, iy - flare.get_height() // 2))
         if self.drone:
             self.drone.draw(surface, cam_x, cam_y)
 
@@ -592,20 +611,29 @@ class BossShip(Spaceship):
         self.turret_l_hp, self.turret_r_hp = 90.0 + wave_num * 10, 90.0 + wave_num * 10
         self.phase_timer, self.spiral_ang, self.boss_phase, self.stagger_timer, self.stagger_cd = 0, 0.0, 1, 0, 0
         self.boss_rot_hi, self.boss_rot_fl = _boss_rots(self.high_img, self.flash_img)
-        self._boss_sh = pygame.transform.smoothscale(self.vfx_assets["shield"], (132, 132)) if self.vfx_assets.get("shield") else None
+        self._boss_flare = _get_glow(RED, 74, max_alpha=96)
+
+    def turret_world_pos(self, which):
+        rad = math.radians(self.angle)
+        rad_p = math.radians(self.angle + 90)
+        so = -42.0 if which == "l" else 42.0
+        return (self.x + math.cos(rad) * 6.0 + math.cos(rad_p) * so,
+                self.y - math.sin(rad) * 6.0 - math.sin(rad_p) * so)
 
     def take_damage(self, amount, fx, sfx, source_ship=None, grant_invuln=True, is_crit=False, show_text=True):
         if self.turret_l_hp > 0 and random.random() < 0.35:
             self.turret_l_hp = max(0.0, self.turret_l_hp - amount)
             if self.turret_l_hp == 0:
-                fx.add_explosion_sprite(self.x - 42, self.y, 120)
-                fx.add_text(self.x - 42, self.y - 25, "LEFT TURRET BROKEN!", GOLD)
+                tx, ty = self.turret_world_pos("l")
+                fx.add_explosion_sprite(tx, ty, 120)
+                fx.add_text(tx, ty - 25, "LEFT TURRET BROKEN!", GOLD)
                 sfx.play("explosion")
         elif self.turret_r_hp > 0 and random.random() < 0.35:
             self.turret_r_hp = max(0.0, self.turret_r_hp - amount)
             if self.turret_r_hp == 0:
-                fx.add_explosion_sprite(self.x + 42, self.y, 120)
-                fx.add_text(self.x + 42, self.y - 25, "RIGHT TURRET BROKEN!", GOLD)
+                tx, ty = self.turret_world_pos("r")
+                fx.add_explosion_sprite(tx, ty, 120)
+                fx.add_text(tx, ty - 25, "RIGHT TURRET BROKEN!", GOLD)
                 sfx.play("explosion")
         had_sh = self.shield > 0
         if self.stagger_timer > 0: amount *= 2.0; is_crit = True
@@ -676,19 +704,27 @@ class BossShip(Spaceship):
 
     def draw(self, surface, arena_mode, cam_x=0, cam_y=0):
         ang = int(round(self.angle / float(ROT_STEP)) * ROT_STEP) % 360
-        if self.hit_flash > 0:
-            rot = self.boss_rot_fl.get(ang)
-            if rot is None: rot = self.boss_rot_fl[ang] = pygame.transform.rotozoom(self.flash_img, ang - 90, 0.66)
-        else: rot = self.boss_rot_hi[ang]
+        rot = self.boss_rot_fl[ang] if self.hit_flash > 0 else self.boss_rot_hi[ang]
+        tlx, tly = self.turret_world_pos("l")
+        trx, try_ = self.turret_world_pos("r")
+        dx_l, dy_l = tlx - self.x, tly - self.y
+        dx_r, dy_r = trx - self.x, try_ - self.y
+        pcol = GOLD if self.boss_phase == 3 else (ORANGE if self.boss_phase == 2 else RED)
+        pglow = _get_glow(pcol, 68, max_alpha=64 if self.boss_phase == 1 else 96)
         for px, py in get_wrapped_positions(self.x, self.y, 64, arena_mode):
             sx, sy = int(px - cam_x), int(py - cam_y)
+            surface.blit(pglow, (sx - pglow.get_width() // 2, sy - pglow.get_height() // 2))
             surface.blit(rot, rot.get_rect(center=(sx, sy)).topleft)
-            if self.shield > 0 and self._boss_sh:
-                surface.blit(self._boss_sh, self._boss_sh.get_rect(center=(sx, sy)).topleft)
-            if self.stagger_timer > 0: pygame.draw.circle(surface, GOLD, (sx, sy), 66, 4)
-            if self.boss_phase >= 2 or (self.shield > 0 and not self._boss_sh):
-                bc = GOLD if self.boss_phase == 3 else (ORANGE if self.boss_phase == 2 else RED); ba = pygame.time.get_ticks() * 0.003
-                for k in range(4): pygame.draw.arc(surface, bc, (sx - 60, sy - 60, 120, 120), ba + k * 1.57, ba + k * 1.57 + 1.05, 3 if self.boss_phase >= 2 else 2)
-            for off_x, thp in ((-42, self.turret_l_hp), (42, self.turret_r_hp)):
+            if self.shield_flash > 0 and self.shield > 0:
+                surface.blit(self._boss_flare, (sx - self._boss_flare.get_width() // 2, sy - self._boss_flare.get_height() // 2))
+            if self.stagger_timer > 0:
+                for sx_b, sy_b in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+                    cx_b, cy_b = sx + sx_b * 60, sy + sy_b * 60
+                    pygame.draw.line(surface, GOLD, (cx_b, cy_b), (cx_b - sx_b * 16, cy_b), 3)
+                    pygame.draw.line(surface, GOLD, (cx_b, cy_b), (cx_b, cy_b - sy_b * 16), 3)
+            for ox, oy, thp in ((dx_l, dy_l, self.turret_l_hp), (dx_r, dy_r, self.turret_r_hp)):
                 if thp > 0:
-                    pygame.draw.circle(surface, ORANGE, (sx + off_x, sy), 7, 2)
+                    tx, ty = int(sx + ox), int(sy + oy)
+                    tg = _get_glow(ORANGE, 10, max_alpha=128)
+                    surface.blit(tg, (tx - tg.get_width() // 2, ty - tg.get_height() // 2))
+                    pygame.draw.polygon(surface, ORANGE, [(tx, ty - 6), (tx + 6, ty), (tx, ty + 6), (tx - 6, ty)], 2)

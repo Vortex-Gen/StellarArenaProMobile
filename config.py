@@ -1,9 +1,11 @@
+import os
 import pygame
 
 WIDTH, HEIGHT = 1280, 720
 ARENA_W, ARENA_H = 1280, 720
 SAFE_MARGIN_X, SAFE_MARGIN_Y = 44, 24
-FPS, ROT_STEP = 60, 4
+FPS = 60
+ROT_STEP = 6 if ("ANDROID_ARGUMENT" in os.environ or "ANDROID_PRIVATE" in os.environ) else 4
 APP_VERSION, VERSION_CODE = "1.0.0", 1
 APP_TITLE = "Stellar Arena: Overdrive"
 

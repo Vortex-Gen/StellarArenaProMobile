@@ -18,9 +18,8 @@ class SoundBank:
         self.volume = max(0.0, min(1.0, float(volume)))
         self.bgm_volume = max(0.0, min(1.0, float(bgm_volume)))
         self.sounds = {}
-        self.bgm_tracks = {}
+        self.bgm_paths = {}
         self.current_bgm = None
-        self.bgm_channel = None
         self.last_played = {}
         try:
             if not pygame.mixer.get_init():
@@ -29,8 +28,6 @@ class SoundBank:
                 except Exception:
                     pygame.mixer.init(44100, -16, 1, 1024)
             pygame.mixer.set_num_channels(16)
-            pygame.mixer.set_reserved(1)
-            self.bgm_channel = pygame.mixer.Channel(0)
             self.enabled = True
             for k in SFX_KEYS:
                 p = resolve_asset("audio", f"sfx_{k}.ogg") or resolve_asset("audio", f"sfx_{k}.wav")
@@ -42,10 +39,7 @@ class SoundBank:
             for bk in BGM_KEYS:
                 p = resolve_asset("audio", f"bgm_{bk}.ogg") or resolve_asset("audio", f"bgm_{bk}.wav")
                 if p:
-                    try:
-                        self.bgm_tracks[bk] = pygame.mixer.Sound(p)
-                    except Exception:
-                        pass
+                    self.bgm_paths[bk] = p
             self.set_volume(self.volume)
             self.set_bgm_volume(self.bgm_volume)
         except Exception:
@@ -60,37 +54,45 @@ class SoundBank:
 
     def set_bgm_volume(self, vol):
         self.bgm_volume = max(0.0, min(1.0, float(vol)))
-        if self.enabled and self.bgm_channel:
-            self.bgm_channel.set_volume(0.0 if self.muted else self.bgm_volume)
-            if self.bgm_volume <= 0.01:
-                self.bgm_channel.stop()
-                self.current_bgm = None
+        if self.enabled:
+            try:
+                pygame.mixer.music.set_volume(0.0 if self.muted else self.bgm_volume)
+                if self.bgm_volume <= 0.01:
+                    pygame.mixer.music.stop()
+                    self.current_bgm = None
+            except Exception:
+                pass
 
     def set_muted(self, muted):
         self.muted = bool(muted)
         self.set_volume(self.volume)
-        if self.enabled and self.bgm_channel:
-            self.bgm_channel.set_volume(0.0 if self.muted else self.bgm_volume)
+        if self.enabled:
+            try:
+                pygame.mixer.music.set_volume(0.0 if self.muted else self.bgm_volume)
+            except Exception:
+                pass
 
     def play_bgm(self, track_name="menu"):
-        if not self.enabled or not self.bgm_channel or self.bgm_volume <= 0.01:
+        if not self.enabled or self.bgm_volume <= 0.01:
             return
-        if track_name not in self.bgm_tracks:
-            return
-        if self.current_bgm == track_name and self.bgm_channel.get_busy():
+        path = self.bgm_paths.get(track_name)
+        if not path:
             return
         try:
+            if self.current_bgm == track_name and pygame.mixer.music.get_busy():
+                return
+            pygame.mixer.music.load(path)
+            pygame.mixer.music.set_volume(0.0 if self.muted else self.bgm_volume)
+            pygame.mixer.music.play(-1)
             self.current_bgm = track_name
-            self.bgm_channel.set_volume(0.0 if self.muted else self.bgm_volume)
-            self.bgm_channel.play(self.bgm_tracks[track_name], loops=-1)
         except Exception:
             pass
 
     def stop_bgm(self):
         self.current_bgm = None
-        if self.enabled and self.bgm_channel:
+        if self.enabled:
             try:
-                self.bgm_channel.stop()
+                pygame.mixer.music.stop()
             except Exception:
                 pass
 
@@ -98,6 +100,7 @@ class SoundBank:
         if self.enabled:
             try:
                 pygame.mixer.pause()
+                pygame.mixer.music.pause()
             except Exception:
                 pass
 
@@ -105,8 +108,8 @@ class SoundBank:
         if self.enabled:
             try:
                 pygame.mixer.unpause()
-                if self.bgm_channel:
-                    self.bgm_channel.set_volume(0.0 if self.muted else self.bgm_volume)
+                pygame.mixer.music.unpause()
+                pygame.mixer.music.set_volume(0.0 if self.muted else self.bgm_volume)
             except Exception:
                 pass
 

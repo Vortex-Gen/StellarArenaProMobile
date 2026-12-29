@@ -1,4 +1,5 @@
 import math, random, pygame
+from assets_loader import LRUDict
 from config import WIDTH, ARENA_W, ARENA_H, ROT_STEP, BOSS_KEYS, CYAN, MAGENTA, GREEN, YELLOW, GOLD, ORANGE, RED, PURPLE, WHITE, GRAY
 from storage import unlock_achievement
 from progression import advance_daily_mission
@@ -7,24 +8,56 @@ from entities import Spaceship, BossShip
 from entities_world import PowerUp, DefenseDrone, HomingMissile
 from campaign import CAMPAIGN_SECTORS
 
-_ARENA_BG_CACHE, _HUD_TXT_CACHE, _ANN_IC_CACHE = {}, {}, {}
-_ANN_SURF = pygame.Surface((540, 48), pygame.SRCALPHA)
-_TUT_SURF = pygame.Surface((740, 66), pygame.SRCALPHA)
+_ARENA_BG_CACHE, _HUD_TXT_CACHE, _ANN_IC_CACHE = LRUDict(6), LRUDict(160), LRUDict(16)
+_HUD_DYN_CACHE = {}
+_ANN_SURF = None
+_TUT_SURF = None
+_HUD_BAR_BG = None
+
+
+def _get_banner_surf(kind):
+    global _ANN_SURF, _TUT_SURF
+    has_disp = pygame.display.get_surface() is not None
+    if kind == "ann":
+        if _ANN_SURF is None:
+            s = pygame.Surface((540, 48), pygame.SRCALPHA)
+            _ANN_SURF = s.convert_alpha() if has_disp else s
+        return _ANN_SURF
+    if _TUT_SURF is None:
+        s = pygame.Surface((740, 66), pygame.SRCALPHA)
+        _TUT_SURF = s.convert_alpha() if has_disp else s
+    return _TUT_SURF
+
 
 def _hud_txt(font, text, color):
     k = (id(font), str(text), tuple(color[:3]))
-    s = _HUD_TXT_CACHE.get(k)
+    s = _HUD_TXT_CACHE.get_hit(k)
     if s is None:
-        if len(_HUD_TXT_CACHE) > 120: _HUD_TXT_CACHE.clear()
-        s = font.render(str(text), True, color); _HUD_TXT_CACHE[k] = s
+        s = font.render(str(text), True, color)
+        _HUD_TXT_CACHE[k] = s
     return s
+
+
+def _hud_txt_throttled(slot_key, font, text, color, ttl_ms=110):
+    now = pygame.time.get_ticks()
+    col_t = tuple(color[:3])
+    rec = _HUD_DYN_CACHE.get(slot_key)
+    if rec is not None:
+        ts, prev_t, prev_c, prev_s = rec
+        if prev_t == text and prev_c == col_t:
+            return prev_s
+        if (now - ts) < ttl_ms:
+            return prev_s
+    s = font.render(str(text), True, color)
+    _HUD_DYN_CACHE[slot_key] = (now, str(text), col_t, s)
+    return s
+
 
 def get_arena_bg(bg_surf, target_size):
     sw, sh = bg_surf.get_size(); tw, th = target_size
     if sw <= 0 or sh <= 0 or (sw, sh) == (tw, th): return bg_surf
-    key = (id(bg_surf), tw, th); hit = _ARENA_BG_CACHE.get(key)
+    key = (id(bg_surf), tw, th); hit = _ARENA_BG_CACHE.get_hit(key)
     if hit and hit[0] is bg_surf: return hit[1]
-    if len(_ARENA_BG_CACHE) > 6: _ARENA_BG_CACHE.clear()
     sc = max(tw / float(sw), th / float(sh))
     scaled = pygame.transform.smoothscale(bg_surf, (max(tw, int(round(sw * sc))), max(th, int(round(sh * sc)))))
     cropped = scaled.subsurface(((scaled.get_width() - tw) // 2, (scaled.get_height() - th) // 2, tw, th)).copy()
@@ -158,37 +191,39 @@ def draw_match_hud(canvas, fonts, me_ship, opp_ship, mode, wave_num, score, comb
         if is_b:
             for mk in (0.30, 0.65): pygame.draw.line(canvas, GOLD, (rx + int(270 * mk), 28), (rx + int(270 * mk), 41), 2)
         pygame.draw.rect(canvas, (14, 26, 44), (rx, 44, 270, 9), border_radius=3); pygame.draw.rect(canvas, ORANGE, (rx, 44, int(270 * sh2_r), 9), border_radius=3)
-    if fps_val > 0: canvas.blit(_hud_txt(fonts["tiny"], f"{int(fps_val)} FPS", GREEN if fps_val >= 50 else YELLOW), (WIDTH - 86, 56))
+    if fps_val > 0: canvas.blit(_hud_txt_throttled("fps", fonts["tiny"], f"{int(fps_val)} FPS", GREEN if fps_val >= 50 else YELLOW, 220), (WIDTH - 86, 56))
     if kill_feed:
         for i, (msg, col, _) in enumerate(kill_feed[-3:]):
             ks = _hud_txt(fonts["tiny"], msg, col); canvas.blit(ks, (WIDTH - 22 - ks.get_width(), 172 + i * 20))
 
 def draw_announcer_banner(canvas, fonts, txt, col, timer, ui_icons=None):
     if timer <= 0 or not txt: return
-    bg_a, rim_a = min(72, timer * 5), min(195, timer * 10); _ANN_SURF.fill((0, 0, 0, 0))
-    pygame.draw.rect(_ANN_SURF, (8, 14, 28, bg_a), (0, 0, 540, 48), border_radius=12)
-    pygame.draw.rect(_ANN_SURF, (*col[:3], rim_a), (0, 0, 540, 48), 2, border_radius=12)
+    ann_s = _get_banner_surf("ann")
+    bg_a, rim_a = min(72, timer * 5), min(195, timer * 10); ann_s.fill((0, 0, 0, 0))
+    pygame.draw.rect(ann_s, (8, 14, 28, bg_a), (0, 0, 540, 48), border_radius=12)
+    pygame.draw.rect(ann_s, (*col[:3], rim_a), (0, 0, 540, 48), 2, border_radius=12)
     ik = None
     if ui_icons:
         u = txt.upper()
         ik = "boss_skull" if ("BOSS" in u or "WARNING" in u or "OVERLORD" in u) else ("ks_double" if "DOUBLE" in u else ("ks_triple" if "TRIPLE" in u else ("ks_godlike" if "GODLIKE" in u else ("ks_hypernova" if ("HYPERNOVA" in u or "OBLITERATED" in u) else None))))
-    ic = (_ANN_IC_CACHE.get(ik) or _ANN_IC_CACHE.setdefault(ik, pygame.transform.smoothscale(ui_icons[ik], (36, 36)))) if (ik and ui_icons and ui_icons.get(ik)) else None
+    ic = (_ANN_IC_CACHE.get_hit(ik) or _ANN_IC_CACHE.setdefault(ik, pygame.transform.smoothscale(ui_icons[ik], (36, 36)))) if (ik and ui_icons and ui_icons.get(ik)) else None
     ts = _hud_txt(fonts["h2"], txt, col); sh = _hud_txt(fonts["h2"], txt, (6, 10, 20))
-    _ANN_SURF.set_alpha(min(220, timer * 12))
+    ann_s.set_alpha(min(220, timer * 12))
     if ic:
-        sx = 270 - (44 + ts.get_width()) // 2; _ANN_SURF.blit(ic, (sx, 6))
-        _ANN_SURF.blit(sh, (sx + 45, 25 - ts.get_height() // 2)); _ANN_SURF.blit(ts, (sx + 44, 24 - ts.get_height() // 2))
+        sx = 270 - (44 + ts.get_width()) // 2; ann_s.blit(ic, (sx, 6))
+        ann_s.blit(sh, (sx + 45, 25 - ts.get_height() // 2)); ann_s.blit(ts, (sx + 44, 24 - ts.get_height() // 2))
     else:
-        _ANN_SURF.blit(sh, (271 - ts.get_width() // 2, 25 - ts.get_height() // 2)); _ANN_SURF.blit(ts, (270 - ts.get_width() // 2, 24 - ts.get_height() // 2))
-    canvas.blit(_ANN_SURF, (WIDTH // 2 - 270, 76))
+        ann_s.blit(sh, (271 - ts.get_width() // 2, 25 - ts.get_height() // 2)); ann_s.blit(ts, (270 - ts.get_width() // 2, 24 - ts.get_height() // 2))
+    canvas.blit(ann_s, (WIDTH // 2 - 270, 76))
 
 def draw_tutorial_banner(canvas, fonts, timer_frames):
     if timer_frames <= 0: return
-    bg_a, rim_a = min(84, timer_frames * 3), min(200, timer_frames * 5); _TUT_SURF.fill((0, 0, 0, 0))
-    pygame.draw.rect(_TUT_SURF, (10, 18, 34, bg_a), (0, 0, 740, 66), border_radius=12)
-    pygame.draw.rect(_TUT_SURF, (0, 240, 255, rim_a), (0, 0, 740, 66), 2, border_radius=12)
+    tut_s = _get_banner_surf("tut")
+    bg_a, rim_a = min(84, timer_frames * 3), min(200, timer_frames * 5); tut_s.fill((0, 0, 0, 0))
+    pygame.draw.rect(tut_s, (10, 18, 34, bg_a), (0, 0, 740, 66), border_radius=12)
+    pygame.draw.rect(tut_s, (0, 240, 255, rim_a), (0, 0, 740, 66), 2, border_radius=12)
     t1, t2 = _hud_txt(fonts["small"], "LEFT STICK: STEER & SPRINT  |  DRAG FIRE: 360 AIM STICK", GOLD), _hud_txt(fonts["tiny"], "DODGE CLOSE TO BULLETS FOR GRAZE +ULT! COLLECT SHARD ORBS!", WHITE)
-    _TUT_SURF.blit(t1, (370 - t1.get_width() // 2, 10)); _TUT_SURF.blit(t2, (370 - t2.get_width() // 2, 38)); canvas.blit(_TUT_SURF, (WIDTH // 2 - 370, 78))
+    tut_s.blit(t1, (370 - t1.get_width() // 2, 10)); tut_s.blit(t2, (370 - t2.get_width() // 2, 38)); canvas.blit(tut_s, (WIDTH // 2 - 370, 78))
 
 def apply_powerup_pickup(ship, pu, enemies, asteroids, bullets, fx, sfx, db, on_kill_cb, allow_meta=True):
     k = pu.kind
@@ -311,8 +346,11 @@ def sync_lan_ship_visuals(shp, sd, fx):
         shp.angle = (shp.angle + da * 0.52) % 360.0
     shp._net_tx, shp._net_ty, shp._net_ta = nx, ny, na
     shp.vx, shp.vy = nvx, nvy
+    prev_sh = float(getattr(shp, "shield", 0.0))
     shp.max_hp, shp.max_shield = max(1.0, float(sd.get("mhp", shp.max_hp))), max(1.0, float(sd.get("msh", shp.max_shield)))
     shp.health, shp.shield = float(sd["hp"]), float(sd["sh"])
+    if shp.shield < prev_sh - 0.5:
+        shp.shield_flash = 18
     shp.overdrive_timer, shp.overdrive_charge = int(sd.get("od", 0)), float(sd.get("odc", shp.overdrive_charge))
     shp.ult_ready, shp.reflect_timer, shp.missiles, shp.ability_cd = bool(sd.get("ur", False)), int(sd.get("rf", 0)), int(sd.get("msl", shp.missiles)), int(sd.get("acd", 0))
     if "amcd" in sd:

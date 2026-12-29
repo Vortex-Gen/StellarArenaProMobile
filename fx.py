@@ -1,9 +1,20 @@
 import math, random, pygame
 from config import ARENA_W, ARENA_H, WIDTH, HEIGHT, WHITE, YELLOW, GOLD, CYAN, RED, GREEN, PURPLE, ORANGE, PANEL_BG, ACHIEVEMENTS
+from assets_loader import LRUDict
 from paths import is_android
 
-_TXT_CACHE, _GLOW_CACHE = {}, {}
+_TXT_CACHE, _GLOW_CACHE = LRUDict(160), LRUDict(96)
 _ADD_FLAG = 0 if is_android() else pygame.BLEND_RGB_ADD
+
+
+def _compact(lst, keep):
+    w = 0
+    for item in lst:
+        if keep(item):
+            lst[w] = item
+            w += 1
+    if w < len(lst):
+        del lst[w:]
 
 def wrapped_delta(x1, y1, x2, y2, arena_mode, w=ARENA_W, h=ARENA_H):
     dx, dy = x2 - x1, y2 - y1
@@ -21,14 +32,24 @@ def get_wrapped_positions(x, y, margin, arena_mode, w=ARENA_W, h=ARENA_H):
     ys = [y] + ([y + h] if y < margin else ([y - h] if y > h - margin else []))
     return [(px, py) for px in xs for py in ys]
 
-def _get_glow(color, rad):
-    rq = max(4, int(round(rad / 2.0) * 2)); key = (tuple(color[:3]), rq); s = _GLOW_CACHE.get(key)
+def _get_glow(color, rad, max_alpha=210):
+    rq = max(4, int(round(rad / 2.0) * 2))
+    ma = max(16, min(255, int(round(max_alpha / 16.0) * 16)))
+    key = (tuple(color[:3]), rq, ma)
+    s = _GLOW_CACHE.get_hit(key)
     if s is None:
-        if len(_GLOW_CACHE) > 96:
-            for _k in list(_GLOW_CACHE.keys())[:24]: _GLOW_CACHE.pop(_k, None)
-        sz = rq * 2 + 2; s = pygame.Surface((sz, sz), pygame.SRCALPHA); c = (sz // 2, sz // 2)
-        pygame.draw.circle(s, (*color[:3], 48), c, rq); pygame.draw.circle(s, (*color[:3], 110), c, max(2, int(rq * 0.6)))
-        pygame.draw.circle(s, (min(255, color[0] + 95), min(255, color[1] + 95), min(255, color[2] + 95), 220), c, max(1, int(rq * 0.28)))
+        sz = rq * 2 + 4
+        s = pygame.Surface((sz, sz), pygame.SRCALPHA)
+        c = (sz // 2, sz // 2)
+        steps = 10
+        r0, g0, b0 = color[0], color[1], color[2]
+        for i in range(steps, 0, -1):
+            t = i / float(steps)
+            fall = (1.0 - (t * 0.92)) ** 2.1
+            a = max(4, min(255, int(ma * fall)))
+            core = max(0.0, 1.0 - t * 2.4)
+            col = (min(255, int(r0 + (255 - r0) * core)), min(255, int(g0 + (255 - g0) * core)), min(255, int(b0 + (255 - b0) * core)), a)
+            pygame.draw.circle(s, col, c, max(1, int(round(rq * t))))
         _GLOW_CACHE[key] = s
     return s
 
@@ -39,7 +60,7 @@ class ParallaxStarfield:
         self.dot_md = pygame.Surface((4, 4), pygame.SRCALPHA)
         pygame.draw.circle(self.dot_md, (215, 235, 255, 220), (2, 2), 2)
         pygame.draw.circle(self.dot_md, (255, 255, 255, 255), (2, 2), 1)
-        self.mist = _get_glow((45, 145, 255), 34)
+        self.mist = _get_glow((45, 145, 255), 36, max_alpha=64)
         self.layers = [
             (0.08, self.mist, [[random.uniform(0, w), random.uniform(0, h)] for _ in range(5)]),
             (0.14, self.dot_sm, [[random.uniform(0, w), random.uniform(0, h)] for _ in range(30)]),
@@ -53,7 +74,6 @@ class ParallaxStarfield:
             dx, dy = -vx_ref * spd - spd * 0.55, -vy_ref * spd
             for s in stars:
                 s[0] = (s[0] + dx) % w; s[1] = (s[1] + dy) % h
-                if idx == 0 and _ADD_FLAG == 0: continue
                 if idx == 2 and spd_ref > 0.72:
                     pygame.draw.line(surface, (165, 230, 255), (int(s[0]), int(s[1])), (int(s[0] - dx * 2.4), int(s[1] - dy * 2.4)), 1)
                 else:
@@ -62,7 +82,7 @@ class ParallaxStarfield:
 class FXManager:
     def __init__(self, fonts, vfx_assets=None, ui_icons=None):
         self.fonts, self.vfx, self.ui_icons = fonts, vfx_assets or {}, ui_icons or {}
-        self._vfx_cache, self.sprite_fx = {}, []
+        self._vfx_cache, self._orb_cache, self.sprite_fx = LRUDict(96), {}, []
         self.particles, self.shockwaves, self.texts, self.afterimages = [], [], [], []
         self.muzzle_flashes, self.toasts, self.lightnings, self.beams, self.hitmarkers, self.orbs = [], [], [], [], [], []
         self.shake, self.hitstop, self.slowmo_timer, self.quality, self._pulse_t, self._lan_hook = 0.0, 0, 0, "HIGH", 0.0, None
@@ -79,10 +99,8 @@ class FXManager:
         if hitstop_frames > self.hitstop: self.hitstop = hitstop_frames
 
     def _get_txt_surf(self, text, color):
-        k = (str(text), tuple(color[:3])); s = _TXT_CACHE.get(k)
+        k = (str(text), tuple(color[:3])); s = _TXT_CACHE.get_hit(k)
         if s is None:
-            if len(_TXT_CACHE) > 160:
-                for _k in list(_TXT_CACHE.keys())[:40]: _TXT_CACHE.pop(_k, None)
             s = self.fonts["dmg"].render(str(text), True, color); _TXT_CACHE[k] = s
         return s
 
@@ -139,7 +157,7 @@ class FXManager:
                 a, sp = random.uniform(0, math.pi * 2), random.uniform(1.6, 4.0)
                 self.orbs.append([x, y, math.cos(a) * sp, math.sin(a) * sp, kind, 420])
     def update_orbs(self, ships, arena_mode, sfx, allow_meta=True):
-        collected, alive = [], []
+        collected, w = [], 0
         for o in self.orbs:
             o[0] = (o[0] + o[2]) % ARENA_W if arena_mode == "warp" else max(18.0, min(ARENA_W - 18.0, o[0] + o[2]))
             o[1] = (o[1] + o[3]) % ARENA_H if arena_mode == "warp" else max(80.0, min(ARENA_H - 18.0, o[1] + o[3]))
@@ -152,8 +170,12 @@ class FXManager:
                 dx, dy = wrapped_delta(o[0], o[1], shp.x, shp.y, arena_mode); d = math.hypot(dx, dy)
                 if d < 28.0: collected.append((shp, o[4])); sfx.play("coin", min_gap=0.05); picked = True; break
                 elif 0.1 < d < mag_r: pull = 6.2 * (1.0 - d / mag_r) + 2.2; o[2] += (dx / d) * pull * 0.45; o[3] += (dy / d) * pull * 0.45
-            if not picked: alive.append(o)
-        self.orbs = alive; return collected
+            if not picked:
+                self.orbs[w] = o
+                w += 1
+        if w < len(self.orbs):
+            del self.orbs[w:]
+        return collected
     def add_afterimage(self, surf, x, y, color):
         if self.quality != "BATTERY" and len(self.afterimages) < 8: self.afterimages.append([surf, x, y, 8])
     def add_achievement_toast(self, ach_id):
@@ -165,14 +187,14 @@ class FXManager:
         if self.slowmo_timer > 0: self.slowmo_timer -= 1
         if self.edge_t > 0: self.edge_t -= 1
         for attr in ("muzzle_flashes", "afterimages", "lightnings", "beams", "hitmarkers"):
-            setattr(self, attr, [it for it in getattr(self, attr) if (it.__setitem__(-1, it[-1] - 1) is None and it[-1] > 0)])
-        self.shockwaves = [sw for sw in self.shockwaves if (sw.__setitem__(2, sw[2] + 7.5) is None and sw[2] < sw[3])]
+            _compact(getattr(self, attr), lambda it: (it.__setitem__(-1, it[-1] - 1) is None and it[-1] > 0))
+        _compact(self.shockwaves, lambda sw: (sw.__setitem__(2, sw[2] + 7.5) is None and sw[2] < sw[3]))
         for s in self.sprite_fx: s[4] -= 1; s[7] = (s[7] + s[6]) % 360.0
-        self.sprite_fx = [s for s in self.sprite_fx if s[4] > 0]
+        _compact(self.sprite_fx, lambda s: s[4] > 0)
         for p in self.particles: p[0] += p[2]; p[1] += p[3]; p[2] *= 0.94; p[3] *= 0.94; p[4] -= 1
-        self.particles = [p for p in self.particles if p[4] > 0]
+        _compact(self.particles, lambda p: p[4] > 0)
         for t in self.texts: t[1] += t[2]; t[4] -= 1
-        self.texts = [t for t in self.texts if t[4] > 0]
+        _compact(self.texts, lambda t: t[4] > 0)
         if self.toasts:
             self.toasts[0]["life"] -= 1
             if self.toasts[0]["life"] <= 0: self.toasts.pop(0)
@@ -180,17 +202,16 @@ class FXManager:
         base = self.vfx.get(kind)
         if base is None: return None
         sq, aq = max(24, int(round(sz / 16.0) * 16)), int(round(ang_q / 15.0) * 15) % 360
-        k = (kind, sq, aq); s = self._vfx_cache.get(k)
+        k = (kind, sq, aq); s = self._vfx_cache.get_hit(k)
         if s is None:
-            if len(self._vfx_cache) > 96: self._vfx_cache.clear()
             s = (pygame.transform.scale if is_android() else pygame.transform.smoothscale)(base, (sq, sq))
             if aq != 0: s = pygame.transform.rotate(s, aq)
             self._vfx_cache[k] = s
         return s
     def draw(self, surface, cam_x=0, cam_y=0):
-        sh_im, co_im = self._vfx_cache.get("_orb_sh"), self._vfx_cache.get("_orb_co")
-        if sh_im is None and self.ui_icons.get("icon_shard"): sh_im = self._vfx_cache["_orb_sh"] = pygame.transform.smoothscale(self.ui_icons["icon_shard"], (22, 22))
-        if co_im is None and self.ui_icons.get("icon_core"): co_im = self._vfx_cache["_orb_co"] = pygame.transform.smoothscale(self.ui_icons["icon_core"], (22, 22))
+        sh_im, co_im = self._orb_cache.get("sh"), self._orb_cache.get("co")
+        if sh_im is None and self.ui_icons.get("icon_shard"): sh_im = self._orb_cache["sh"] = pygame.transform.smoothscale(self.ui_icons["icon_shard"], (22, 22))
+        if co_im is None and self.ui_icons.get("icon_core"): co_im = self._orb_cache["co"] = pygame.transform.smoothscale(self.ui_icons["icon_core"], (22, 22))
         for o in self.orbs:
             ox, oy = int(o[0] - cam_x), int(o[1] - cam_y); im = sh_im if o[4] == "shard" else co_im
             if im: surface.blit(im, (ox - 11, oy - 11))
@@ -216,9 +237,8 @@ class FXManager:
             if beam_im and self.quality != 'BATTERY':
                 dx, dy = sx2 - sx1, sy2 - sy1; lq = max(64, min(1240, ((int(math.hypot(dx, dy)) + 39) // 40) * 40))
                 bw, aq = max(20, int(w * 2.8)), int(round(math.degrees(math.atan2(-dy, dx)) / 3.0) * 3) % 360
-                bk = ("bm", lq, bw, aq); bs = self._vfx_cache.get(bk)
+                bk = ("bm", lq, bw, aq); bs = self._vfx_cache.get_hit(bk)
                 if bs is None:
-                    if len(self._vfx_cache) > 96: self._vfx_cache.clear()
                     bs = self._vfx_cache[bk] = pygame.transform.rotate((pygame.transform.scale if is_android() else pygame.transform.smoothscale)(beam_im, (lq, bw)), aq)
                 surface.blit(bs, bs.get_rect(center=((sx1 + sx2) // 2, (sy1 + sy2) // 2)).topleft, special_flags=_ADD_FLAG)
             pygame.draw.line(surface, col, (sx1, sy1), (sx2, sy2), w); pygame.draw.line(surface, WHITE, (sx1, sy1), (sx2, sy2), max(2, w // 3))

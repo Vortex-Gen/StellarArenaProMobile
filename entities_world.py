@@ -2,7 +2,7 @@ import math
 import random
 import pygame
 from config import ARENA_W, ARENA_H, ROT_STEP, WHITE, CYAN, MAGENTA, GREEN, YELLOW, GOLD, GRAY, DARK_GRAY, ORANGE, RED, PURPLE
-from fx import wrapped_delta, wrapped_dist, get_wrapped_positions
+from fx import wrapped_delta, wrapped_dist, get_wrapped_positions, _get_glow
 
 
 class PowerUp:
@@ -193,8 +193,10 @@ class DefenseDrone:
             surface.blit(img, img.get_rect(center=(sx, sy)).topleft)
         else:
             col = GREEN if self.pet_id == "medic" else (GOLD if self.pet_id == "striker" else PURPLE)
-            pygame.draw.circle(surface, col, (sx, sy), 8)
-            pygame.draw.circle(surface, WHITE, (sx, sy), 4)
+            dg = _get_glow(col, 14, max_alpha=144)
+            surface.blit(dg, (sx - dg.get_width() // 2, sy - dg.get_height() // 2))
+            pygame.draw.polygon(surface, col, [(sx + 9, sy), (sx - 5, sy - 6), (sx - 2, sy), (sx - 5, sy + 6)])
+            pygame.draw.circle(surface, WHITE, (sx, sy), 2)
 
 
 class ArenaHazards:
@@ -331,24 +333,34 @@ class ArenaHazards:
         idx = int(self.pulse * 3) % 12
         if self.active_kind == "black_hole":
             bx, by = int(self.pos1[0] - cam_x), int(self.pos1[1] - cam_y)
+            bg = _get_glow(PURPLE, 54, max_alpha=112)
+            surface.blit(bg, (bx - bg.get_width() // 2, by - bg.get_height() // 2))
             if "vortex" in self._rot_cache:
                 im = self._rot_cache["vortex"][idx]
                 surface.blit(im, im.get_rect(center=(bx, by)).topleft)
             else:
-                r = 24 + int(math.sin(self.pulse * 1.4) * 3)
-                pygame.draw.circle(surface, PURPLE, (bx, by), r + 14, 2)
-                pygame.draw.circle(surface, (0, 0, 0), (bx, by), r)
+                r = 22 + int(math.sin(self.pulse * 1.4) * 3)
+                pygame.draw.circle(surface, (6, 4, 14), (bx, by), r)
+                for k in range(3):
+                    a0 = self.pulse + k * 2.09
+                    pygame.draw.arc(surface, PURPLE, (bx - r - 10, by - r - 10, (r + 10) * 2, (r + 10) * 2), a0, a0 + 1.1, 2)
         elif self.active_kind == "wormholes":
             for pos, col in ((self.pos1, CYAN), (self.pos2, ORANGE)):
                 wx, wy = int(pos[0] - cam_x), int(pos[1] - cam_y)
+                wg = _get_glow(col, 38, max_alpha=96)
+                surface.blit(wg, (wx - wg.get_width() // 2, wy - wg.get_height() // 2))
                 if "wormhole" in self._rot_cache:
                     im = self._rot_cache["wormhole"][idx]
                     surface.blit(im, im.get_rect(center=(wx, wy)).topleft)
-                pygame.draw.circle(surface, col, (wx, wy), 28 + int(math.sin(self.pulse * 1.5) * 3), 2)
+                r = 26 + int(math.sin(self.pulse * 1.5) * 3)
+                for k in range(3):
+                    pygame.draw.arc(surface, col, (wx - r, wy - r, r * 2, r * 2), self.pulse + k * 2.09, self.pulse + k * 2.09 + 0.9, 2)
         elif self.active_kind == "ion_nebula":
             nx, ny = int(self.pos1[0] - cam_x), int(self.pos1[1] - cam_y)
-            for k in range(4): pygame.draw.arc(surface, (0, 255, 160), (nx - 110, ny - 110, 220, 220), self.pulse + k * 1.57, self.pulse + k * 1.57 + 1.0, 2)
-            for k in range(3): pygame.draw.arc(surface, (0, 150, 100), (nx - 78, ny - 78, 156, 156), -self.pulse + k * 2.09, -self.pulse + k * 2.09 + 1.2, 2)
+            ng = _get_glow((0, 230, 150), 108, max_alpha=64)
+            surface.blit(ng, (nx - ng.get_width() // 2, ny - ng.get_height() // 2))
+            for k in range(4):
+                pygame.draw.arc(surface, (0, 255, 160), (nx - 108, ny - 108, 216, 216), self.pulse + k * 1.57, self.pulse + k * 1.57 + 0.55, 2)
         elif self.active_kind == "solar_flare":
             fy = int(self.flare_y - cam_y)
             if self.timer > 65 and (self.timer // 5) % 2 == 0:
@@ -361,10 +373,13 @@ class ArenaHazards:
             mn_im = self._rot_cache.get("mine")
             for mx, my, arm in self.mines:
                 sx, sy = int(mx - cam_x), int(my - cam_y)
+                col = GRAY if arm > 0 else (RED if int(self.pulse * 4) % 2 == 0 else ORANGE)
+                mg = _get_glow(col, 24, max_alpha=48 if arm > 0 else 96)
+                surface.blit(mg, (sx - mg.get_width() // 2, sy - mg.get_height() // 2))
                 if mn_im and arm <= 0:
                     surface.blit(mn_im, mn_im.get_rect(center=(sx, sy)).topleft)
-                col = GRAY if arm > 0 else (RED if int(self.pulse * 4) % 2 == 0 else ORANGE)
-                pygame.draw.circle(surface, col, (sx, sy), 15, 2)
+                else:
+                    pygame.draw.polygon(surface, col, [(sx, sy - 11), (sx + 11, sy), (sx, sy + 11), (sx - 11, sy)], 2)
 
 
 class CaptureBeacon:
@@ -402,7 +417,11 @@ class CaptureBeacon:
     def draw(self, surface, cam_x=0, cam_y=0):
         sx, sy = int(self.x - cam_x), int(self.y - cam_y)
         col = GREEN if self.owner_side else CYAN
-        pygame.draw.circle(surface, col, (sx, sy), self.radius, 2)
-        pygame.draw.circle(surface, col, (sx, sy), 12)
+        bg = _get_glow(col, self.radius, max_alpha=48)
+        surface.blit(bg, (sx - bg.get_width() // 2, sy - bg.get_height() // 2))
+        pts = [(int(sx + math.cos(i * math.pi / 4) * self.radius), int(sy + math.sin(i * math.pi / 4) * self.radius)) for i in range(8)]
+        pygame.draw.polygon(surface, col, pts, 1)
+        pygame.draw.polygon(surface, col, [(sx, sy - 12), (sx + 12, sy), (sx, sy + 12), (sx - 12, sy)])
+        pygame.draw.circle(surface, WHITE, (sx, sy), 4)
         if not self.owner_side and self.prog > 0:
-            pygame.draw.arc(surface, GOLD, (sx - self.radius, sy - self.radius, self.radius * 2, self.radius * 2), math.pi / 2, math.pi / 2 + (self.prog / 100.0) * math.pi * 2, 4)
+            pygame.draw.arc(surface, GOLD, (sx - self.radius, sy - self.radius, self.radius * 2, self.radius * 2), math.pi / 2, math.pi / 2 + (self.prog / 100.0) * math.pi * 2, 3)
