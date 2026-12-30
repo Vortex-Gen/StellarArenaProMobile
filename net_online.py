@@ -2,7 +2,7 @@ import math
 import base64, hashlib, json, os, select, socket, ssl, struct
 import http.client, re, threading, time, urllib.error, urllib.request
 from collections import deque
-from urllib.parse import urlparse
+from urllib.parse import urlparse, quote
 
 ONLINE_WORKER_URL = "https://stellararenapromobile.syedmohammedali1412.workers.dev"
 _WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC5B111"
@@ -126,13 +126,13 @@ def _http_post_json(path, payload, timeout=5.5):
         conn = _V4HTTPS(u.hostname, u.port or 443, timeout=timeout, context=_ssl_context())
         try:
             conn.request("POST", u.path + (f"?{u.query}" if u.query else ""), body=body, headers=hdrs)
-            raw = conn.getresponse().read().decode("utf-8", errors="ignore")
+            raw = conn.getresponse().read(262144).decode("utf-8", errors="ignore")
             return json.loads(raw or "{}")
         finally:
             conn.close()
     req = urllib.request.Request(u.geturl(), data=body, method="POST", headers=hdrs)
     with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:
-        return json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
+        return json.loads(resp.read(262144).decode("utf-8", errors="ignore") or "{}")
 
 def _http_get_json(path, timeout=5.0):
     u = urlparse(ONLINE_WORKER_URL.rstrip("/") + path)
@@ -140,10 +140,10 @@ def _http_get_json(path, timeout=5.0):
         conn = _V4HTTPS(u.hostname, u.port or 443, timeout=timeout, context=_ssl_context())
         try:
             conn.request("GET", u.path + (f"?{u.query}" if u.query else ""), headers={"User-Agent": _UA})
-            return json.loads(conn.getresponse().read().decode("utf-8", errors="ignore") or "{}")
+            return json.loads(conn.getresponse().read(262144).decode("utf-8", errors="ignore") or "{}")
         finally: conn.close()
     with urllib.request.urlopen(urllib.request.Request(u.geturl(), headers={"User-Agent": _UA}), timeout=timeout, context=_ssl_context()) as resp:
-        return json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
+        return json.loads(resp.read(262144).decode("utf-8", errors="ignore") or "{}")
 
 _ONLINE_UID = ""
 def get_online_dev_id(base_dev=""):
@@ -369,6 +369,8 @@ class _MiniWS:
                             frag_buf = bytearray(data)
                             frag_op = op
                         else:
+                            if len(frag_buf) + len(data) > 262144:
+                                raise RuntimeError("WS frag overflow")
                             frag_buf.extend(data)
                         if fin and frag_op == 0x1:
                             try:
@@ -416,6 +418,8 @@ class _MiniWS:
                             frag_buf = bytearray(data)
                             frag_op = op
                         else:
+                            if len(frag_buf) + len(data) > 262144:
+                                raise RuntimeError("WS frag overflow")
                             frag_buf.extend(data)
                         if fin and frag_op == 0x1:
                             try:
@@ -620,6 +624,7 @@ class WorldLobby:
                             "my_slot": 2,
                             "mode": str(res.get("mode", "ARCADE")),
                             "arena": str(res.get("arena", "walls")),
+                            "jk": str(res.get("jk", "")),
                             "peer_meta": res.get("host_meta") or {},
                         }
                 else:
@@ -641,7 +646,7 @@ class WorldLobby:
                 if res.get("state") == "MATCHED" and res.get("room_id"):
                     with self._lock:
                         self.mm_waiting = False
-                        self._match_ready = {"room_id": str(res["room_id"]), "role": "client", "my_slot": int(res.get("slot", 2)), "mode": str(res.get("mode", mode)), "arena": str(res.get("arena", arena)), "peer_meta": res.get("host_meta") or {}}
+                        self._match_ready = {"room_id": str(res["room_id"]), "role": "client", "my_slot": int(res.get("slot", 2)), "mode": str(res.get("mode", mode)), "arena": str(res.get("arena", arena)), "jk": str(res.get("jk", "")), "peer_meta": res.get("host_meta") or {}}
                 elif cancel:
                     with self._lock: self.mm_waiting = False
                     self._set_toast("SEARCH CANCELLED", 2.0)
@@ -699,6 +704,7 @@ class WorldLobby:
                                         "mode": str(out.get("mode", "ARCADE")),
                                         "arena": str(out.get("arena", "walls")),
                                         "hk": str(out.get("hk", "")),
+                                        "jk": str(out.get("jk", "")),
                                         "peer_meta": out.get("peer_meta") or {},
                                     }
                             elif st == "DECLINED":
@@ -753,7 +759,7 @@ class OnlineSession:
         self.rtt_ms = 0
         self._last_hb_ts = 0.0
 
-    def open_room(self, room_id, role, my_slot, my_meta=None, lan_mode="COOP_WAVE", arena_mode="walls", hk=""):
+    def open_room(self, room_id, role, my_slot, my_meta=None, lan_mode="COOP_WAVE", arena_mode="walls", hk="", jk=""):
         self.close()
         self._manual_close = False
         self.room_id = str(room_id)
@@ -766,8 +772,8 @@ class OnlineSession:
         self._host_confirmed_me = False
         self._reconnect_tries = 0
         self._next_reconnect_at = 0.0
-        qs = f"?slot={self.my_slot}" + (f"&hk={hk}" if hk else "")
-        self._ws_path = f"/room/{self.room_id}{qs}"
+        qs = f"?slot={self.my_slot}" + (f"&hk={quote(str(hk), safe='')}" if hk else "") + (f"&jk={quote(str(jk), safe='')}" if jk else "")
+        self._ws_path = f"/room/{quote(self.room_id, safe='')}{qs}"
         self.ws = _MiniWS(self._ws_path)
         return True
 

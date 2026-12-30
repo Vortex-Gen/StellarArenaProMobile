@@ -12,6 +12,9 @@ on:
         type: choice
         options: [both, apk, aab]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-22.04

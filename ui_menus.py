@@ -121,8 +121,9 @@ def main_menu(screen, canvas, viewport, clock, assets, db, sfx, settings, init_d
         draw_glass_panel(canvas, cur_box, GOLD, 210, cut=10)
         if sh_ic: canvas.blit(sh_ic, (cur_box.x + 12, cur_box.y + 9))
         if co_ic: canvas.blit(co_ic, (cur_box.x + 12, cur_box.y + 37))
-        canvas.blit(fonts["hud"].render(f"SHARDS: {db.get('shards', 0)}", True, YELLOW), (cur_box.x + (42 if sh_ic else 16), cur_box.y + 8))
-        canvas.blit(fonts["hud"].render(f"CORES: {db.get('gems', 0)}", True, CYAN), (cur_box.x + (42 if co_ic else 16), cur_box.y + 37))
+        _cw = max(80, cur_box.width - 144)
+        canvas.blit(fit_surf(f"SHARDS: {db.get('shards', 0)}", fonts["hud"], YELLOW, _cw), (cur_box.x + (42 if sh_ic else 16), cur_box.y + 8))
+        canvas.blit(fit_surf(f"CORES: {db.get('gems', 0)}", fonts["hud"], CYAN, _cw), (cur_box.x + (42 if co_ic else 16), cur_box.y + 37))
         draw_aaa_btn(canvas, pygame.Rect(cur_box.right - 92, cur_box.y + 14, 80, 40), "+SHOP", fonts["tiny"], GOLD, (34, 42, 72))
 
         cx, cy = 465, 314
