@@ -386,7 +386,7 @@ def run_match(screen, canvas, viewport, clock, assets, db, sfx, settings, touch_
                 sandbox.apply_god_mode(me_ship)
                 sandbox.record_damage(me_ship.damage_dealt, pygame.time.get_ticks())
             if not is_lan_client and mode != "LOCAL2P":
-                pl_humans = set(players_map.values())
+                pl_humans = set(players_map.values()) if mode == "LAN" else {p1}
                 for en in enemies:
                     if en.health > 0 and en not in pl_humans:
                         if isinstance(en, BossShip): en.update_boss(allies, bullets, fx, sfx, arena_mode)
@@ -684,7 +684,7 @@ def _run_app():
                 if act in ("AGAIN", "RESTART", "NEXT_SECTOR"):
                     if lan_info:
                         rm_res = lan_rematch_wait(screen, canvas, viewport, clock, assets["fonts"], sfx, lan_info[0], assets, settings, bg_idx)
-                        if rm_res == QUIT_TOKEN: pygame.quit(); return
+                        if rm_res == QUIT_TOKEN: lan_info[0].close(); get_voice_chat().stop(); pygame.quit(); return
                         if not rm_res: break
                     continue
                 if mode not in ("LOCAL2P", "LAN") and ad_mgr.maybe_show_interstitial(screen, canvas, viewport, clock, assets["fonts"], sfx, db) == "QUIT": pygame.quit(); return

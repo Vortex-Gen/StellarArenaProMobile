@@ -115,7 +115,7 @@ def world_invite_connect_screen(screen, canvas, viewport, clock, assets, db, sfx
     host_lost, host_lost_msg = False, ""
     lost_ok_r = pygame.Rect(WIDTH // 2 - 140, HEIGHT // 2 + 40, 280, 54)
     sess, my_meta = OnlineSession(), build_online_meta(db, cur_ship, arena, eff_mode, dev_id, ready=my_ready)
-    sess.open_room(info["room_id"], info["role"], info["my_slot"], my_meta, eff_mode, arena, hk=str(info.get("hk", "")))
+    sess.open_room(info["room_id"], info["role"], info["my_slot"], my_meta, eff_mode, arena, hk=str(info.get("hk", "")), jk=str(info.get("jk", "")))
     pending_peer = dict(info["peer_meta"]) if (info["role"] == "host" and info.get("peer_meta")) else None
     if info.get("peer_meta") and info["role"] == "client":
         sess.slots_meta[1] = dict(info["peer_meta"])
@@ -310,7 +310,7 @@ def world_invite_connect_screen(screen, canvas, viewport, clock, assets, db, sfx
             elif st == "FAILED" and hit_tap(go_r, tap):
                 my_ready = (info["role"] == "host")
                 my_meta["ready"] = my_ready
-                sess.open_room(info["room_id"], info["role"], info["my_slot"], my_meta, eff_mode, arena, hk=str(info.get("hk", ""))); sfx.play("click")
+                sess.open_room(info["room_id"], info["role"], info["my_slot"], my_meta, eff_mode, arena, hk=str(info.get("hk", "")), jk=str(info.get("jk", ""))); sfx.play("click")
             elif info["role"] == "client" and 1 in sess.clients and hit_tap(go_r, tap):
                 my_ready = not my_ready
                 my_meta["ready"] = my_ready

@@ -1,6 +1,6 @@
 name = "stellararenapromobile"
 main = "worker.js"
-compatibility_date = "2025-12-01"
+compatibility_date = "2026-04-07"
 
 [[durable_objects.bindings]]
 name = "LOBBY"
