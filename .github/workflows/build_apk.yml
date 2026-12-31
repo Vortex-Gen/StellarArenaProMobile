@@ -30,21 +30,27 @@ jobs:
       - name: Install System Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential git zip unzip openjdk-17-jdk python3-pip autoconf libtool pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 cmake libffi-dev libssl-dev automake libltdl-dev
+          sudo apt-get install -y build-essential git zip unzip openjdk-17-jdk python3-pip autoconf automake autopoint gettext libtool pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 cmake libffi-dev libssl-dev libltdl-dev
       - name: Install Buildozer, Cython and Pillow
         run: |
-          pip install --upgrade pip setuptools wheel
+          pip install --upgrade pip "setuptools<81" wheel
           pip install buildozer cython==0.29.36 pillow
       - name: Patch Buildozer Pre-Release Build-Tools
         run: |
           python - << 'PY'
-          import pathlib, re, sys, buildozer.targets.android as a
+          import pathlib, re, buildozer.targets.android as a
           p = pathlib.Path(a.__file__); s = p.read_text(encoding='utf-8')
-          pat = r'^([ \t]*)build_tools_versions\.append\(parse\(version\)\)'
-          rep = r'\1_v = parse(version)\n\1if not _v.is_prerelease:\n\1    build_tools_versions.append(_v)'
-          s_new, n = re.subn(pat, rep, s, flags=re.M)
-          if n != 1: sys.exit(f'Patch failed n={n}')
-          p.write_text(s_new, encoding='utf-8')
+          if 'is_prerelease' not in s:
+              pat = r'^([ \t]*)build_tools_versions\.append\(parse\(version\)\)'
+              rep = r'\1_v = parse(version)\n\1if not _v.is_prerelease:\n\1    build_tools_versions.append(_v)'
+              s_new, n = re.subn(pat, rep, s, flags=re.M)
+              if n == 1:
+                  p.write_text(s_new, encoding='utf-8')
+                  print('[OK] Patched buildozer pre-release check')
+              else:
+                  print(f'[WARN] buildozer patch skipped (n={n})')
+          else:
+              print('[OK] buildozer already handles pre-release build-tools')
           PY
       - name: Syntax Check and Verify Assets
         run: |
@@ -78,7 +84,7 @@ jobs:
           path: |
             .buildozer
             ~/.buildozer
-          key: buildozer-android36-ndk28c-simd3-${{ hashFiles('buildozer.spec', '.github/patch_p4a_pygame.py', '.github/workflows/build_apk.yml') }}
+          key: buildozer-android36-ndk28c-simd4-${{ hashFiles('buildozer.spec', '.github/patch_p4a_pygame.py', '.github/workflows/build_apk.yml') }}
       - name: Clone and Patch p4a Pygame SIMD
         run: |
           rm -rf /tmp/p4a
@@ -89,12 +95,18 @@ jobs:
           sed -i 's|^p4a\.branch\s*=.*|p4a.source_dir = /tmp/p4a|' buildozer.spec
       - name: Build Debug APK
         if: github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'apk'
-        run: yes | buildozer -v android debug
+        run: |
+          rm -rf .buildozer/android/platform/build-*/dists
+          set +o pipefail
+          yes | buildozer -v android debug
+          rc=${PIPESTATUS[1]}
+          set -o pipefail
+          exit "$rc"
       - name: Verify FileProvider in Debug APK
         if: github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'apk'
         run: |
           python3 - << 'PY'
-          import glob, sys, zipfile
+          import glob, zipfile
           apk = sorted(glob.glob('bin/*debug*.apk'))[-1]
           with zipfile.ZipFile(apk) as zf:
               assert 'res/xml/file_paths.xml' in zf.namelist(), 'Missing file_paths.xml in APK'
@@ -139,40 +151,58 @@ jobs:
         with:
           name: StellarArenaOverdrive-Debug-APK
           path: bin/*debug*.apk
-      - name: Build Release AAB
-        if: github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'aab'
+      - name: Check Signing Secrets
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          sed -i 's/^android\.release_artifact\s*=.*/android.release_artifact = aab/' buildozer.spec
-          sed -i 's/,REQUEST_INSTALL_PACKAGES//g' buildozer.spec
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
             printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > /tmp/release.keystore
-            export P4A_RELEASE_KEYSTORE=/tmp/release.keystore P4A_RELEASE_KEYSTORE_PASSWD="$KEYSTORE_PASSWORD" P4A_RELEASE_KEYALIAS="$KEY_ALIAS" P4A_RELEASE_KEYALIAS_PASSWD="$KEY_PASSWORD"
             echo "SIGN_MODE=signed" >> "$GITHUB_ENV"
           else
             echo "SIGN_MODE=unsigned" >> "$GITHUB_ENV"
           fi
+      - name: Build Release AAB
+        if: github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'aab'
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          rm -rf .buildozer/android/platform/build-*/dists
+          sed -i 's/^android\.release_artifact\s*=.*/android.release_artifact = aab/' buildozer.spec
+          sed -i 's/,REQUEST_INSTALL_PACKAGES//g' buildozer.spec
+          if [ "$SIGN_MODE" = "signed" ]; then
+            export P4A_RELEASE_KEYSTORE=/tmp/release.keystore P4A_RELEASE_KEYSTORE_PASSWD="$KEYSTORE_PASSWORD" P4A_RELEASE_KEYALIAS="$KEY_ALIAS" P4A_RELEASE_KEYALIAS_PASSWD="$KEY_PASSWORD"
+          fi
+          set +o pipefail
           yes | buildozer -v android release
+          rc=${PIPESTATUS[1]}
+          set -o pipefail
+          exit "$rc"
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'aab'
         with:
           name: StellarArenaOverdrive-AAB-${{ env.SIGN_MODE }}
           path: bin/*.aab
       - name: Build Signed Release APK
-        if: (github.event_name == 'push' || inputs.build_type == 'both') && env.SIGN_MODE == 'signed'
+        if: (github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'apk') && env.SIGN_MODE == 'signed'
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          rm -rf .buildozer/android/platform/build-*/dists
           sed -i 's/^android\.release_artifact\s*=.*/android.release_artifact = apk/' buildozer.spec
           python -c "from pathlib import Path; p=Path('buildozer.spec'); s=p.read_text(); p.write_text('\n'.join((l+',REQUEST_INSTALL_PACKAGES' if l.startswith('android.permissions') and 'REQUEST_INSTALL_PACKAGES' not in l else l) for l in s.splitlines())+'\n')"
           export P4A_RELEASE_KEYSTORE=/tmp/release.keystore P4A_RELEASE_KEYSTORE_PASSWD="$KEYSTORE_PASSWORD" P4A_RELEASE_KEYALIAS="$KEY_ALIAS" P4A_RELEASE_KEYALIAS_PASSWD="$KEY_PASSWORD"
+          set +o pipefail
           yes | buildozer -v android release
+          rc=${PIPESTATUS[1]}
+          set -o pipefail
+          [ "$rc" -eq 0 ] || exit "$rc"
           REL_APK=$(find bin -maxdepth 1 -type f -name "*.apk" ! -name "*debug*" ! -name "*unsigned*" | head -n1)
           [ -n "$REL_APK" ] || REL_APK=$(find .buildozer -type f -path "*/outputs/apk/release/*.apk" ! -name "*unsigned*" | head -n1)
           if [ -z "$REL_APK" ]; then
@@ -180,18 +210,19 @@ jobs:
             UNSIG=$(find .buildozer -type f -path "*/outputs/apk/release/*.apk" | head -n1)
             [ -z "$UNSIG" ] && [ -n "$DIST_DIR" ] && [ -x "$DIST_DIR/gradlew" ] && (cd "$DIST_DIR" && ./gradlew assembleRelease) && UNSIG=$(find "$DIST_DIR" -type f -path "*/outputs/apk/release/*.apk" | head -n1)
             if [ -n "$UNSIG" ]; then
-              ZIPALIGN=$(find "$HOME/.buildozer" .buildozer -name zipalign -type f | head -n1)
-              APKSIGNER=$(find "$HOME/.buildozer" .buildozer -name apksigner -type f | head -n1)
-              "$ZIPALIGN" -f -p 4 "$UNSIG" /tmp/rel-aligned.apk
+              ZIPALIGN=$(find "$HOME/.buildozer" .buildozer -name zipalign -type f | sort -V | tail -n1)
+              APKSIGNER=$(find "$HOME/.buildozer" .buildozer -name apksigner -type f | sort -V | tail -n1)
+              "$ZIPALIGN" -f -P 16 4 "$UNSIG" /tmp/rel-aligned.apk || "$ZIPALIGN" -f -p 4 "$UNSIG" /tmp/rel-aligned.apk
               "$APKSIGNER" sign --ks /tmp/release.keystore --ks-key-alias "$KEY_ALIAS" --ks-pass "pass:$KEYSTORE_PASSWORD" --key-pass "pass:$KEY_PASSWORD" --out bin/stellararena-release-signed.apk /tmp/rel-aligned.apk
             fi
           elif [ "$REL_APK" != "bin/stellararena-release-signed.apk" ]; then
             cp "$REL_APK" bin/stellararena-release-signed.apk
           fi
+          test -f bin/stellararena-release-signed.apk
           sha256sum bin/stellararena-release-signed.apk | tee bin/release-sha256.txt
           python -c "import json,re; sp=open('buildozer.spec').read(); v=re.search(r'^version\s*=\s*(\S+)',sp,re.M).group(1); c=int(re.search(r'^android\.numeric_version\s*=\s*(\d+)',sp,re.M).group(1)); h=open('bin/release-sha256.txt').read().split()[0]; open('bin/version.json','w').write(json.dumps({'latest_version':v,'latest_code':c,'sha256':h}))"
       - uses: actions/upload-artifact@v4
-        if: (github.event_name == 'push' || inputs.build_type == 'both') && env.SIGN_MODE == 'signed'
+        if: (github.event_name == 'push' || inputs.build_type == 'both' || inputs.build_type == 'apk') && env.SIGN_MODE == 'signed'
         with:
           name: StellarArenaOverdrive-Release-APK
           path: |

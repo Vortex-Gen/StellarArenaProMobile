@@ -164,7 +164,7 @@ def main():
     jb_font, orb_font = "assets/fonts/JetBrainsMono-Bold.ttf", "assets/fonts/Orbitron-Bold.ttf"
     if not _exists(jb_font) and _exists(orb_font):
         shutil.copyfile(orb_font, jb_font)
-    if not _exists("assets/audio/sfx_laser.wav") and os.path.isfile("tools/bake_audio.py"):
+    if not (_exists("assets/audio/sfx_laser.wav") or _exists("assets/audio/sfx_laser.ogg")) and os.path.isfile("tools/bake_audio.py"):
         try:
             import tools.bake_audio as ba
             ba.main()

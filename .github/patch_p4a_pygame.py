@@ -63,23 +63,28 @@ ast.parse(out)
 p.write_text(out, encoding="utf-8")
 
 def _patch_fileprovider():
-    root = pathlib.Path("/tmp/p4a/pythonforandroid/bootstraps/_sdl_common/build")
-    mf = root / "templates/AndroidManifest.tmpl.xml"
-    assert mf.exists(), f"Missing manifest template: {mf}"
-    xml_dir = root / "src/main/res/xml"
-    xml_dir.mkdir(parents=True, exist_ok=True)
-    (xml_dir / "file_paths.xml").write_text(
-        '<?xml version="1.0" encoding="utf-8"?>\n<paths><cache-path name="upd" path="."/>'
-        '<files-path name="upd2" path="."/></paths>\n', encoding="utf-8")
-    mt = mf.read_text(encoding="utf-8")
-    if "fileprovider" not in mt:
-        assert "</application>" in mt, "No </application> in manifest template"
-        prov = ('<provider android:name="androidx.core.content.FileProvider" '
-                'android:authorities="com.vortexgen.stellararena.fileprovider" '
-                'android:exported="false" android:grantUriPermissions="true">'
-                '<meta-data android:name="android.support.FILE_PROVIDER_PATHS" '
-                'android:resource="@xml/file_paths"/></provider>')
-        mf.write_text(mt.replace("</application>", prov + "\n    </application>", 1), encoding="utf-8")
+    patched = 0
+    for bname in ("_sdl_common", "sdl2", "common"):
+        root = pathlib.Path(f"/tmp/p4a/pythonforandroid/bootstraps/{bname}/build")
+        mf = root / "templates/AndroidManifest.tmpl.xml"
+        if not mf.exists():
+            continue
+        xml_dir = root / "src/main/res/xml"
+        xml_dir.mkdir(parents=True, exist_ok=True)
+        (xml_dir / "file_paths.xml").write_text(
+            '<?xml version="1.0" encoding="utf-8"?>\n<paths><cache-path name="upd" path="."/>'
+            '<files-path name="upd2" path="."/></paths>\n', encoding="utf-8")
+        mt = mf.read_text(encoding="utf-8")
+        if "fileprovider" not in mt:
+            assert "</application>" in mt, f"No </application> in {mf}"
+            prov = ('<provider android:name="androidx.core.content.FileProvider" '
+                    'android:authorities="com.vortexgen.stellararena.fileprovider" '
+                    'android:exported="false" android:grantUriPermissions="true">'
+                    '<meta-data android:name="android.support.FILE_PROVIDER_PATHS" '
+                    'android:resource="@xml/file_paths"/></provider>')
+            mf.write_text(mt.replace("</application>", prov + "\n    </application>", 1), encoding="utf-8")
+        patched += 1
+    assert patched > 0, "Missing AndroidManifest.tmpl.xml in p4a bootstraps"
 
 _patch_fileprovider()
 
